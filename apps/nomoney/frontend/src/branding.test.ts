@@ -48,5 +48,9 @@ describe('NoMoney branding', () => {
     expect(layout).toContain("href: '/nomoney/'");
     expect(layout).not.toContain("href: '/yumi/'");
     expect(layout).toContain("aria-current={active ? 'page' : undefined}");
+    expect(layout).toContain('nomoney-portals');
+    expect(layout).toContain('nomoney-app-switcher');
+    expect(styles).toMatch(/\.nomoney-topbar-inner \{[\s\S]*?display:\s*grid[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) auto minmax\(0, 1fr\)/);
+    expect(styles).toMatch(/\.nomoney-app-switcher \{[\s\S]*?background:\s*var\(--ui-surface-sunken\)[\s\S]*?justify-self:\s*center/);
   });
 });

@@ -116,9 +116,10 @@ and the app dock becomes a tab bar.
 The NoNo admin keeps a fixed sidebar (`--ui-sidebar-w`) that becomes a drawer below `md`. NoMoney
 and NoStar share one frame at every width instead:
 
-- a sticky module bar, `48px`, bordered bottom: every NoNo module (NoNo, NoDesk, NoMoney,
-  NoStar) on the left, **the one being viewed a solid inverted block**; theme and logout on the
-  right (language too, from `sm`)
+- a sticky top bar, `48px`, bordered bottom, aligned to `--ui-content-max`: portal links (NoNo,
+  NoDesk) on the left, a centred segmented app switcher (NoMoney, NoStar) inside a bordered
+  `--ui-surface-sunken` track with **the active app a solid inverted block**, and theme and logout
+  on the right (language too in NoMoney from `sm`; operator avatar in NoStar from `md`)
 - the page title (the page's `h1`) and page actions above the content, centred at
   `--ui-content-max`
 - a page dock at the bottom: a floating centred bar from `md`, a full-width tab bar of five cells
@@ -141,7 +142,7 @@ directly. The older `--admin-*` names survive as aliases declared once in `token
 at the contract; they hold no values of their own, so there is no second source of truth. View
 scoped styles keep only page-specific grid, column and responsive rules.
 
-**NoStar** (`apps/nostar`) — `AppShell.tsx` renders the module bar, title and dock and `index.css`
+**NoStar** (`apps/nostar`) — `AppShell.tsx` renders the top bar, title and dock and `index.css`
 styles it from the tokens. The header-centric frame and `Header.tsx` are gone. Because the app
 had ~56 files on a bespoke Linear palette, `tailwind.config.js` now resolves every themed colour
 name through `rgb(var(--ui-*-rgb) / <alpha-value>)` instead of a literal. That re-skins the whole
@@ -150,7 +151,7 @@ app from one place and keeps `bg-brand-indigo/20`-style opacity modifiers workin
 site had to change.
 
 **NoMoney** (`apps/nomoney/frontend`) — imports the tokens, and its Tailwind `brand` scale is the
-contract teal, so every `brand-*` class follows the one accent. The module bar, dock, page header
+contract teal, so every `brand-*` class follows the one accent. The top bar, dock, page header
 and drawers are solid token surfaces; backdrops dim without blurring.
 
 ## Shared preferences
@@ -170,4 +171,5 @@ The browser extension cannot read the site's storage, so it follows `prefers-col
 ## Moving between apps
 
 NoNo's NoTab strip links out to NoMoney and NoStar, and NoDesk has a portal back to NoNo.
-NoMoney and NoStar list every module in their top module bar.
+NoMoney and NoStar separate portal links (NoNo, NoDesk) on the left of their top bar from a
+centred segmented app switcher (NoMoney, NoStar).
