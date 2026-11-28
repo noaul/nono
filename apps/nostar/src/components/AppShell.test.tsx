@@ -191,13 +191,21 @@ describe('NoStar application shell', () => {
     }
   });
 
-  it('lists every NoNo module at the top and highlights NoStar', () => {
+  it('separates portal links on the left from the centred app switcher and highlights NoStar', () => {
     render(<AppShell><div /></AppShell>);
+    const portals = screen.getByTestId('nostar-portals');
+    const portalLinks = Array.from(portals.querySelectorAll('a')).map((a) => [a.getAttribute('href'), a.textContent]);
     const apps = screen.getByTestId('nostar-apps');
-    const links = Array.from(apps.querySelectorAll('a')).map((a) => [a.getAttribute('href'), a.textContent]);
+    const appLinks = Array.from(apps.querySelectorAll('a')).map((a) => [a.getAttribute('href'), a.textContent]);
+
+    expect(portals.getAttribute('aria-label')).toBe('NoNo 入口');
+    expect(portalLinks).toEqual([['/', 'NoNo'], ['/nodesk', 'NoDesk']]);
+    expect(portals.querySelector('[aria-current="page"]')).toBeNull();
+    expect(portals.closest('header')).toBeTruthy();
 
     expect(apps.getAttribute('aria-label')).toBe('NoNo 应用');
-    expect(links).toEqual([['/', 'NoNo'], ['/nodesk', 'NoDesk'], ['/nomoney/', 'NoMoney'], ['/nostar/', 'NoStar']]);
+    expect(apps.className).toContain('nostar-app-switcher');
+    expect(appLinks).toEqual([['/nomoney/', 'NoMoney'], ['/nostar/', 'NoStar']]);
     expect(apps.querySelector('[aria-current="page"]')?.textContent).toBe('NoStar');
     expect(apps.closest('header')).toBeTruthy();
   });
@@ -216,7 +224,8 @@ describe('NoStar visual contract', () => {
   it('takes the shell dimensions from the shared tokens', () => {
     const css = read('src/index.css');
 
-    expect(css).toMatch(/\.nostar-topbar \{[\s\S]*?position:\s*sticky/);
+    expect(css).toMatch(/\.nostar-topbar \{[\s\S]*?display:\s*grid[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) auto minmax\(0, 1fr\)[\s\S]*?position:\s*sticky/);
+    expect(css).toMatch(/\.nostar-app-switcher \{[\s\S]*?background:\s*var\(--ui-surface-sunken\)[\s\S]*?justify-self:\s*center/);
     expect(css).toMatch(/\.nostar-main \{[\s\S]*?max-width:\s*var\(--ui-content-max\)/);
     expect(css).toMatch(/\.nostar-icon-button \{[\s\S]*?height:\s*var\(--ui-icon-btn\)/);
     expect(css).not.toContain('--ui-sidebar-w');

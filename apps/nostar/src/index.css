@@ -1107,42 +1107,44 @@ textarea::-webkit-resizer {
   outline-offset: 2px;
 }
 
-/* Top bar: every NoNo module on the left (NoStar highlighted), theme and logout on the right. */
+/* Top bar: portal links on the left, centred segmented app switcher, actions on the right. */
 .nostar-topbar {
   align-items: center;
   background: var(--ui-surface);
   border-bottom: 1px solid var(--ui-border);
-  display: flex;
+  display: grid;
   gap: var(--ui-space-2);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   height: 48px;
-  justify-content: space-between;
-  /* Lines the module bar up with the centred content column. */
+  /* Lines the top bar up with the centred content column. */
   padding: 0 max(var(--ui-space-5), calc((100% - var(--ui-content-max)) / 2 + var(--ui-space-5)));
   position: sticky;
   top: 0;
   z-index: 30;
 }
 
-.nostar-topbar-title {
+.nostar-topbar-portals {
   align-items: center;
   display: flex;
-  flex: 1 1 auto;
   gap: 2px;
+  justify-self: start;
+  max-width: 100%;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.nostar-topbar-title::-webkit-scrollbar {
+.nostar-topbar-portals::-webkit-scrollbar {
   display: none;
 }
 
-.nostar-module {
+.nostar-portal-link {
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text-muted);
   flex: 0 0 auto;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.25;
   padding: 6px 10px;
   text-decoration: none;
   transition:
@@ -1150,14 +1152,51 @@ textarea::-webkit-resizer {
     color var(--ui-dur-base) var(--ui-ease);
 }
 
-.nostar-module:hover {
+.nostar-portal-link:hover {
   background: var(--ui-surface-sunken);
   color: var(--ui-text);
 }
 
-/* The module being viewed is a solid inverted block, matching NoMoney. */
-.nostar-module.is-active {
+.nostar-app-switcher {
+  align-items: center;
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  display: inline-flex;
+  gap: 2px;
+  justify-self: center;
+  padding: 2px;
+}
+
+.nostar-app-switcher-item {
+  align-items: center;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 500;
+  height: 30px;
+  justify-content: center;
+  line-height: 1;
+  padding: 0 12px;
+  text-decoration: none;
+  transition:
+    background-color var(--ui-dur-base) var(--ui-ease),
+    color var(--ui-dur-base) var(--ui-ease);
+  white-space: nowrap;
+}
+
+.nostar-app-switcher-item:hover {
+  background: rgb(var(--ui-text-rgb) / 0.06);
+  color: var(--ui-text);
+}
+
+/* The app being viewed is a solid inverted segment, matching NoMoney. */
+.nostar-app-switcher-item.is-active,
+.nostar-app-switcher-item.is-active:hover {
   background: var(--ui-text);
+  box-shadow: var(--ui-shadow-sm);
   color: var(--ui-canvas);
   font-weight: 600;
 }
@@ -1167,6 +1206,7 @@ textarea::-webkit-resizer {
   display: flex;
   flex: 0 0 auto;
   gap: var(--ui-space-1);
+  justify-self: end;
 }
 
 .nostar-operator-avatar {
@@ -1343,13 +1383,19 @@ textarea::-webkit-resizer {
     padding: 0 var(--ui-space-2);
   }
 
-  .nostar-topbar-title {
+  .nostar-topbar-portals {
     gap: 0;
   }
 
-  .nostar-module {
+  .nostar-portal-link {
     font-size: 12px;
     padding: 6px;
+  }
+
+  .nostar-app-switcher-item {
+    font-size: 12px;
+    height: 26px;
+    padding: 0 8px;
   }
 
   .nostar-topbar-actions {
@@ -1415,6 +1461,21 @@ textarea::-webkit-resizer {
 
   .nostar-more > .nostar-tab {
     width: 100%;
+  }
+}
+
+@media (max-width: 374px) {
+  .nostar-topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 0 6px;
+  }
+
+  .nostar-portal-link {
+    padding: 5px;
+  }
+
+  .nostar-app-switcher-item {
+    padding: 0 7px;
   }
 }
 

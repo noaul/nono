@@ -5,10 +5,11 @@ import { useDialog } from '../hooks/useDialog';
 import { HeaderMenuId, AppState } from '../types';
 
 /**
- * The application frame, the same at every width: the NoNo module switcher across the top, the
- * page title, and the page dock at the bottom — a tab bar on phones, a floating bar on wider
- * screens. NoMoney uses the same frame. Geometry and colour come from the shared UI
- * contract (see docs/design/ui-contract.md); nothing here carries a NoStar-specific palette.
+ * The application frame, the same at every width: portal links on the left, the centred segmented
+ * app switcher in the middle, utility actions on the right, then the page title and the page dock
+ * at the bottom — a tab bar on phones, a floating bar on wider screens. NoMoney uses the same
+ * frame. Geometry and colour come from the shared UI contract (see docs/design/ui-contract.md);
+ * nothing here carries a NoStar-specific palette.
  */
 
 const MENU_META: Record<HeaderMenuId, {
@@ -24,10 +25,14 @@ const MENU_META: Record<HeaderMenuId, {
   settings: { icon: Settings, labelZh: '设置', labelEn: 'Settings' },
 };
 
-/** Every NoNo module. They share this origin, so plain links are enough; NoStar is highlighted. */
-const NONO_MODULES = [
+/** Portal links back to NoNo's navigation home and ambient desk, outside the app switcher. */
+const NONO_PORTALS = [
   { id: 'nono', href: '/', label: 'NoNo' },
   { id: 'nodesk', href: '/nodesk', label: 'NoDesk' },
+];
+
+/** Peer operator apps sharing this topbar/dock frame; NoStar is highlighted. */
+const APP_SWITCHER_ITEMS = [
   { id: 'nomoney', href: '/nomoney/', label: 'NoMoney' },
   { id: 'nostar', href: '/nostar/', label: 'NoStar' },
 ];
@@ -111,12 +116,27 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* `hd-drag` is the Electron window drag region the retired header owned. Interactive
           children opt out with `hd-btns`; both classes are inert in a browser. */}
       <header className="nostar-topbar hd-drag">
-        <nav className="nostar-topbar-title hd-btns" data-testid="nostar-apps" aria-label={t('NoNo 应用', 'NoNo apps')}>
-          {NONO_MODULES.map(({ id, href, label }) => (
-            <a key={id} href={href} aria-current={id === 'nostar' ? 'page' : undefined} className={`nostar-module${id === 'nostar' ? ' is-active' : ''}`}>
+        <nav className="nostar-topbar-portals hd-btns" data-testid="nostar-portals" aria-label={t('NoNo 入口', 'NoNo portals')}>
+          {NONO_PORTALS.map(({ id, href, label }) => (
+            <a key={id} href={href} className="nostar-portal-link">
               {label}
             </a>
           ))}
+        </nav>
+        <nav className="nostar-app-switcher hd-btns" data-testid="nostar-apps" aria-label={t('NoNo 应用', 'NoNo apps')}>
+          {APP_SWITCHER_ITEMS.map(({ id, href, label }) => {
+            const active = id === 'nostar';
+            return (
+              <a
+                key={id}
+                href={href}
+                aria-current={active ? 'page' : undefined}
+                className={`nostar-app-switcher-item${active ? ' is-active' : ''}`}
+              >
+                {label}
+              </a>
+            );
+          })}
         </nav>
         <div className="nostar-topbar-actions hd-btns">
           {user && <img src={user.avatar_url} alt="" title={user.name || user.login} className="nostar-operator-avatar" />}

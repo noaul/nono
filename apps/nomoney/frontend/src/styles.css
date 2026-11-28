@@ -184,12 +184,80 @@
     outline-offset: 2px;
   }
 
-  .nomoney-modules {
+  .nomoney-topbar-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .nomoney-portals {
+    justify-self: start;
+    max-width: 100%;
     scrollbar-width: none;
   }
 
-  .nomoney-modules::-webkit-scrollbar {
+  .nomoney-portals::-webkit-scrollbar {
     display: none;
+  }
+
+  .nomoney-portal-link {
+    border-radius: var(--ui-radius-sm);
+    color: var(--ui-text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.25;
+    padding: 6px 10px;
+    transition:
+      background-color var(--ui-dur-base) var(--ui-ease),
+      color var(--ui-dur-base) var(--ui-ease);
+  }
+
+  .nomoney-portal-link:hover {
+    background: var(--ui-surface-sunken);
+    color: var(--ui-text);
+  }
+
+  .nomoney-app-switcher {
+    align-items: center;
+    background: var(--ui-surface-sunken);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    display: inline-flex;
+    gap: 2px;
+    justify-self: center;
+    padding: 2px;
+  }
+
+  .nomoney-app-switcher-item {
+    align-items: center;
+    border-radius: var(--ui-radius-sm);
+    color: var(--ui-text-muted);
+    display: inline-flex;
+    flex: 0 0 auto;
+    font-size: 13px;
+    font-weight: 500;
+    height: 30px;
+    justify-content: center;
+    line-height: 1;
+    padding: 0 12px;
+    transition:
+      background-color var(--ui-dur-base) var(--ui-ease),
+      color var(--ui-dur-base) var(--ui-ease);
+    white-space: nowrap;
+  }
+
+  .nomoney-app-switcher-item:hover {
+    background: rgb(var(--ui-text-rgb) / 0.06);
+    color: var(--ui-text);
+  }
+
+  .nomoney-app-switcher-item.is-active,
+  .nomoney-app-switcher-item.is-active:hover {
+    background: var(--ui-text);
+    box-shadow: var(--ui-shadow-sm);
+    color: var(--ui-canvas);
+    font-weight: 600;
   }
 
   /* Phones: a full-width tab bar of five equal cells. */
@@ -226,11 +294,41 @@
   }
 
   @media (max-width: 639px) {
+    .nomoney-topbar-inner {
+      gap: 0.25rem;
+    }
+
+    .nomoney-portal-link {
+      font-size: 12px;
+      padding: 6px;
+    }
+
+    .nomoney-app-switcher-item {
+      font-size: 12px;
+      height: 26px;
+      padding: 0 8px;
+    }
+
     .nomoney-topbar-button {
       width: 2rem;
       height: 2rem;
       border-color: transparent;
       background: transparent;
+    }
+  }
+
+  @media (max-width: 374px) {
+    .nomoney-topbar-inner {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      padding-inline: 6px;
+    }
+
+    .nomoney-portal-link {
+      padding: 5px;
+    }
+
+    .nomoney-app-switcher-item {
+      padding: 0 7px;
     }
   }
 

@@ -25,10 +25,14 @@ const navOrder = ['/dashboard', '/subscriptions', '/phones', '/expenses', '/doma
 const productNavItems = navOrder.map((path) => navItems.find((item) => item.to === path)!);
 const PHONE_DOCK_SIZE = 4;
 
-// Every NoNo module shares this origin, outside this app's router base. The one being viewed is highlighted.
-const nonoModules = [
+// Portal links back to NoNo's navigation home and ambient desk, outside this app's router base.
+const portalLinks = [
   { id: 'nono', href: '/', label: 'NoNo' },
-  { id: 'nodesk', href: '/nodesk', label: 'NoDesk' },
+  { id: 'nodesk', href: '/nodesk', label: 'NoDesk' }
+];
+
+// Peer operator apps sharing this topbar/dock frame. The active app is highlighted in the switcher.
+const appSwitcherItems = [
   { id: 'nomoney', href: '/nomoney/', label: 'NoMoney' },
   { id: 'nostar', href: '/nostar/', label: 'NoStar' }
 ];
@@ -46,8 +50,9 @@ export function useLayoutActions(): LayoutOutletContext {
 }
 
 /**
- * The same frame at every width: the NoNo module switcher on top, then the page title and its
- * actions, and the page dock at the bottom (a tab bar on phones, a floating bar on wider screens).
+ * The same frame at every width: portal links on the left, the centred segmented app switcher in
+ * the middle, and utility actions on the right; then the page title and its actions, and the page
+ * dock at the bottom (a tab bar on phones, a floating bar on wider screens).
  */
 export function Layout({ user, children }: { user: User; children: ReactNode }) {
   const [location] = useLocation();
@@ -154,28 +159,34 @@ export function Layout({ user, children }: { user: User; children: ReactNode }) 
   return (
     <div className="min-h-screen overflow-x-hidden bg-slate-50 dark:bg-ink-950">
       <header className="nomoney-topbar sticky top-0 z-30 border-b border-[color:var(--ui-border)] bg-[var(--ui-surface)]">
-        <div className="mx-auto flex h-12 max-w-7xl items-center gap-1 px-2 sm:gap-2 sm:px-6">
-          <nav aria-label={copy('NoNo 应用', 'NoNo apps')} className="nomoney-modules flex min-w-0 flex-1 items-center overflow-x-auto sm:gap-0.5">
-            {nonoModules.map((module) => {
-              const active = module.id === 'nomoney';
+        <div className="nomoney-topbar-inner mx-auto h-12 max-w-7xl px-2 sm:px-6">
+          <nav aria-label={copy('NoNo 入口', 'NoNo portals')} className="nomoney-portals flex min-w-0 items-center overflow-x-auto sm:gap-0.5">
+            {portalLinks.map((portal) => (
+              <a
+                key={portal.id}
+                href={portal.href}
+                className="nomoney-portal-link shrink-0"
+              >
+                {portal.label}
+              </a>
+            ))}
+          </nav>
+          <nav aria-label={copy('NoNo 应用', 'NoNo apps')} className="nomoney-app-switcher">
+            {appSwitcherItems.map((app) => {
+              const active = app.id === 'nomoney';
               return (
                 <a
-                  key={module.id}
-                  href={module.href}
+                  key={app.id}
+                  href={app.href}
                   aria-current={active ? 'page' : undefined}
-                  className={clsx(
-                    'shrink-0 rounded-lg px-[7px] py-1.5 text-xs transition-colors sm:px-2.5 sm:text-[13px]',
-                    active
-                      ? 'bg-slate-950 font-semibold text-white dark:bg-white dark:text-slate-950'
-                      : 'font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white'
-                  )}
+                  className={clsx('nomoney-app-switcher-item', active && 'is-active')}
                 >
-                  {module.label}
+                  {app.label}
                 </a>
               );
             })}
           </nav>
-          <div className="flex shrink-0 items-center sm:gap-1">
+          <div className="flex shrink-0 items-center justify-self-end sm:gap-1">
             <IconButton className="nomoney-topbar-button max-sm:hidden" onClick={toggleLanguage} title={copy('切换语言', 'Switch language')}>
               <Languages size={16} />
               <span className="sr-only">{language === 'zh' ? '中文' : 'English'}</span>

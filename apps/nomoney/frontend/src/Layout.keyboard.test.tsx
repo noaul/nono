@@ -9,6 +9,7 @@ import type { User } from './types';
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(async () => {
+  localStorage.clear();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   host = document.createElement('div');
@@ -45,4 +46,24 @@ it('returns focus to More after Escape or changing the language', async () => {
   await act(async () => language.click());
   expect(host.querySelector('[role="menu"]')).toBeNull();
   expect(document.activeElement).toBe(trigger());
+});
+
+it('separates topbar portal links from the centred segmented app switcher and marks NoMoney active', () => {
+  const header = host.querySelector('header')!;
+  const portals = header.querySelector<HTMLElement>('nav.nomoney-portals')!;
+  const switcher = header.querySelector<HTMLElement>('nav.nomoney-app-switcher')!;
+
+  expect(portals.getAttribute('aria-label')).toBe('NoNo 入口');
+  expect(Array.from(portals.querySelectorAll('a')).map((a) => [a.getAttribute('href'), a.textContent])).toEqual([
+    ['/', 'NoNo'],
+    ['/nodesk', 'NoDesk']
+  ]);
+  expect(portals.querySelector('[aria-current="page"]')).toBeNull();
+
+  expect(switcher.getAttribute('aria-label')).toBe('NoNo 应用');
+  expect(Array.from(switcher.querySelectorAll('a')).map((a) => [a.getAttribute('href'), a.textContent])).toEqual([
+    ['/nomoney/', 'NoMoney'],
+    ['/nostar/', 'NoStar']
+  ]);
+  expect(switcher.querySelector('[aria-current="page"]')?.textContent).toBe('NoMoney');
 });

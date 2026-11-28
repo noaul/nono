@@ -214,7 +214,8 @@ describe('desktop shell', () => {
   });
 
   it('opts every interactive topbar region out of the drag region', () => {
-    expect(shell).toMatch(/className="nostar-topbar-title hd-btns"/);
+    expect(shell).toMatch(/className="nostar-topbar-portals hd-btns"/);
+    expect(shell).toMatch(/className="nostar-app-switcher hd-btns"/);
     expect(shell).toMatch(/className="nostar-topbar-actions hd-btns"/);
     expect(css).toMatch(/\.hd-btns \{[\s\S]*?-webkit-app-region:\s*no-drag/);
   });
