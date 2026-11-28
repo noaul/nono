@@ -368,7 +368,9 @@ h2 {
 }
 
 .nav-bg-visible .large-folder h2 {
-  text-shadow: 0 2px 8px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.3);
+  text-shadow:
+    0 1px 4px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.38),
+    0 3px 14px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.34);
 }
 
 .title-main {
@@ -682,8 +684,10 @@ mark {
 .lock-btn:focus-visible {
   background: rgba(var(--public-hover-rgb, 255, 255, 255), 0.32);
   border-color: rgba(var(--public-border-rgb, 255, 255, 255), 0.48);
+  box-shadow: 0 4px 12px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.16);
   color: var(--public-folder-text, #ffffff);
   outline: none;
+  transform: translateY(-1px);
 }
 
 .folder-expand:active,

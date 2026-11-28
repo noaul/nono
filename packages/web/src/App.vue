@@ -2,11 +2,14 @@
 import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ColorModeControl from '@/components/ColorModeControl.vue';
+import LanguageControl from '@/components/LanguageControl.vue';
 
 const route = useRoute();
 const adminPaths = ['/admin', '/login', '/register', '/setup'];
 const isAdminRoute = computed(() => route.path === '/admin' || route.path.startsWith('/admin/'));
-const showStandaloneModeControl = computed(() => ['/login', '/register', '/setup', '/privacy'].includes(route.path));
+const showStandaloneModeControl = computed(
+  () => ['/login', '/register', '/setup', '/privacy'].includes(route.path) || route.path.startsWith('/s/'),
+);
 
 watch(
   () => route.path,
@@ -30,6 +33,7 @@ watch(
   <!-- A wrapper owns the fixed position: on the component root it lost to the control's own
        scoped `position: relative`, which slid the button half off the left edge. -->
   <div v-if="showStandaloneModeControl" class="standalone-color-mode">
+    <LanguageControl />
     <ColorModeControl />
   </div>
   <router-view v-slot="{ Component }">
@@ -47,8 +51,12 @@ watch(
   --color-mode-popover: var(--ui-surface-raised);
   --color-mode-popover-text: var(--ui-text);
   --color-mode-popover-hover: var(--ui-surface-sunken);
+  --color-mode-shadow: var(--ui-shadow-sm);
   --color-mode-surface: var(--ui-surface);
   --color-mode-text: var(--ui-text);
+  align-items: center;
+  display: flex;
+  gap: 8px;
   position: fixed;
   right: 20px;
   top: 20px;

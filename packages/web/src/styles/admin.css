@@ -80,7 +80,15 @@
   font-weight: 600;
   height: 32px;
   justify-content: center;
+  transition:
+    background-color var(--ui-dur-base) var(--ui-ease),
+    color var(--ui-dur-base) var(--ui-ease);
   width: 32px;
+}
+
+.sidebar-brand:hover .brand-logo {
+  background: var(--ui-accent);
+  color: var(--ui-accent-ink);
 }
 
 .brand-name {
@@ -288,6 +296,7 @@
   --color-mode-popover: var(--ui-surface-raised);
   --color-mode-popover-text: var(--ui-text);
   --color-mode-popover-hover: var(--ui-surface-sunken);
+  --color-mode-shadow: var(--ui-shadow-sm);
   --color-mode-surface: var(--ui-surface);
   --color-mode-text: var(--ui-text);
 }
@@ -369,6 +378,9 @@
   min-height: var(--ui-control-h);
   padding: 0 var(--ui-space-1);
   text-decoration: none;
+  transition:
+    border-color var(--ui-dur-base) var(--ui-ease),
+    color var(--ui-dur-base) var(--ui-ease);
 }
 
 .admin-tab:hover,
@@ -457,6 +469,7 @@
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-sm);
   min-width: 0;
   padding: var(--ui-space-4);
 }
@@ -482,6 +495,7 @@
   background: var(--ui-surface-sunken);
   border: 0;
   border-radius: var(--ui-radius-sm);
+  box-shadow: none;
 }
 
 /* A grouped card frames several related sections under one title, like one slide of a deck:
@@ -513,6 +527,14 @@
   gap: var(--ui-space-3);
   min-height: 56px;
   padding: 10px 14px;
+  transition:
+    background-color var(--ui-dur-fast) var(--ui-ease),
+    border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.switch-row:hover {
+  background: var(--ui-surface-sunken);
+  border-color: var(--ui-border-strong);
 }
 
 .switch-row input {
@@ -728,6 +750,7 @@
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-sm);
   font-size: 13px;
   overflow-x: auto;
   width: 100%;
@@ -757,6 +780,7 @@
 
 .admin-table-row {
   border-bottom: 1px solid var(--ui-border);
+  transition: background-color var(--ui-dur-fast) var(--ui-ease);
 }
 
 .sortable-list > .admin-table-row:last-child {
@@ -952,6 +976,7 @@
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-sm);
   color: inherit;
   display: grid;
   gap: var(--ui-space-3);
@@ -961,12 +986,16 @@
   text-decoration: none;
   transition:
     background-color var(--ui-dur-base) var(--ui-ease),
-    border-color var(--ui-dur-base) var(--ui-ease);
+    border-color var(--ui-dur-base) var(--ui-ease),
+    box-shadow var(--ui-dur-base) var(--ui-ease),
+    transform var(--ui-dur-base) var(--ui-ease);
 }
 
 .ops-metric-card:hover {
   background: var(--ui-surface-raised);
   border-color: var(--ui-border-strong);
+  box-shadow: var(--ui-shadow-md);
+  transform: translateY(-1px);
 }
 
 .ops-metric-card.metric-tone-green {
@@ -994,6 +1023,7 @@
 .dashboard-tool-icon {
   align-items: center;
   background: var(--metric-soft, var(--ui-accent-soft));
+  border: 1px solid color-mix(in srgb, var(--metric-color, var(--ui-accent)) 18%, transparent);
   border-radius: var(--ui-radius-sm);
   color: var(--metric-color, var(--ui-accent));
   display: inline-flex;
@@ -1037,6 +1067,16 @@
 .dashboard-tool-link > svg {
   color: var(--ui-text-subtle);
   flex: 0 0 auto;
+  transition:
+    color var(--ui-dur-fast) var(--ui-ease),
+    transform var(--ui-dur-fast) var(--ui-ease);
+}
+
+.ops-metric-card:hover > svg,
+.dashboard-primary-action:hover > svg,
+.dashboard-tool-link:hover > svg {
+  color: var(--ui-accent);
+  transform: translateX(2px);
 }
 
 .dashboard-action-layout {
@@ -1076,6 +1116,7 @@
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-sm);
   color: inherit;
   display: grid;
   gap: var(--ui-space-3);
@@ -1085,12 +1126,16 @@
   text-decoration: none;
   transition:
     background-color var(--ui-dur-base) var(--ui-ease),
-    border-color var(--ui-dur-base) var(--ui-ease);
+    border-color var(--ui-dur-base) var(--ui-ease),
+    box-shadow var(--ui-dur-base) var(--ui-ease),
+    transform var(--ui-dur-base) var(--ui-ease);
 }
 
 .dashboard-primary-action:hover {
   background: var(--ui-surface-raised);
   border-color: var(--ui-border-strong);
+  box-shadow: var(--ui-shadow-md);
+  transform: translateY(-1px);
 }
 
 .dashboard-primary-icon {
@@ -1111,13 +1156,19 @@
 .dashboard-tool-link {
   align-items: center;
   border-bottom: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   color: inherit;
   display: grid;
   gap: var(--ui-space-3);
   grid-template-columns: 30px minmax(0, 1fr) 16px;
   min-height: 54px;
-  padding: var(--ui-space-2) 0;
+  padding: var(--ui-space-2);
   text-decoration: none;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.dashboard-tool-link:hover {
+  background: var(--ui-surface-sunken);
 }
 
 .dashboard-tool-link:hover .dashboard-action-copy strong {
@@ -1581,6 +1632,7 @@
   .admin-table.mobile-card-table {
     background: transparent;
     border: 0;
+    box-shadow: none;
     min-width: 0;
     overflow: visible;
   }
@@ -1598,6 +1650,7 @@
     background: var(--ui-surface);
     border: 1px solid var(--ui-border);
     border-radius: var(--ui-radius-md);
+    box-shadow: var(--ui-shadow-sm);
     display: grid;
     grid-template-columns: minmax(0, 1fr) !important;
     min-width: 0;

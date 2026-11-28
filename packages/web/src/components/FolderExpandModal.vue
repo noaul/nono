@@ -161,6 +161,7 @@ useModalBehavior({
   background: rgba(var(--public-hover-rgb, 255, 255, 255), 0.54);
   border-color: rgba(var(--accent-rgb), 0.34);
   color: var(--accent);
+  transform: translateY(-1px);
 }
 
 .folder-expand-close:active {
@@ -213,7 +214,10 @@ useModalBehavior({
   border-color: rgba(var(--accent-rgb), 0.25);
   color: var(--accent);
   outline: none;
-  box-shadow: 0 8px 24px rgba(var(--public-shadow-rgb, 5, 15, 18), 0.12);
+  box-shadow:
+    0 10px 26px rgba(var(--public-shadow-rgb, 5, 15, 18), 0.16),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb, 255, 255, 255), 0.28);
+  transform: translateY(-1px);
 }
 
 .expanded-link:active {
@@ -254,6 +258,7 @@ useModalBehavior({
   background: rgba(var(--accent-rgb), 0.1);
   border-color: rgba(var(--accent-rgb), 0.2);
   color: var(--accent);
+  transform: scale(1.04);
 }
 
 .expanded-link-copy {

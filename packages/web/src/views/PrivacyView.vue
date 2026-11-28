@@ -56,18 +56,22 @@ const updatedAt = '2026-08-14';
 
 <style scoped>
 .privacy-page {
-  background: var(--bg);
-  color: var(--text);
+  background-color: var(--ui-canvas);
+  background-image:
+    radial-gradient(640px circle at 50% -10%, color-mix(in srgb, var(--ui-accent) 10%, transparent), transparent 72%),
+    radial-gradient(color-mix(in srgb, var(--ui-border-strong) 48%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+  color: var(--ui-text);
   min-height: 100vh;
-  padding: 56px 24px 80px;
+  padding: 76px 24px 80px;
   transition: background-color 0.24s ease, color 0.24s ease;
 }
 
 .privacy-content {
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 18px 48px rgba(49, 69, 124, 0.11);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--ui-shadow-md);
   margin: 0 auto;
   max-width: 820px;
   overflow: hidden;
@@ -79,19 +83,31 @@ const updatedAt = '2026-08-14';
 }
 
 .privacy-header {
-  background: color-mix(in srgb, var(--panel-2) 78%, transparent);
-  border-bottom: 1px solid var(--line);
+  background: var(--ui-surface-sunken);
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .privacy-brand {
-  color: var(--admin-link);
-  font-size: 16px;
+  align-items: center;
+  background: var(--ui-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 24%, transparent);
+  border-radius: 999px;
+  color: var(--ui-accent);
+  display: inline-flex;
+  font-size: 13px;
   font-weight: 600;
+  padding: 4px 12px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.privacy-brand:hover,
+.privacy-brand:focus-visible {
+  background: color-mix(in srgb, var(--ui-accent) 18%, transparent);
 }
 
 .privacy-kicker,
 .privacy-updated {
-  color: var(--muted);
+  color: var(--ui-text-subtle);
   font-size: 13px;
   margin: 14px 0 0;
 }
@@ -105,22 +121,26 @@ ul {
 
 h1 {
   font-size: 32px;
+  font-weight: 600;
+  letter-spacing: 0;
   line-height: 1.2;
   margin-top: 8px;
 }
 
 .privacy-content section + section {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--ui-border);
 }
 
 h2 {
   font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
   line-height: 1.35;
 }
 
 p,
 li {
-  color: var(--muted);
+  color: var(--ui-text-muted);
   font-size: 15px;
   line-height: 1.8;
 }
@@ -141,7 +161,7 @@ li + li {
 
 @media (max-width: 640px) {
   .privacy-page {
-    padding: 24px 14px 48px;
+    padding: 72px 14px 48px;
   }
 
   .privacy-header,

@@ -241,7 +241,7 @@
   --color-mode-hover: rgba(var(--accent-rgb), 0.28);
   --color-mode-popover: rgba(var(--public-overlay-rgb), 0.92);
   --color-mode-surface: rgba(var(--public-search-color-rgb, 247, 248, 251), var(--public-search-opacity, 0.34));
-  --color-mode-text: rgba(var(--public-page-text-rgb), 0.92);
+  --color-mode-text: rgba(var(--public-search-text-rgb, var(--public-page-text-rgb)), 0.94);
   align-items: flex-start;
   display: flex;
   gap: 8px;
@@ -253,22 +253,26 @@
 
 .portal-corner-link {
   align-items: center;
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(var(--public-search-blur, 20px)) saturate(var(--public-glass-saturation, 120%));
+  backdrop-filter: blur(var(--public-search-blur, 20px)) saturate(var(--public-glass-saturation, 120%));
   background: rgba(var(--public-search-color-rgb, 247, 248, 251), var(--public-search-opacity, 0.34));
-  border: 1px solid rgba(var(--public-border-rgb), 0.3);
-  border-radius: 8px;
-  box-shadow: 0 12px 34px rgba(var(--public-shadow-rgb), 0.18), inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.24);
-  color: rgba(var(--public-page-text-rgb), 0.92);
+  border: var(--public-glass-border-width, 1px) solid
+    rgba(var(--public-border-rgb), var(--public-glass-border-opacity, 0.28));
+  border-radius: min(var(--public-search-radius, 28px), 999px);
+  box-shadow:
+    0 8px var(--public-glass-shadow-spread, 24px)
+      rgba(var(--public-shadow-rgb), calc(var(--public-glass-shadow-strength, 0.32) * 0.44)),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), var(--public-glass-highlight, 0.34));
+  color: rgba(var(--public-search-text-rgb, var(--public-page-text-rgb)), 0.94);
   cursor: pointer;
   display: inline-flex;
   font-size: 13px;
   font-family: inherit;
   font-weight: 600;
-  gap: 8px;
+  gap: 7px;
   max-width: min(280px, calc(100vw - 32px));
-  min-height: 42px;
-  padding: 0 14px;
+  min-height: 40px;
+  padding: 0 16px;
   position: relative;
   transform: translateZ(0);
   transition:
@@ -276,6 +280,10 @@
     border-color 0.24s ease,
     box-shadow 0.24s ease,
     transform 0.24s ease;
+}
+
+.nav-bg-visible .portal-corner-link {
+  text-shadow: 0 1px 6px rgba(var(--public-shadow-rgb), 0.32);
 }
 
 .portal-corner-link span {
@@ -286,10 +294,14 @@
 
 .portal-corner-link:hover,
 .portal-corner-link:focus-visible {
-  background: rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--public-search-color-rgb, 247, 248, 251), calc(var(--public-search-opacity, 0.34) + 0.12));
   border-color: rgba(var(--accent-soft-rgb), 0.56);
-  box-shadow: 0 16px 40px rgba(var(--public-shadow-rgb), 0.22), 0 0 0 3px rgba(var(--accent-rgb), 0.12);
+  box-shadow:
+    0 12px 32px rgba(var(--public-shadow-rgb), 0.22),
+    0 0 0 3px rgba(var(--accent-rgb), 0.14),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.46);
   outline: none;
+  transform: translateY(-1px);
 }
 
 .portal-corner-link:active {
@@ -313,9 +325,10 @@
 }
 
 .header-vibe-link {
-  border-radius: 8px;
+  border-radius: 20px;
   cursor: pointer;
   outline: none;
+  padding: 14px 26px 16px;
   transform: translateZ(0);
   transition:
     background-color 0.24s ease,
@@ -325,21 +338,37 @@
 
 .header-vibe-link:hover,
 .header-vibe-link:focus-visible {
-  background: rgba(var(--public-hover-rgb), 0.14);
-  box-shadow: inset 0 0 0 1px rgba(var(--public-border-rgb), 0.2);
+  background: rgba(var(--public-hover-rgb), 0.12);
+  box-shadow:
+    0 12px 32px rgba(var(--public-shadow-rgb), 0.14),
+    inset 0 0 0 1px rgba(var(--public-border-rgb), 0.24),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.32);
 }
 
 .portal-center-image {
-  background: rgba(var(--public-highlight-rgb), 0.28);
-  border: 1px solid rgba(var(--public-border-rgb), 0.48);
+  background: rgba(var(--public-highlight-rgb), 0.24);
+  border: 1.5px solid rgba(var(--public-border-rgb), 0.56);
   border-radius: 50%;
-  box-shadow: 0 16px 38px rgba(var(--public-shadow-rgb), 0.22), inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.34);
+  box-shadow:
+    0 14px 36px rgba(var(--public-shadow-rgb), 0.26),
+    0 0 0 4px rgba(var(--public-highlight-rgb), 0.12),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.44);
   display: inline-flex;
   height: 86px;
   margin-bottom: 12px;
-  padding: 5px;
+  padding: 4px;
   position: relative;
+  transition: transform 0.28s var(--ui-ease), box-shadow 0.28s var(--ui-ease);
   width: 86px;
+}
+
+.header-vibe-link:hover .portal-center-image,
+.header-vibe-link:focus-visible .portal-center-image {
+  box-shadow:
+    0 18px 42px rgba(var(--public-shadow-rgb), 0.3),
+    0 0 0 5px rgba(var(--public-highlight-rgb), 0.18),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.52);
+  transform: translateY(-2px) scale(1.03);
 }
 
 .portal-center-image img {
@@ -354,10 +383,17 @@
   border: 2px solid rgba(var(--public-border-rgb), 0.92);
   border-radius: 50%;
   bottom: 0;
+  box-shadow: 0 4px 12px rgba(var(--public-shadow-rgb), 0.28);
   color: var(--public-accent-ink, #ffffff);
   padding: 4px;
   position: absolute;
   right: -2px;
+  transition: transform 0.24s var(--ui-ease);
+}
+
+.header-vibe-link:hover .portal-center-arrow,
+.header-vibe-link:focus-visible .portal-center-arrow {
+  transform: translate(1px, -1px);
 }
 
 /* A name, not a hero: large enough to anchor the page, quiet enough that the search bar leads. */
@@ -372,7 +408,9 @@ h1 {
 
 /* Text shadows only earn their keep over a background image; on flat color they just blur. */
 .nav-bg-visible h1 {
-  text-shadow: 0 4px 16px rgba(var(--public-shadow-rgb), 0.4);
+  text-shadow:
+    0 2px 10px rgba(var(--public-shadow-rgb), 0.36),
+    0 8px 28px rgba(var(--public-shadow-rgb), 0.38);
 }
 
 @media (max-width: 768px) {
@@ -382,7 +420,7 @@ h1 {
 }
 
 .nav-header p {
-  color: rgba(var(--public-description-text-rgb, var(--public-page-text-rgb)), 0.8);
+  color: rgba(var(--public-description-text-rgb, var(--public-page-text-rgb)), 0.9);
   font-size: var(--public-description-text-size, 14px);
   line-height: var(--public-line-height, 1.5);
   margin: 12px 0 0;
@@ -391,7 +429,9 @@ h1 {
 }
 
 .nav-bg-visible .nav-header p {
-  text-shadow: 0 2px 8px rgba(var(--public-shadow-rgb), 0.3);
+  text-shadow:
+    0 1px 4px rgba(var(--public-shadow-rgb), 0.45),
+    0 4px 16px rgba(var(--public-shadow-rgb), 0.4);
 }
 
 .search-result-summary {
@@ -424,8 +464,8 @@ h1 {
 }
 
 .folder-tabs {
-  -webkit-backdrop-filter: blur(var(--public-search-blur, 20px));
-  backdrop-filter: blur(var(--public-search-blur, 20px));
+  -webkit-backdrop-filter: blur(var(--public-search-blur, 20px)) saturate(var(--public-glass-saturation, 120%));
+  backdrop-filter: blur(var(--public-search-blur, 20px)) saturate(var(--public-glass-saturation, 120%));
   background: rgba(var(--public-search-color-rgb, 247, 248, 251), var(--public-search-opacity, 0.34));
   border: var(--public-glass-border-width, 1px) solid
     rgba(var(--public-border-rgb), var(--public-glass-border-opacity, 0.28));
@@ -472,9 +512,11 @@ h1 {
  * round the pill's corners into a crescent, and its glow bled into the neighbouring tabs.
  */
 .tab-indicator {
-  background: rgba(var(--accent-rgb), 0.16);
+  background: rgba(var(--accent-rgb), 0.2);
   border-radius: max(0px, calc(var(--public-search-radius, 28px) - 5px));
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.28);
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--accent-rgb), 0.34),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.24);
   left: 0;
   pointer-events: none;
   position: absolute;
@@ -693,22 +735,28 @@ h1 {
 }
 
 .folder-load-more {
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(var(--public-search-blur, 20px)) saturate(var(--public-glass-saturation, 120%));
+  backdrop-filter: blur(var(--public-search-blur, 20px)) saturate(var(--public-glass-saturation, 120%));
   background: rgba(var(--public-search-color-rgb, 247, 248, 251), var(--public-search-opacity, 0.34));
-  border: 1px solid rgba(var(--public-border-rgb), 0.28);
-  border-radius: 8px;
-  color: rgba(var(--public-page-text-rgb), 0.88);
+  border: var(--public-glass-border-width, 1px) solid
+    rgba(var(--public-border-rgb), var(--public-glass-border-opacity, 0.28));
+  border-radius: min(var(--public-search-radius, 28px), 999px);
+  box-shadow:
+    0 8px var(--public-glass-shadow-spread, 24px)
+      rgba(var(--public-shadow-rgb), calc(var(--public-glass-shadow-strength, 0.32) * 0.44)),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), var(--public-glass-highlight, 0.34));
+  color: rgba(var(--public-search-text-rgb, var(--public-page-text-rgb)), 0.92);
   cursor: pointer;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   justify-self: center;
-  min-height: 42px;
-  padding: 0 18px;
+  min-height: 40px;
+  padding: 0 20px;
   transition:
     background-color 0.24s ease,
     border-color 0.24s ease,
+    box-shadow 0.24s ease,
     transform 0.24s ease;
 }
 
@@ -716,7 +764,11 @@ h1 {
 .folder-load-more:focus-visible {
   background: rgba(var(--accent-rgb), 0.26);
   border-color: rgba(var(--accent-soft-rgb), 0.5);
+  box-shadow:
+    0 12px 30px rgba(var(--public-shadow-rgb), 0.2),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb), 0.44);
   outline: none;
+  transform: translateY(-1px);
 }
 
 @keyframes slideDown {

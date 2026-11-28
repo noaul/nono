@@ -177,6 +177,12 @@ onBeforeUnmount(() => {
   color: var(--public-bookmark-text, #17211d);
 }
 
+.modal .field input:focus {
+  background: rgba(var(--public-highlight-rgb, 255, 255, 255), 0.46);
+  border-color: rgba(var(--accent-rgb), 0.72);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
+}
+
 .modal .field input::placeholder {
   color: rgba(var(--public-bookmark-text-rgb, 82, 97, 92), 0.48);
 }
@@ -185,6 +191,11 @@ onBeforeUnmount(() => {
   background: rgba(var(--public-hover-rgb, 255, 255, 255), 0.28);
   border-color: rgba(var(--public-border-rgb, 51, 65, 61), 0.3);
   color: var(--public-bookmark-text, #26332f);
+}
+
+.modal .button.secondary:hover {
+  background: rgba(var(--public-hover-rgb, 255, 255, 255), 0.42);
+  border-color: rgba(var(--public-border-rgb, 51, 65, 61), 0.44);
 }
 
 .modal-actions {

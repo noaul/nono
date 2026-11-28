@@ -190,30 +190,92 @@ a {
 
 .auth-page {
   align-items: center;
-  background: var(--ui-canvas);
+  background-color: var(--ui-canvas);
+  background-image:
+    radial-gradient(640px circle at 50% -10%, color-mix(in srgb, var(--ui-accent) 10%, transparent), transparent 72%),
+    radial-gradient(color-mix(in srgb, var(--ui-border-strong) 48%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
   display: grid;
   min-height: 100vh;
-  padding: 24px;
+  padding: 76px 24px 36px;
 }
 
 .auth-card {
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-lg);
-  box-shadow: var(--ui-shadow-md);
+  box-shadow:
+    var(--ui-shadow-md),
+    inset 0 1px 0 color-mix(in srgb, var(--ui-border-strong) 30%, transparent);
   display: grid;
   gap: 16px;
   margin: 0 auto;
-  max-width: 400px;
-  padding: 32px;
+  max-width: 416px;
+  padding: 36px 32px 28px;
   width: 100%;
 }
 
+.auth-header {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  margin-bottom: 4px;
+  text-align: center;
+}
+
+.auth-brand-mark {
+  align-items: center;
+  background: var(--ui-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 24%, transparent);
+  border-radius: 14px;
+  color: var(--ui-accent);
+  display: inline-flex;
+  height: 48px;
+  justify-content: center;
+  margin-bottom: 6px;
+  width: 48px;
+}
+
 .auth-card h1 {
+  color: var(--ui-text);
   font-size: 22px;
   font-weight: 600;
-  margin: 0 0 4px;
   letter-spacing: 0;
+  line-height: 1.25;
+  margin: 0;
+}
+
+.auth-subtitle {
+  color: var(--ui-text-muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.auth-footer {
+  align-items: center;
+  border-top: 1px solid var(--ui-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  margin-top: 4px;
+  padding-top: 16px;
+}
+
+.auth-footer-link {
+  align-items: center;
+  color: var(--ui-text-muted);
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 5px;
+  transition: color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.auth-footer-link:hover,
+.auth-footer-link:focus-visible {
+  color: var(--ui-accent);
 }
 
 /* prefers-reduced-motion kill switch (single source of truth) */

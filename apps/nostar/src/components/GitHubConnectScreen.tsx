@@ -118,7 +118,7 @@ export const GitHubConnectScreen: React.FC = () => {
 
       <div className="max-w-md w-full">
         <div className="text-center mb-8">
-          <div className="flex items-center justify-center w-16 h-16 bg-white dark:bg-panel-dark rounded-xl mx-auto mb-4 shadow-lg ring-1 ring-blue-100 dark:ring-gray-700 overflow-hidden">
+          <div className="flex items-center justify-center w-16 h-16 bg-white dark:bg-panel-dark rounded-xl mx-auto mb-4 shadow-md border border-black/[0.08] dark:border-white/[0.1] overflow-hidden">
             <img
               src="./icon.png"
               alt="NoStar"
@@ -133,7 +133,7 @@ export const GitHubConnectScreen: React.FC = () => {
           </p>
         </div>
 
-        <div className="bg-white dark:bg-panel-dark rounded-xl shadow-xl border border-black/[0.06] dark:border-white/[0.04] p-8">
+        <div className="bg-white dark:bg-panel-dark rounded-xl shadow-lg border border-black/[0.08] dark:border-white/[0.08] p-8">
           <div className="text-center mb-6">
             <Github className="w-10 h-10 text-gray-900 dark:text-text-secondary mx-auto mb-3" />
             <h2 className="text-xl font-semibold text-gray-900 dark:text-text-primary mb-2">
@@ -146,8 +146,8 @@ export const GitHubConnectScreen: React.FC = () => {
 
           {/* 显示缓存状态 */}
           {repositories.length > 0 && lastSync && (
-            <div className="mb-4 p-3 bg-status-emerald border border-black/[0.06] dark:border-white/[0.04] dark:border-black/[0.06] rounded-lg">
-              <div className="flex items-center space-x-2 text-status-emerald ">
+            <div className="mb-4 p-3 bg-status-emerald/10 border border-status-emerald/25 rounded-lg">
+              <div className="flex items-center space-x-2 text-status-emerald">
                 <div className="w-2 h-2 bg-status-emerald rounded-full"></div>
                 <span className="text-sm font-medium">
                   {t(`已缓存 ${repositories.length} 个仓库`, `${repositories.length} repositories cached`)}
@@ -176,15 +176,15 @@ export const GitHubConnectScreen: React.FC = () => {
                   }}
                   onKeyDown={handleKeyPress}
                   disabled={isLoading}
-                  className="w-full pl-10 pr-4 py-3 border border-black/[0.06] dark:border-white/[0.04] rounded-lg focus:ring-2 focus:ring-brand-violet focus:border-transparent bg-white dark:bg-white/[0.04] text-gray-900 dark:text-text-primary disabled:bg-light-bg dark:disabled:bg-gray-600 disabled:text-gray-500 dark:disabled:text-gray-400"
+                  className="w-full pl-10 pr-4 py-3 border border-gray-200 dark:border-white/[0.12] rounded-lg focus:border-brand-indigo focus:ring-2 focus:ring-brand-indigo/25 bg-white dark:bg-white/[0.04] text-gray-900 dark:text-text-primary disabled:bg-light-bg dark:disabled:bg-gray-600 disabled:text-gray-500 dark:disabled:text-gray-400 transition-colors"
                 />
               </div>
             </div>
 
             {error && (
-              <div className="flex items-center space-x-2 p-3 bg-gray-100 dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.04] dark:border-black/[0.06] rounded-lg">
-                <AlertCircle className="w-5 h-5 text-gray-700 dark:text-text-secondary flex-shrink-0" />
-                <p className="text-sm text-gray-700 dark:text-text-secondary ">{error}</p>
+              <div className="flex items-center space-x-2 p-3 bg-status-red/10 border border-status-red/25 rounded-lg">
+                <AlertCircle className="w-5 h-5 text-status-red flex-shrink-0" />
+                <p className="text-sm text-status-red">{error}</p>
               </div>
             )}
 

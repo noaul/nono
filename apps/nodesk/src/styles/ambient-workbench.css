@@ -5,7 +5,7 @@
 	--ambient-glass: rgba(245, 250, 255, 0.58);
 	--ambient-glass-strong: rgba(248, 252, 255, 0.76);
 	--ambient-shadow: 0 24px 70px rgba(54, 91, 125, 0.2), inset 0 1px rgba(255, 255, 255, 0.82);
-	background: linear-gradient(160deg, #e6f1f9 0%, #d3e5f2 55%, #c4d9ea 100%);
+	background: linear-gradient(155deg, #e7f3fb 0%, #d2e6f5 48%, #bfd7ea 100%);
 	color: var(--ambient-ink);
 	font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Segoe UI', sans-serif;
 	inset: 0;
@@ -50,13 +50,25 @@
 }
 
 .ambient-contrast-scrim {
-	background: rgba(241, 248, 253, 0.1);
+	background: linear-gradient(
+		180deg,
+		rgba(244, 250, 255, 0.24) 0%,
+		rgba(241, 248, 253, 0.06) 24%,
+		rgba(241, 248, 253, 0.08) 74%,
+		rgba(20, 42, 66, 0.18) 100%
+	);
 	inset: 0;
-	transition: background-color 700ms ease;
+	transition: background 700ms ease;
 }
 
 .ambient-workbench[data-dimmed='true'] .ambient-contrast-scrim {
-	background: rgba(13, 27, 43, 0.35);
+	background: linear-gradient(
+		180deg,
+		rgba(8, 19, 32, 0.48) 0%,
+		rgba(13, 27, 43, 0.28) 26%,
+		rgba(13, 27, 43, 0.32) 74%,
+		rgba(6, 15, 26, 0.56) 100%
+	);
 }
 
 .ambient-workbench[data-dimmed='true'] {
@@ -136,8 +148,15 @@
 }
 
 .ambient-brand {
+	backdrop-filter: blur(20px) saturate(1.16);
+	background: var(--ambient-glass);
+	border: 1px solid var(--ambient-line);
+	border-radius: 14px;
+	box-shadow: 0 8px 24px rgba(59, 91, 124, 0.12), inset 0 1px rgba(255, 255, 255, 0.62);
 	gap: 9px;
+	height: 44px;
 	justify-self: start;
+	padding: 0 15px 0 13px;
 }
 
 .ambient-brand-mark {
@@ -146,7 +165,7 @@
 }
 
 .ambient-brand strong {
-	font-size: 19px;
+	font-size: 17px;
 	font-weight: 650;
 }
 
@@ -217,10 +236,19 @@
 }
 
 .ambient-compact-date {
+	align-items: center;
+	backdrop-filter: blur(20px) saturate(1.16);
+	background: var(--ambient-glass);
+	border: 1px solid var(--ambient-line);
+	border-radius: 14px;
+	box-shadow: 0 8px 24px rgba(59, 91, 124, 0.12), inset 0 1px rgba(255, 255, 255, 0.62);
 	color: var(--ambient-ink);
+	display: inline-flex;
 	font-size: 13px;
 	font-weight: 560;
-	margin-right: 5px;
+	height: 44px;
+	padding: 0 14px;
+	white-space: nowrap;
 }
 
 .ambient-icon-button,
@@ -234,7 +262,7 @@
 }
 
 .ambient-icon-button {
-	backdrop-filter: blur(20px);
+	backdrop-filter: blur(20px) saturate(1.16);
 	background: var(--ambient-glass);
 	border: 1px solid var(--ambient-line);
 	border-radius: 14px;
@@ -281,12 +309,18 @@
 
 .ambient-time-zone {
 	align-items: center;
-	color: var(--ambient-muted);
+	backdrop-filter: blur(18px) saturate(1.14);
+	background: color-mix(in srgb, var(--ambient-glass) 84%, transparent);
+	border: 1px solid color-mix(in srgb, var(--ambient-line) 86%, transparent);
+	border-radius: 999px;
+	box-shadow: 0 8px 24px rgba(45, 78, 107, 0.12), inset 0 1px rgba(255, 255, 255, 0.58);
+	color: var(--ambient-ink);
 	display: flex;
 	font-size: 11px;
 	font-weight: 650;
 	gap: 7px;
-	margin-bottom: 12px;
+	margin-bottom: 14px;
+	padding: 6px 13px;
 }
 
 .ambient-time-zone > span {
@@ -303,18 +337,26 @@
 	display: flex;
 	font-size: clamp(66px, 7.2vw, 106px);
 	font-variant-numeric: tabular-nums;
-	font-weight: 390;
+	font-weight: 430;
 	gap: clamp(7px, 1.1vw, 14px);
 	line-height: 1;
-	text-shadow: 0 2px 24px rgba(255, 255, 255, 0.2);
+	text-shadow: 0 2px 18px rgba(255, 255, 255, 0.28);
+}
+
+[data-dimmed='true'] .ambient-time {
+	text-shadow: 0 3px 22px rgba(4, 12, 22, 0.45);
 }
 
 .ambient-time-unit {
-	backdrop-filter: blur(26px) saturate(1.1);
-	background: color-mix(in srgb, var(--ambient-glass) 72%, transparent);
-	border: 1px solid color-mix(in srgb, var(--ambient-line) 88%, transparent);
+	backdrop-filter: blur(28px) saturate(1.18);
+	background: color-mix(in srgb, var(--ambient-glass) 78%, transparent);
+	border: 1px solid color-mix(in srgb, var(--ambient-line) 92%, transparent);
 	border-radius: 22px;
-	box-shadow: 0 18px 54px rgba(45, 78, 107, 0.13), inset 0 1px rgba(255, 255, 255, 0.72);
+	box-shadow:
+		0 22px 58px rgba(32, 62, 92, 0.18),
+		0 4px 12px rgba(32, 62, 92, 0.08),
+		inset 0 1px rgba(255, 255, 255, 0.8),
+		inset 0 -1px rgba(19, 35, 58, 0.08);
 	display: flex;
 	height: 1.22em;
 	justify-content: center;
@@ -324,15 +366,44 @@
 	width: 1.58em;
 }
 
-.ambient-time-unit::after {
-	background: color-mix(in srgb, var(--ambient-ink) 12%, transparent);
+[data-dimmed='true'] .ambient-time-unit {
+	box-shadow:
+		0 24px 62px rgba(4, 12, 22, 0.42),
+		inset 0 1px rgba(255, 255, 255, 0.24),
+		inset 0 -1px rgba(0, 0, 0, 0.34);
+}
+
+.ambient-time-unit::before {
+	background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.02) 100%);
 	content: '';
-	height: 1px;
-	left: 8%;
+	height: 50%;
+	left: 0;
 	pointer-events: none;
 	position: absolute;
-	right: 8%;
-	top: 50%;
+	right: 0;
+	top: 0;
+	z-index: 1;
+}
+
+[data-dimmed='true'] .ambient-time-unit::before {
+	background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.01) 100%);
+}
+
+.ambient-time-unit::after {
+	background: linear-gradient(
+		180deg,
+		color-mix(in srgb, var(--ambient-ink) 16%, transparent) 0%,
+		color-mix(in srgb, var(--ambient-ink) 16%, transparent) 50%,
+		rgba(255, 255, 255, 0.32) 50%,
+		rgba(255, 255, 255, 0.32) 100%
+	);
+	content: '';
+	height: 2px;
+	left: 6%;
+	pointer-events: none;
+	position: absolute;
+	right: 6%;
+	top: calc(50% - 1px);
 	z-index: 2;
 }
 
@@ -365,6 +436,7 @@
 	font-size: 15px;
 	font-weight: 540;
 	margin-top: 15px;
+	text-shadow: 0 1px 10px rgba(255, 255, 255, 0.55);
 }
 
 .ambient-greeting {
@@ -373,10 +445,16 @@
 	line-height: 1.4;
 	margin-top: 22px;
 	text-align: center;
+	text-shadow: 0 1px 14px rgba(255, 255, 255, 0.55);
+}
+
+[data-dimmed='true'] .ambient-date,
+[data-dimmed='true'] .ambient-greeting {
+	text-shadow: 0 2px 14px rgba(4, 12, 22, 0.65);
 }
 
 .ambient-now {
-	backdrop-filter: blur(28px) saturate(1.14);
+	backdrop-filter: blur(28px) saturate(1.18);
 	background: var(--ambient-glass);
 	border: 1px solid var(--ambient-line);
 	border-radius: 14px;
@@ -558,7 +636,7 @@
 
 .ambient-dock {
 	align-items: stretch;
-	backdrop-filter: blur(32px) saturate(1.18);
+	backdrop-filter: blur(32px) saturate(1.22);
 	background: var(--ambient-glass);
 	border: 1px solid var(--ambient-line);
 	border-radius: 14px;
@@ -2418,6 +2496,9 @@ a.ambient-small-icon {
 }
 
 @supports not (backdrop-filter: blur(2px)) {
+	.ambient-brand,
+	.ambient-compact-date,
+	.ambient-time-zone,
 	.ambient-command-trigger,
 	.ambient-icon-button,
 	.ambient-now,
@@ -2481,8 +2562,14 @@ a.ambient-small-icon {
 		top: max(14px, var(--nono-safe-top, env(safe-area-inset-top)));
 	}
 
+	.ambient-brand {
+		border-radius: 12px;
+		height: 40px;
+		padding: 0 12px;
+	}
+
 	.ambient-brand strong {
-		font-size: 17px;
+		font-size: 16px;
 	}
 
 	.ambient-status-copy,
@@ -2859,7 +2946,7 @@ a.ambient-small-icon {
 
 /* Module entries (NoNo, NoMoney, NoStar, custom shortcuts) live in a dock on the right edge. */
 .ambient-app-dock {
-	backdrop-filter: blur(32px) saturate(1.18);
+	backdrop-filter: blur(32px) saturate(1.22);
 	background: var(--ambient-glass);
 	border: 1px solid var(--ambient-line);
 	border-radius: 16px;

@@ -1189,12 +1189,14 @@ textarea::-webkit-resizer {
   justify-content: center;
   transition:
     background-color var(--ui-dur-base) var(--ui-ease),
+    border-color var(--ui-dur-base) var(--ui-ease),
     color var(--ui-dur-base) var(--ui-ease);
   width: var(--ui-icon-btn);
 }
 
 .nostar-icon-button:hover {
   background: var(--ui-surface-sunken);
+  border-color: var(--ui-border-strong);
   color: var(--ui-text);
 }
 
@@ -1236,7 +1238,7 @@ textarea::-webkit-resizer {
   border: 1px solid var(--ui-border);
   border-radius: 20px;
   bottom: 16px;
-  box-shadow: 0 12px 32px -12px rgba(15, 23, 42, 0.28);
+  box-shadow: var(--ui-shadow-md), 0 12px 32px -12px rgba(15, 23, 42, 0.22);
   display: flex;
   gap: 4px;
   left: 50%;
@@ -1269,6 +1271,7 @@ textarea::-webkit-resizer {
 }
 
 .nostar-tab:hover {
+  background: var(--ui-surface-sunken);
   color: var(--ui-text);
 }
 
@@ -1320,6 +1323,9 @@ textarea::-webkit-resizer {
   height: 44px;
   padding: 0 var(--ui-space-3);
   text-align: left;
+  transition:
+    background-color var(--ui-dur-fast) var(--ui-ease),
+    color var(--ui-dur-fast) var(--ui-ease);
 }
 
 .nostar-more-item:hover {
@@ -1443,4 +1449,4 @@ html[data-nostar-reduced-motion="true"] *, html[data-nostar-reduced-motion="true
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
-button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--ui-accent, #6366f1); outline-offset: 3px; }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--ui-accent, #0d9488); outline-offset: 3px; }

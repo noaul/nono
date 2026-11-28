@@ -226,6 +226,14 @@ defineExpose({
     box-shadow 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+.search-bar:hover {
+  border-color: rgba(var(--public-border-rgb, 255, 255, 255), calc(var(--public-glass-border-opacity, 0.28) + 0.14));
+  box-shadow:
+    0 12px var(--public-glass-shadow-spread, 24px)
+      rgba(var(--public-shadow-rgb, 0, 0, 0), calc(var(--public-glass-shadow-strength, 0.32) * 0.54)),
+    inset 0 1px 0 rgba(var(--public-highlight-rgb, 255, 255, 255), calc(var(--public-glass-highlight, 0.34) + 0.14));
+}
+
 .search-bar:focus-within {
   background: rgba(var(--public-search-color-rgb, 247, 248, 251), calc(var(--public-search-opacity, 0.34) + 0.08));
   border-color: rgba(var(--accent-rgb), 0.55);
@@ -296,7 +304,9 @@ defineExpose({
 
 .engine-mark.has-icon {
   background: #ffffff;
-  box-shadow: 0 0 0 1px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.08);
+  box-shadow:
+    0 1px 3px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.14),
+    0 0 0 1px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.06);
   padding: 0;
 }
 
@@ -309,7 +319,7 @@ defineExpose({
 
 .search-divider {
   align-self: center;
-  background: rgba(var(--search-ink-rgb), 0.16);
+  background: rgba(var(--search-ink-rgb), 0.14);
   flex: 0 0 1px;
   height: 22px;
   margin: 0 4px 0 2px;
@@ -324,9 +334,11 @@ defineExpose({
  */
 .engine-menu {
   background: rgb(var(--public-overlay-rgb, 8, 12, 18));
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--public-card-radius, 8px);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: #f4f4f5;
   display: grid;
   gap: 2px;
@@ -429,7 +441,13 @@ defineExpose({
 }
 
 .search-bar input::placeholder {
-  color: rgba(var(--public-placeholder-text-rgb, var(--public-bookmark-text-rgb, 255, 255, 255)), 0.62);
+  color: rgba(var(--public-placeholder-text-rgb, var(--public-bookmark-text-rgb, 255, 255, 255)), 0.68);
+}
+
+:global(.nav-bg-visible) .search-bar input,
+:global(.nav-bg-visible) .search-bar input::placeholder,
+:global(.nav-bg-visible) .search-kbd {
+  text-shadow: 0 1px 6px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.28);
 }
 
 .search-clear {
@@ -486,8 +504,8 @@ defineExpose({
   border: 0;
   border-radius: var(--search-inner-radius);
   box-shadow:
-    0 1px 2px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    0 2px 6px rgba(var(--public-shadow-rgb, 0, 0, 0), 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
   color: var(--public-accent-ink, #ffffff);
   cursor: pointer;
   display: grid;
@@ -505,8 +523,9 @@ defineExpose({
 .search-btn:hover {
   background: var(--accent-bright, var(--accent));
   box-shadow:
-    0 6px 16px rgba(var(--accent-rgb), 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 6px 18px rgba(var(--accent-rgb), 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transform: translateY(-0.5px);
 }
 
 .search-btn:focus-visible {
