@@ -801,8 +801,8 @@
 
 .bookmark-table .admin-table-head,
 .bookmark-table .admin-table-row {
-  grid-template-columns: 44px 40px minmax(130px, 0.8fr) minmax(220px, 1.5fr) 130px 120px 104px 124px;
-  min-width: 1040px;
+  grid-template-columns: 44px 40px minmax(130px, 0.8fr) minmax(200px, 1.4fr) 128px 116px 128px 124px;
+  min-width: 1020px;
 }
 
 .row-subtitle {
@@ -1183,7 +1183,17 @@
 /* ==========================================================================
    Bulk bar and sort footer
    ========================================================================== */
-.bulk-action-bar,
+.bulk-action-bar {
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  padding: 10px var(--ui-space-3);
+}
+
 .sticky-sort-footer,
 .sort-footer {
   align-items: center;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { Activity, Bookmark, Eye, FolderTree, GripVertical, Link2, MoveDown, MoveUp, Pencil, Plus, Save, Share2, Tag, Trash2, X } from '@lucide/vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { Activity, Bookmark, Eye, FolderOpen, FolderTree, Globe, GripVertical, Link2, MoveDown, MoveUp, Pencil, Plus, RotateCcw, Save, Search, SearchX, Share2, Tag, Trash2, X } from '@lucide/vue';
 import FolderGlyph from '@/components/FolderGlyph.vue';
 import ContentManagementTabs from '@/components/admin/ContentManagementTabs.vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
@@ -39,7 +39,30 @@ const isSaving = ref(false);
 const isCreatingLink = ref(false);
 const isSavingSort = ref(false);
 const deletingIds = ref(new Set<number>());
+type LinkHealthFilter = '' | 'unchecked' | NonNullable<Link['healthStatus']>;
+
+const HEALTH_FILTER_OPTIONS: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
+  'unchecked',
+  'ok',
+  'redirected',
+  'restricted',
+  'broken',
+  'timeout',
+  'invalid',
+];
+
+const HEALTH_SUMMARY_ORDER: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
+  'broken',
+  'timeout',
+  'invalid',
+  'restricted',
+  'redirected',
+  'unchecked',
+  'ok',
+];
+
 const searchTerm = ref('');
+const selectedHealth = ref<LinkHealthFilter>('');
 const selectedLinkIds = ref(new Set<number>());
 const duplicateGroups = ref<DuplicateLinkGroup[]>([]);
 const isBulkWorking = ref(false);
@@ -76,6 +99,21 @@ function healthStatusLabel(status: Link['healthStatus']) {
   return t('links.unchecked');
 }
 
+function healthFilterLabel(status: Exclude<LinkHealthFilter, ''>) {
+  if (status === 'unchecked') return t('links.unchecked');
+  return healthStatusLabel(status);
+}
+
+function matchesHealthFilter(link: Link, filter: LinkHealthFilter) {
+  if (!filter) return true;
+  if (filter === 'unchecked') return !link.healthStatus;
+  return link.healthStatus === filter;
+}
+
+function showHealthCode(link: Link) {
+  return Boolean(link.healthStatus && link.healthStatus !== 'ok' && link.healthStatusCode && link.healthStatusCode >= 300);
+}
+
 function healthStatusTitle(link: Link) {
   if (!link.healthStatus) return t('links.noHealthCheck');
   return [
@@ -106,25 +144,40 @@ const activeFolder = computed(() => selectedCategoryFolders.value.find((folder) 
 const activeFolderLinks = computed(() => links.value.filter((link) => link.folderId === activeFolder.value?.id).sort((a, b) => b.sortOrder - a.sortOrder || a.id - b.id));
 const activeFolderLinkCount = computed(() => activeFolderLinks.value.length);
 const linkById = computed(() => new Map(links.value.map((link) => [link.id, link])));
-const selectedCount = computed(() => selectedLinkIds.value.size);
-const allFilteredSelected = computed(() => filteredLinks.value.length > 0 && filteredLinks.value.every((link) => selectedLinkIds.value.has(link.id)));
-// A search spans every folder. The server ranks the matches; until its answer arrives (or if it
-// fails) the already-loaded links are filtered locally so typing never shows an empty table.
+const hasActiveFilters = computed(() => Boolean(searchTerm.value.trim() || selectedTag.value || selectedHealth.value));
+const healthSummaryItems = computed(() => {
+  const counts = new Map<Exclude<LinkHealthFilter, ''>, number>();
+  for (const link of links.value) {
+    const status: Exclude<LinkHealthFilter, ''> = link.healthStatus || 'unchecked';
+    counts.set(status, (counts.get(status) || 0) + 1);
+  }
+  return HEALTH_SUMMARY_ORDER
+    .map((status) => ({ status, count: counts.get(status) || 0 }))
+    .filter((item) => item.count > 0);
+});
+// A search spans every folder. The server filters by tag/health before ranking; until its answer
+// arrives (or if it fails) the already-loaded links are filtered locally so typing never shows an
+// empty table unnecessarily.
 const searchHitIds = ref<number[] | null>(null);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchSequence = 0;
-watch(searchTerm, (value) => {
+watch([searchTerm, selectedTag, selectedHealth], ([value, tag, health]) => {
   clearTimeout(searchTimer);
+  searchSequence += 1;
   searchHitIds.value = null;
   const query = value.trim();
   if (!query) return;
-  const sequence = ++searchSequence;
+  const sequence = searchSequence;
   searchTimer = setTimeout(async () => {
     try {
-      const result = await apiRequest<{ items: Link[] }>(`/api/admin/links/search?q=${encodeURIComponent(query)}&limit=100`);
+      const params = new URLSearchParams({ q: query, limit: '100' });
+      if (tag) params.set('tag', tag);
+      if (health) params.set('health', health);
+      const result = await apiRequest<{ items: Link[] }>(`/api/admin/links/search?${params.toString()}`);
       if (sequence === searchSequence) searchHitIds.value = result.items.map((item) => item.id);
     } catch {
-      // Keep the local filter.
+      // Keep the local combined filter fallback.
+      if (sequence === searchSequence) searchHitIds.value = null;
     }
   }, 200);
 });
@@ -137,19 +190,30 @@ const searchedLinks = computed(() => {
   const query = searchTerm.value.trim().toLowerCase();
   if (!query) return null;
   if (searchHitIds.value) return searchHitIds.value.map((id) => linkById.value.get(id)).filter((link): link is Link => Boolean(link));
-  const terms = query.split(/\s+/);
+  const terms = [...new Set(query.split(/\s+/))].slice(0, 8);
   return links.value.filter((link) => {
-    const haystack = [link.name, link.url, link.description || '', ...(link.tags || [])].join(' ').toLowerCase();
+    const haystack = [link.name, link.url, link.description || ''].join(' ').toLowerCase();
     return terms.every((term) => haystack.includes(term));
   });
 });
-// Like a search, a tag filter spans every folder; the two narrow each other when both are set.
+// Any active search, tag, or health filter spans every folder; multiple filters intersect.
 const filteredLinks = computed(() => {
   if (sortMode.value) return draftLinkIds.value.map((id) => linkById.value.get(id)).filter((link): link is Link => Boolean(link));
+  if (!hasActiveFilters.value) return activeFolderLinks.value;
+  const base = searchedLinks.value || [...links.value].sort((a, b) => b.sortOrder - a.sortOrder || a.id - b.id);
   const tag = selectedTag.value;
-  if (!tag) return searchedLinks.value || activeFolderLinks.value;
-  return (searchedLinks.value || [...links.value].sort((a, b) => b.sortOrder - a.sortOrder || a.id - b.id))
-    .filter((link) => link.tags?.includes(tag));
+  const health = selectedHealth.value;
+  return base.filter((link) => (!tag || link.tags?.includes(tag)) && matchesHealthFilter(link, health));
+});
+const visibleSelectedIds = computed(() => selectedLinkIds.value.size
+  ? filteredLinks.value.filter((link) => selectedLinkIds.value.has(link.id)).map((link) => link.id)
+  : []);
+const selectedCount = computed(() => visibleSelectedIds.value.length);
+const allFilteredSelected = computed(() => selectedCount.value > 0 && selectedCount.value === filteredLinks.value.length);
+watch(filteredLinks, () => {
+  if (selectedLinkIds.value.size !== selectedCount.value) {
+    selectedLinkIds.value = new Set(visibleSelectedIds.value);
+  }
 });
 
 function parseTags(value: string) {
@@ -158,6 +222,20 @@ function parseTags(value: string) {
 
 function selectTag(name: string) {
   selectedTag.value = selectedTag.value === name ? '' : name;
+  renamingTag.value = false;
+}
+
+function selectHealthFilter(status: Exclude<LinkHealthFilter, ''>) {
+  selectedHealth.value = selectedHealth.value === status ? '' : status;
+}
+
+function clearFilters() {
+  clearTimeout(searchTimer);
+  searchSequence += 1;
+  searchHitIds.value = null;
+  searchTerm.value = '';
+  selectedTag.value = '';
+  selectedHealth.value = '';
   renamingTag.value = false;
 }
 
@@ -299,8 +377,7 @@ function openRequestedLinkEdit() {
     notifyError(t('links.editTargetMissing'));
     return;
   }
-  searchTerm.value = '';
-  selectedTag.value = '';
+  clearFilters();
   selectedCategoryId.value = categoryIdForFolder(link.folderId) || selectedCategoryId.value;
   selectedFolderId.value = link.folderId;
   startInlineEdit(link);
@@ -456,7 +533,7 @@ async function saveFolderPillOrder(ids: number[]) {
 }
 
 function clearManagementState() {
-  searchTerm.value = '';
+  clearFilters();
   selectedLinkIds.value = new Set();
   cancelInlineEdit();
   stopSorting();
@@ -587,17 +664,16 @@ function toggleLinkSelection(id: number, event: Event) {
 }
 
 function toggleAllFilteredLinks() {
-  const next = new Set(selectedLinkIds.value);
+  if (!filteredLinks.value.length) return;
   if (allFilteredSelected.value) {
-    for (const link of filteredLinks.value) next.delete(link.id);
+    selectedLinkIds.value = new Set();
   } else {
-    for (const link of filteredLinks.value) next.add(link.id);
+    selectedLinkIds.value = new Set(filteredLinks.value.map((link) => link.id));
   }
-  selectedLinkIds.value = next;
 }
 
 async function bulkDeleteSelected() {
-  const ids = [...selectedLinkIds.value];
+  const ids = visibleSelectedIds.value;
   if (!ids.length) return;
 
   const confirmed = await confirmApi.confirm({
@@ -606,7 +682,8 @@ async function bulkDeleteSelected() {
     confirmText: t('common.delete'),
     tone: 'danger',
   });
-  if (!confirmed) return;
+  // Search or health results can change while the confirmation dialog is open.
+  if (!confirmed || ids.length !== selectedCount.value || ids.some((id) => !selectedLinkIds.value.has(id))) return;
 
   isBulkWorking.value = true;
   try {
@@ -636,8 +713,8 @@ async function loadDuplicates() {
 }
 
 async function checkLinkHealth() {
-  const ids = selectedCount.value ? [...selectedLinkIds.value] : filteredLinks.value.map((link) => link.id);
-  if (!ids.length) return;
+  const ids = selectedCount.value ? visibleSelectedIds.value : filteredLinks.value.map((link) => link.id);
+  if (!ids.length || isCheckingHealth.value) return;
 
   isCheckingHealth.value = true;
   try {
@@ -676,7 +753,7 @@ function categoryName(folderId: number) {
 }
 
 function startSorting() {
-  searchTerm.value = '';
+  if (hasActiveFilters.value || !activeFolderLinks.value.length) return;
   selectedLinkIds.value = new Set();
   draftLinkIds.value = activeFolderLinks.value.map((link) => link.id);
   sortMode.value = true;
@@ -725,6 +802,7 @@ watch(formCategoryId, (categoryId) => {
 });
 
 onMounted(load);
+onBeforeUnmount(() => clearTimeout(searchTimer));
 </script>
 
 <template>
@@ -884,8 +962,54 @@ onMounted(load);
       </section>
 
       <section class="admin-card admin-section compact-admin-section" data-testid="bookmark-card">
-        <div class="admin-section-head">
+        <div class="admin-section-head bookmark-section-head">
           <h2><Bookmark :size="18" /> {{ t('links.list') }}</h2>
+          <div
+            class="link-scope-summary"
+            data-testid="link-scope-summary"
+            aria-live="polite"
+          >
+            <span class="scope-pill" :class="hasActiveFilters && !sortMode ? 'scope-pill-global' : 'scope-pill-folder'">
+              <Globe v-if="hasActiveFilters && !sortMode" :size="12" aria-hidden="true" />
+              <FolderOpen v-else :size="12" aria-hidden="true" />
+              <span>{{ hasActiveFilters && !sortMode ? t('links.scopeCrossFolder') : t('links.scopeCurrentFolder', { name: activeFolder?.name || t('links.noFolderSelected') }) }}</span>
+            </span>
+            <span class="scope-count">
+              {{ hasActiveFilters && !sortMode
+                ? t('links.filteredCount', { count: filteredLinks.length, total: links.length })
+                : t('links.countSuffix', { count: filteredLinks.length }) }}
+            </span>
+            <template v-if="hasActiveFilters && !sortMode">
+              <span v-if="selectedHealth" class="scope-chip" :class="`tone-${selectedHealth}`">
+                {{ healthFilterLabel(selectedHealth) }}
+              </span>
+              <span v-if="selectedTag" class="scope-chip">#{{ selectedTag }}</span>
+              <span v-if="searchTerm.trim()" class="scope-chip">“{{ searchTerm.trim() }}”</span>
+            </template>
+          </div>
+        </div>
+        <div
+          v-if="healthSummaryItems.length && !sortMode"
+          class="health-summary-bar"
+          data-testid="health-summary-bar"
+          role="group"
+          :aria-label="t('links.healthSummaryLabel')"
+        >
+          <span class="management-filter-label">{{ t('links.healthAcrossFolders') }}</span>
+          <button
+            v-for="item in healthSummaryItems"
+            :key="item.status"
+            class="health-quick-chip"
+            :class="[`status-${item.status}`, { active: selectedHealth === item.status }]"
+            :aria-pressed="selectedHealth === item.status"
+            :data-testid="`health-quick-${item.status}`"
+            type="button"
+            @click="selectHealthFilter(item.status)"
+          >
+            <i aria-hidden="true"></i>
+            <span>{{ healthFilterLabel(item.status) }}</span>
+            <small>{{ item.count }}</small>
+          </button>
         </div>
         <div v-if="tagCounts.length && !sortMode" class="tag-filter-bar" data-testid="tag-filter-bar">
           <span class="management-filter-label"><Tag :size="14" /> {{ t('links.tags') }}</span>
@@ -915,25 +1039,77 @@ onMounted(load);
           </div>
         </div>
         <div id="bookmark-tools" class="bulk-action-bar">
-          <strong>{{ sortMode ? t('links.sortingTitle') : selectedCount ? t('links.selectedCount', { count: selectedCount }) : t('links.bulkActions') }}</strong>
           <div class="bulk-list-tools">
-            <button v-if="!sortMode" class="button secondary" data-testid="start-link-sort" type="button" :disabled="!activeFolderLinks.length" @click="startSorting"><GripVertical :size="17" /> {{ t('links.reorder') }}</button>
-            <button v-else class="button secondary" type="button" @click="stopSorting"><X :size="17" /> {{ t('links.exitSort') }}</button>
-            <button class="button secondary" data-testid="load-duplicates" type="button" :disabled="isLoadingDuplicates || sortMode" @click="loadDuplicates">
-              <Link2 :size="17" /> {{ isLoadingDuplicates ? t('links.checking') : t('links.findDuplicates') }}
-            </button>
-            <input data-testid="link-search" v-model="searchTerm" class="admin-search-input" :disabled="sortMode" :placeholder="sortMode ? t('links.searchPaused') : t('links.searchPlaceholder')" />
+            <div class="search-input-wrap">
+              <Search :size="15" class="search-input-icon" aria-hidden="true" />
+              <input
+                data-testid="link-search"
+                v-model="searchTerm"
+                maxlength="200"
+                class="admin-search-input"
+                :disabled="sortMode"
+                :aria-label="t('links.searchAria')"
+                :placeholder="sortMode ? t('links.searchPaused') : t('links.searchPlaceholder')"
+                @keydown.esc="searchTerm && (searchTerm = '')"
+              />
+            </div>
+            <div class="health-filter-controls">
+              <select
+                v-model="selectedHealth"
+                class="health-filter-select"
+                :class="{ 'is-active': Boolean(selectedHealth) && !sortMode }"
+                data-testid="link-health-filter"
+                :disabled="sortMode"
+                :aria-label="t('links.healthFilterLabel')"
+              >
+                <option value="">{{ t('links.allStatuses') }}</option>
+                <option v-for="status in HEALTH_FILTER_OPTIONS" :key="status" :value="status">{{ healthFilterLabel(status) }}</option>
+              </select>
+              <button
+                v-if="hasActiveFilters && !sortMode"
+                class="button secondary compact clear-filters-button"
+                data-testid="clear-link-filters"
+                type="button"
+                @click="clearFilters"
+              >
+                <RotateCcw :size="14" aria-hidden="true" /> {{ t('links.clearFilters') }}
+              </button>
+            </div>
+            <div class="bulk-utility-actions">
+              <button
+                v-if="!sortMode"
+                class="button secondary compact"
+                data-testid="start-link-sort"
+                type="button"
+                :disabled="!activeFolderLinks.length || hasActiveFilters"
+                :title="hasActiveFilters ? t('links.sortRequiresFullFolder') : undefined"
+                @click="startSorting"
+              >
+                <GripVertical :size="15" aria-hidden="true" /> {{ t('links.reorder') }}
+              </button>
+              <button v-else class="button secondary compact" type="button" @click="stopSorting"><X :size="15" aria-hidden="true" /> {{ t('links.exitSort') }}</button>
+              <button class="button secondary compact" data-testid="load-duplicates" type="button" :disabled="isLoadingDuplicates || sortMode" @click="loadDuplicates">
+                <Link2 :size="15" aria-hidden="true" /> {{ isLoadingDuplicates ? t('links.checking') : t('links.findDuplicates') }}
+              </button>
+            </div>
           </div>
-          <div v-if="!sortMode" class="bulk-controls">
-            <button class="button secondary" data-testid="select-all-links" type="button" :disabled="!filteredLinks.length || isBulkWorking" @click="toggleAllFilteredLinks">
-              {{ allFilteredSelected ? t('links.deselectAll') : t('links.selectAllCurrent') }}
-            </button>
-            <button class="button secondary" data-testid="check-link-health" type="button" :disabled="isCheckingHealth || (!selectedCount && !filteredLinks.length)" @click="checkLinkHealth">
-              <Activity :size="17" /> {{ isCheckingHealth ? t('links.checking') : t('links.healthCheck') }}
-            </button>
-            <button class="button danger" data-testid="bulk-delete" type="button" :disabled="!selectedCount || isBulkWorking" @click="bulkDeleteSelected">
-              <Trash2 :size="17" /> {{ t('common.delete') }}
-            </button>
+          <div class="bulk-batch-row">
+            <strong class="bulk-selection-status" :class="{ 'has-selection': selectedCount > 0 && !sortMode }">
+              {{ sortMode ? t('links.sortingTitle') : selectedCount ? t('links.selectedCount', { count: selectedCount }) : t('links.bulkActions') }}
+            </strong>
+            <div v-if="!sortMode" class="bulk-controls">
+              <button class="button secondary compact" data-testid="select-all-links" type="button" :disabled="!filteredLinks.length || isBulkWorking" @click="toggleAllFilteredLinks">
+                {{ allFilteredSelected ? t('links.deselectAll') : t('links.selectAllCurrent') }}
+              </button>
+              <button class="button secondary compact" data-testid="check-link-health" type="button" :disabled="isCheckingHealth || !filteredLinks.length" @click="checkLinkHealth">
+                <Activity :size="15" aria-hidden="true" /> {{ isCheckingHealth ? t('links.checking') : t('links.healthCheck') }}
+                <span v-if="selectedCount && !isCheckingHealth" class="button-count">{{ selectedCount }}</span>
+              </button>
+              <button class="button danger compact" data-testid="bulk-delete" type="button" :disabled="!selectedCount || isBulkWorking" @click="bulkDeleteSelected">
+                <Trash2 :size="15" aria-hidden="true" /> {{ t('common.delete') }}
+                <span v-if="selectedCount" class="button-count">{{ selectedCount }}</span>
+              </button>
+            </div>
           </div>
         </div>
         <LinkDuplicatePanel :groups="duplicateGroups" :folder-name="folderName" />
@@ -1029,7 +1205,11 @@ onMounted(load);
                 :data-testid="`link-health-${link.id}`"
                 :title="healthStatusTitle(link)"
               >
-                <span class="link-health-value"><i aria-hidden="true"></i>{{ healthStatusLabel(link.healthStatus) }}</span>
+                <span class="link-health-value">
+                  <i aria-hidden="true"></i>
+                  <span>{{ healthStatusLabel(link.healthStatus) }}</span>
+                  <code v-if="showHealthCode(link)" class="link-health-code">{{ link.healthStatusCode }}</code>
+                </span>
               </span>
               <span class="row-actions" :data-label="t('links.actions')">
                 <template v-if="sortMode">
@@ -1050,6 +1230,25 @@ onMounted(load);
               </span>
             </article>
           </SortableList>
+          <div v-if="!filteredLinks.length && !sortMode && !isCreatingLink" class="links-empty-state" data-testid="links-empty-state">
+            <span class="links-empty-icon" aria-hidden="true">
+              <SearchX v-if="hasActiveFilters" :size="18" />
+              <Bookmark v-else :size="18" />
+            </span>
+            <div class="links-empty-copy">
+              <strong>{{ hasActiveFilters ? t('links.emptyFilteredTitle') : t('links.emptyFolderTitle') }}</strong>
+              <p>{{ hasActiveFilters ? t('links.emptyFilteredHint') : t('links.emptyFolderHint') }}</p>
+            </div>
+            <button
+              v-if="hasActiveFilters"
+              class="button secondary compact"
+              data-testid="empty-clear-link-filters"
+              type="button"
+              @click="clearFilters"
+            >
+              <RotateCcw :size="14" aria-hidden="true" /> {{ t('links.clearFilters') }}
+            </button>
+          </div>
           <article v-if="isCreatingLink && !sortMode" class="admin-table-row inline-create-link-row">
             <span></span>
             <span class="sort-cell"><Plus :size="17" /></span>
@@ -1114,7 +1313,9 @@ onMounted(load);
 .link-tag {
   background: var(--admin-control-bg);
   border: 1px solid var(--admin-border);
-  border-radius: 999px;
+  border-radius: var(--ui-radius-sm);
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--admin-text-muted);
   cursor: pointer;
   font-size: 12px;
@@ -1320,69 +1521,423 @@ onMounted(load);
   justify-content: flex-end;
 }
 
-.bulk-action-bar {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+.bookmark-section-head {
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.link-scope-summary {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scope-pill {
+  align-items: center;
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+  line-height: 1.2;
+  max-width: 100%;
+  padding: 4px 8px;
+}
+
+.scope-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scope-pill-global {
+  background: var(--ui-accent-soft);
+  border-color: color-mix(in srgb, var(--ui-accent) 28%, transparent);
+  color: color-mix(in srgb, var(--ui-accent) 66%, var(--ui-text));
+}
+
+.scope-count {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.scope-chip {
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  color: var(--ui-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  max-width: 180px;
+  overflow: hidden;
+  padding: 3px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scope-chip.tone-ok {
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 24%, transparent);
+  color: color-mix(in srgb, var(--ui-success) 66%, var(--ui-text));
+}
+
+.scope-chip.tone-redirected,
+.scope-chip.tone-restricted {
+  background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 26%, transparent);
+  color: color-mix(in srgb, var(--ui-warning) 66%, var(--ui-text));
+}
+
+.scope-chip.tone-broken,
+.scope-chip.tone-invalid {
+  background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 26%, transparent);
+  color: color-mix(in srgb, var(--ui-danger) 82%, var(--ui-text));
+}
+
+.scope-chip.tone-timeout {
+  background: var(--ui-info-soft);
+  border-color: color-mix(in srgb, var(--ui-info) 26%, transparent);
+  color: color-mix(in srgb, var(--ui-info) 66%, var(--ui-text));
+}
+
+.health-summary-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.health-quick-chip {
+  align-items: center;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 6px;
+  line-height: 1;
+  min-height: 28px;
+  padding: 0 9px;
+  transition:
+    background-color var(--ui-dur-fast) var(--ui-ease),
+    border-color var(--ui-dur-fast) var(--ui-ease),
+    color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.health-quick-chip:hover {
+  background: var(--ui-surface-sunken);
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text);
+}
+
+.health-quick-chip i {
+  background: var(--ui-text-subtle);
+  border-radius: 50%;
+  flex: 0 0 6px;
+  height: 6px;
+  width: 6px;
+}
+
+.health-quick-chip small {
+  color: var(--ui-text-subtle);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.health-quick-chip.status-unchecked i {
+  background: transparent;
+  border: 1.5px solid var(--ui-text-subtle);
+}
+
+.health-quick-chip.status-ok i { background: var(--ui-success); }
+.health-quick-chip.status-redirected i,
+.health-quick-chip.status-restricted i { background: var(--ui-warning); }
+.health-quick-chip.status-broken i,
+.health-quick-chip.status-invalid i { background: var(--ui-danger); }
+.health-quick-chip.status-timeout i { background: var(--ui-info); }
+
+.health-quick-chip.active {
+  background: var(--ui-accent-soft);
+  border-color: color-mix(in srgb, var(--ui-accent) 42%, transparent);
+  color: color-mix(in srgb, var(--ui-accent) 66%, var(--ui-text));
+  font-weight: 600;
+}
+
+.health-quick-chip.active small {
+  color: inherit;
+}
+
+.health-quick-chip.status-broken.active,
+.health-quick-chip.status-invalid.active {
+  background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 40%, transparent);
+  color: color-mix(in srgb, var(--ui-danger) 82%, var(--ui-text));
+}
+
+.health-quick-chip.status-redirected.active,
+.health-quick-chip.status-restricted.active {
+  background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 40%, transparent);
+  color: color-mix(in srgb, var(--ui-warning) 66%, var(--ui-text));
+}
+
+.health-quick-chip.status-timeout.active {
+  background: var(--ui-info-soft);
+  border-color: color-mix(in srgb, var(--ui-info) 40%, transparent);
+  color: color-mix(in srgb, var(--ui-info) 66%, var(--ui-text));
+}
+
+.health-quick-chip.status-ok.active {
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 40%, transparent);
+  color: color-mix(in srgb, var(--ui-success) 66%, var(--ui-text));
 }
 
 .bulk-list-tools {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  justify-content: flex-end;
+  min-width: 0;
+  width: 100%;
+}
+
+.search-input-wrap {
+  flex: 1 1 240px;
+  min-width: 180px;
+  position: relative;
+}
+
+.search-input-icon {
+  color: var(--ui-text-subtle);
+  left: 10px;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+#bookmark-tools .admin-search-input {
+  min-height: 34px;
+  padding-left: 32px;
+  width: 100%;
+}
+
+.health-filter-controls {
+  align-items: center;
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 6px;
   min-width: 0;
 }
 
-.bulk-list-tools .admin-search-input {
-  flex: 1 1 240px;
-  max-width: 320px;
-  min-width: 180px;
+.health-filter-select {
+  min-height: 34px;
+  min-width: 128px;
+  padding: 0 28px 0 10px;
+  width: auto;
+}
+
+.health-filter-select.is-active {
+  border-color: var(--ui-accent);
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+.clear-filters-button {
+  flex: 0 0 auto;
+}
+
+.bulk-utility-actions {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.bulk-batch-row {
+  align-items: center;
+  border-top: 1px solid var(--ui-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: space-between;
+  min-width: 0;
+  padding-top: 8px;
+  width: 100%;
+}
+
+.bulk-selection-status {
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.bulk-selection-status.has-selection {
+  color: color-mix(in srgb, var(--ui-accent) 66%, var(--ui-text));
+}
+
+.button-count {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 999px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  padding: 2px 6px;
 }
 
 .link-health-cell {
-  color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .link-health-value {
   align-items: center;
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  color: var(--ui-text-muted);
   display: inline-flex;
-  gap: 7px;
+  gap: 6px;
+  line-height: 1.2;
+  padding: 3px 9px;
 }
 
 .link-health-cell i {
-  background: var(--admin-status-neutral-dot);
+  background: var(--ui-text-subtle);
   border-radius: 50%;
-  flex: 0 0 7px;
-  height: 7px;
-  width: 7px;
+  flex: 0 0 6px;
+  height: 6px;
+  width: 6px;
 }
 
-.link-health-cell.status-ok { color: var(--admin-status-ok); }
-.link-health-cell.status-ok i { background: var(--admin-status-ok-dot); }
-.link-health-cell.status-redirected { color: var(--admin-status-warn); }
-.link-health-cell.status-redirected i { background: var(--admin-status-warn-dot); }
-.link-health-cell.status-restricted { color: var(--admin-status-warn); }
-.link-health-cell.status-restricted i { background: var(--admin-status-warn-dot); }
-.link-health-cell.status-broken,
-.link-health-cell.status-invalid { color: var(--admin-status-danger); }
+.link-health-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.link-health-cell.status-unchecked .link-health-value {
+  background: var(--ui-surface-sunken);
+  border-style: dashed;
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text-muted);
+}
+
+.link-health-cell.status-unchecked i {
+  background: transparent;
+  border: 1.5px solid var(--ui-text-subtle);
+}
+
+.link-health-cell.status-ok .link-health-value {
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 24%, transparent);
+  color: color-mix(in srgb, var(--ui-success) 66%, var(--ui-text));
+}
+
+.link-health-cell.status-ok i { background: var(--ui-success); }
+
+.link-health-cell.status-redirected .link-health-value,
+.link-health-cell.status-restricted .link-health-value {
+  background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 26%, transparent);
+  color: color-mix(in srgb, var(--ui-warning) 66%, var(--ui-text));
+}
+
+.link-health-cell.status-redirected i,
+.link-health-cell.status-restricted i { background: var(--ui-warning); }
+
+.link-health-cell.status-broken .link-health-value,
+.link-health-cell.status-invalid .link-health-value {
+  background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 26%, transparent);
+  color: color-mix(in srgb, var(--ui-danger) 82%, var(--ui-text));
+}
+
 .link-health-cell.status-broken i,
-.link-health-cell.status-invalid i { background: var(--admin-status-danger-dot); }
-.link-health-cell.status-timeout { color: var(--admin-status-alt); }
-.link-health-cell.status-timeout i { background: var(--admin-status-alt-dot); }
+.link-health-cell.status-invalid i { background: var(--ui-danger); }
+
+.link-health-cell.status-timeout .link-health-value {
+  background: var(--ui-info-soft);
+  border-color: color-mix(in srgb, var(--ui-info) 26%, transparent);
+  color: color-mix(in srgb, var(--ui-info) 66%, var(--ui-text));
+}
+
+.link-health-cell.status-timeout i { background: var(--ui-info); }
+
+.links-empty-state {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+.links-empty-icon {
+  align-items: center;
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+  display: inline-flex;
+  height: 36px;
+  justify-content: center;
+  width: 36px;
+}
+
+.links-empty-copy {
+  display: grid;
+  gap: 4px;
+  max-width: 380px;
+}
+
+.links-empty-copy strong {
+  color: var(--ui-text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.links-empty-copy p {
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin: 0;
+}
 
 .add-list-row {
   align-items: center;
   background: var(--admin-surface-sunken);
-  border: 1px dashed var(--admin-border-strong);
-  border-radius: var(--admin-surface-radius, 8px);
+  border: 0;
+  border-top: 1px dashed var(--admin-border-strong);
+  border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md);
   color: var(--admin-text-muted);
+  cursor: pointer;
   display: flex;
   justify-content: center;
   min-height: 42px;
+  transition:
+    background-color var(--ui-dur-fast) var(--ui-ease),
+    color var(--ui-dur-fast) var(--ui-ease);
   width: 100%;
 }
 
@@ -1396,17 +1951,8 @@ onMounted(load);
 }
 
 @media (max-width: 1280px) {
-  .bulk-action-bar {
-    grid-template-columns: 1fr;
-  }
-
-  .bulk-list-tools {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-  }
-
-  .bulk-list-tools .admin-search-input {
-    max-width: none;
+  .bulk-utility-actions {
+    margin-left: 0;
   }
 
   .folder-editor-form {
@@ -1414,23 +1960,92 @@ onMounted(load);
   }
 }
 
+@media (max-width: 767px) {
+  .links-empty-state {
+    background: var(--ui-surface);
+    border: 1px dashed var(--ui-border-strong);
+    border-radius: var(--ui-radius-md);
+    margin-bottom: 8px;
+    padding: 22px 14px;
+  }
+
+  .add-list-row {
+    border: 1px dashed var(--admin-border-strong);
+    border-radius: var(--ui-radius-sm);
+    margin-top: 8px;
+  }
+
+  .link-health-value {
+    font-size: 11px;
+    gap: 5px;
+    padding: 2px 7px;
+  }
+}
+
 @media (max-width: 720px) {
-  /* Search on its own line first, then the two tool buttons side by side. */
+  .bulk-action-bar {
+    gap: 8px;
+    padding: 10px;
+  }
+
   .bulk-list-tools {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .search-input-wrap {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .health-filter-controls {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .health-filter-select {
+    flex: 1 1 140px;
+    min-height: 36px;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .clear-filters-button {
+    flex: 0 1 auto;
+    min-height: 36px;
+  }
+
+  .bulk-utility-actions {
     display: grid;
     gap: 8px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
   }
 
-  .bulk-list-tools .button {
+  .bulk-utility-actions .button {
+    min-height: 36px;
     width: 100%;
   }
 
-  .bulk-list-tools .admin-search-input {
-    grid-column: 1 / -1;
-    order: -1;
+  .bulk-batch-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .bulk-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
     width: 100%;
+  }
+
+  .bulk-controls .button {
+    flex: 1 1 auto;
+    min-height: 36px;
   }
 
   .folder-summary-table {

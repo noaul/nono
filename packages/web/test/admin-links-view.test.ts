@@ -12,8 +12,9 @@ vi.mock('@/api/client', () => ({
   jsonBody: (value: unknown) => JSON.stringify(value),
 }));
 
+const confirmAction = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 vi.mock('@/composables/useConfirm', () => ({
-  useConfirm: () => ({ confirm: vi.fn().mockResolvedValue(true) }),
+  useConfirm: () => ({ confirm: confirmAction }),
 }));
 
 vi.mock('@/composables/useToasts', () => toasts);
@@ -475,6 +476,34 @@ describe('LinksView admin workflow', () => {
     expect(wrapper.text()).not.toContain('Two');
   });
 
+  it('cancels batch deletion if a pending response hides a selected bookmark during confirmation', async () => {
+    let approve!: (confirmed: boolean) => void;
+    confirmAction.mockReturnValueOnce(new Promise<boolean>(resolve => { approve = resolve; }));
+    apiRequest
+      .mockResolvedValueOnce([{ id: 1, userId: 1, name: 'Inbox', sortOrder: 100 }])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'Docs A', url: 'https://a.example/', sortOrder: 100 },
+        { id: 11, folderId: 1, name: 'Docs B', url: 'https://b.example/', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce({ items: [{ id: 11 }] });
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+    vi.useFakeTimers();
+    try {
+      await wrapper.get('[data-testid="link-search"]').setValue('docs');
+      await wrapper.get('[data-testid="select-all-links"]').trigger('click');
+      await wrapper.get('[data-testid="bulk-delete"]').trigger('click');
+      await vi.advanceTimersByTimeAsync(250);
+      expect(wrapper.find('[data-testid="link-row-10"]').exists()).toBe(false);
+      approve(true);
+      await wrapper.vm.$nextTick();
+      expect(apiRequest).toHaveBeenCalledTimes(3);
+      expect(wrapper.find('[data-testid="link-row-11"]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('loads and displays duplicate link groups', async () => {
     apiRequest
       .mockResolvedValueOnce([{ id: 1, userId: 1, name: 'Tools', sortOrder: 100 }])
@@ -688,5 +717,335 @@ describe('LinksView admin workflow', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.query.edit).toBeUndefined());
 
     expect((wrapper.get('[data-testid="inline-link-name-12"]').element as HTMLInputElement).value).toBe('Vue');
+  });
+
+  it('filters by health status across folders, distinguishes unchecked from broken, and clears back to the active folder', async () => {
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工具', sortOrder: 100 },
+        { id: 2, userId: 1, name: '文档', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'Healthy', url: 'https://ok.example/', sortOrder: 100, healthStatus: 'ok', healthStatusCode: 200 },
+        { id: 11, folderId: 1, name: 'Unchecked', url: 'https://unchecked.example/', sortOrder: 90, healthStatus: null },
+        { id: 12, folderId: 2, name: 'Broken Docs', url: 'https://broken.example/', sortOrder: 80, healthStatus: 'broken', healthStatusCode: 404 },
+        { id: 13, folderId: 2, name: 'Slow Docs', url: 'https://slow.example/', sortOrder: 70, healthStatus: 'timeout' },
+      ]);
+
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+
+    const healthSelect = wrapper.get('[data-testid="link-health-filter"]');
+    expect(healthSelect.element).toBeInstanceOf(HTMLSelectElement);
+    expect(healthSelect.findAll('option').map((option) => option.attributes('value'))).toEqual([
+      '',
+      'unchecked',
+      'ok',
+      'redirected',
+      'restricted',
+      'broken',
+      'timeout',
+      'invalid',
+    ]);
+    expect(wrapper.find('[data-testid="clear-link-filters"]').exists()).toBe(false);
+
+    // Filter by broken across folders without calling remote search or health-check.
+    await healthSelect.setValue('broken');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Broken Docs']);
+    expect(wrapper.get('[data-testid="link-scope-summary"]').text()).toContain('跨文件夹');
+    expect(wrapper.get('[data-testid="link-scope-summary"]').text()).toContain('1');
+    expect(wrapper.find('[data-testid="clear-link-filters"]').exists()).toBe(true);
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+
+    // Filter by unchecked matches only null/undefined healthStatus, not broken/timeout/ok.
+    await healthSelect.setValue('unchecked');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Unchecked']);
+    expect(wrapper.get('[data-testid="link-health-11"]').text()).toBe('未检测');
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+
+    // Clear filters restores the original active folder without side-effect requests.
+    await wrapper.get('[data-testid="clear-link-filters"]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect((healthSelect.element as HTMLSelectElement).value).toBe('');
+    expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Healthy', 'Unchecked']);
+    expect(wrapper.find('[data-testid="clear-link-filters"]').exists()).toBe(false);
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends tag and health params to remote search and omits health when set to all', async () => {
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工具', sortOrder: 100 },
+        { id: 2, userId: 1, name: '文档', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'Docs High', url: 'https://high.example/', sortOrder: 100, tags: ['work'], healthStatus: 'ok' },
+        { id: 11, folderId: 2, name: 'Docs Low', url: 'https://low.example/', sortOrder: 80, tags: ['work'], healthStatus: 'broken', healthStatusCode: 500 },
+        { id: 12, folderId: 2, name: 'Docs Other', url: 'https://other.example/', sortOrder: 70, tags: ['personal'], healthStatus: 'broken' },
+      ]);
+
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+
+    vi.useFakeTimers();
+    try {
+      apiRequest.mockResolvedValueOnce({ items: [{ id: 11 }] });
+      await wrapper.get('[data-testid="tag-filter-work"]').trigger('click');
+      await wrapper.get('[data-testid="link-health-filter"]').setValue('broken');
+      await wrapper.get('[data-testid="link-search"]').setValue('docs');
+
+      await vi.advanceTimersByTimeAsync(250);
+      await wrapper.vm.$nextTick();
+
+      expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/links/search?q=docs&limit=100&tag=work&health=broken');
+      expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Docs Low']);
+
+      // Switching health back to all ('') omits the health param.
+      apiRequest.mockResolvedValueOnce({ items: [{ id: 10 }, { id: 11 }] });
+      await wrapper.get('[data-testid="link-health-filter"]').setValue('');
+
+      await vi.advanceTimersByTimeAsync(250);
+      await wrapper.vm.$nextTick();
+
+      expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/links/search?q=docs&limit=100&tag=work');
+      expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Docs High', 'Docs Low']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores stale remote search responses after filter switches or clearing', async () => {
+    let resolveFirst: (value: { items: Array<{ id: number }> }) => void = () => {};
+    let resolveSecond: (value: { items: Array<{ id: number }> }) => void = () => {};
+    const firstResponse = new Promise<{ items: Array<{ id: number }> }>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondResponse = new Promise<{ items: Array<{ id: number }> }>((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工具', sortOrder: 100 },
+        { id: 2, userId: 1, name: '文档', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'Folder One OK', url: 'https://one.example/', sortOrder: 100, healthStatus: 'ok' },
+        { id: 11, folderId: 2, name: 'Docs Broken', url: 'https://broken.example/', sortOrder: 90, healthStatus: 'broken' },
+        { id: 12, folderId: 2, name: 'Docs Timeout', url: 'https://timeout.example/', sortOrder: 80, healthStatus: 'timeout' },
+      ])
+      .mockReturnValueOnce(firstResponse)
+      .mockReturnValueOnce(secondResponse);
+
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+
+    vi.useFakeTimers();
+    try {
+      await wrapper.get('[data-testid="link-health-filter"]').setValue('broken');
+      await wrapper.get('[data-testid="link-search"]').setValue('docs');
+      await vi.advanceTimersByTimeAsync(250);
+
+      // Rapidly switch to timeout before first response settles.
+      await wrapper.get('[data-testid="link-health-filter"]').setValue('timeout');
+      await vi.advanceTimersByTimeAsync(250);
+
+      resolveSecond({ items: [{ id: 12 }] });
+      await Promise.resolve();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Docs Timeout']);
+
+      // Stale first response arrives later and must not overwrite timeout results.
+      resolveFirst({ items: [{ id: 11 }] });
+      await Promise.resolve();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Docs Timeout']);
+
+      // Clearing while another request is in-flight also discards the late response.
+      let resolveThird: (value: { items: Array<{ id: number }> }) => void = () => {};
+      const thirdResponse = new Promise<{ items: Array<{ id: number }> }>((resolve) => {
+        resolveThird = resolve;
+      });
+      apiRequest.mockReturnValueOnce(thirdResponse);
+      await wrapper.get('[data-testid="link-search"]').setValue('broken');
+      await vi.advanceTimersByTimeAsync(250);
+
+      await wrapper.get('[data-testid="clear-link-filters"]').trigger('click');
+      await wrapper.vm.$nextTick();
+
+      resolveThird({ items: [{ id: 11 }] });
+      await Promise.resolve();
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Folder One OK']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('falls back to local combined filtering when remote search fails', async () => {
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工具', sortOrder: 100 },
+        { id: 2, userId: 1, name: '文档', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'Docs Good', url: 'https://good.example/', sortOrder: 100, tags: ['ops'], healthStatus: 'ok' },
+        { id: 11, folderId: 2, name: 'Docs Down', url: 'https://down.example/', sortOrder: 90, tags: ['ops'], healthStatus: 'broken' },
+        { id: 12, folderId: 2, name: 'Docs Other', url: 'https://other.example/', sortOrder: 80, tags: ['dev'], healthStatus: 'broken' },
+      ])
+      .mockRejectedValueOnce(new Error('network down'));
+
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+
+    vi.useFakeTimers();
+    try {
+      await wrapper.get('[data-testid="tag-filter-ops"]').trigger('click');
+      await wrapper.get('[data-testid="link-health-filter"]').setValue('broken');
+      await wrapper.get('[data-testid="link-search"]').setValue('docs');
+
+      await vi.advanceTimersByTimeAsync(250);
+      await Promise.resolve();
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Docs Down']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('removes recovered links from filtered results after recheck and prunes hidden selections', async () => {
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工具', sortOrder: 100 },
+        { id: 2, userId: 1, name: '文档', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'Recovered Link', url: 'https://recovered.example/', sortOrder: 100, healthStatus: 'broken', healthStatusCode: 502 },
+        { id: 11, folderId: 2, name: 'Still Broken', url: 'https://still-broken.example/', sortOrder: 90, healthStatus: 'broken', healthStatusCode: 404 },
+      ])
+      .mockResolvedValueOnce({
+        summary: { total: 2, ok: 1, redirected: 0, restricted: 0, broken: 1, timeout: 0, invalid: 0 },
+        results: [
+          { id: 10, name: 'Recovered Link', url: 'https://recovered.example/', status: 'ok', statusCode: 200, checkedAt: '2026-12-14T10:00:00.000Z' },
+          { id: 11, name: 'Still Broken', url: 'https://still-broken.example/', status: 'broken', statusCode: 404, checkedAt: '2026-12-14T10:00:00.000Z' },
+        ],
+      })
+      .mockResolvedValueOnce({ deleted: 1 });
+
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+
+    await wrapper.get('[data-testid="link-health-filter"]').setValue('broken');
+    await wrapper.get('[data-testid="select-all-links"]').trigger('click');
+    expect(wrapper.text()).toContain('已选择 2 个书签');
+
+    await wrapper.get('[data-testid="check-link-health"]').trigger('click');
+    await settle(wrapper);
+
+    expect(apiRequest).toHaveBeenNthCalledWith(3, '/api/admin/links/health-check', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [10, 11] }),
+    });
+    // Link 10 recovered to ok, so it is removed from the broken filter AND pruned from selection.
+    expect(wrapper.findAll('[data-testid^="link-name-"]').map((node) => node.text())).toEqual(['Still Broken']);
+    expect(wrapper.text()).toContain('已选择 1 个书签');
+
+    await wrapper.get('[data-testid="bulk-delete"]').trigger('click');
+    await settle(wrapper);
+
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/links/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [11] }),
+    });
+  });
+
+  it('excludes hidden selections on filter changes and blocks empty-ID health checks', async () => {
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工具', sortOrder: 100 },
+        { id: 2, userId: 1, name: '文档', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'Healthy One', url: 'https://one.example/', sortOrder: 100, healthStatus: 'ok' },
+        { id: 11, folderId: 1, name: 'Broken One', url: 'https://broken.example/', sortOrder: 90, healthStatus: 'broken' },
+      ])
+      .mockResolvedValueOnce({
+        summary: { total: 1, ok: 0, redirected: 0, restricted: 0, broken: 1, timeout: 0, invalid: 0 },
+        results: [{ id: 11, name: 'Broken One', url: 'https://broken.example/', status: 'broken', statusCode: 404, checkedAt: '2026-12-14T10:00:00.000Z' }],
+      });
+
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+
+    // Select both in folder 1, then filter to broken so link 10 becomes hidden.
+    await wrapper.get('[data-testid="select-all-links"]').trigger('click');
+    expect(wrapper.text()).toContain('已选择 2 个书签');
+
+    await wrapper.get('[data-testid="link-health-filter"]').setValue('broken');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.text()).toContain('已选择 1 个书签');
+    await wrapper.get('[data-testid="check-link-health"]').trigger('click');
+    await settle(wrapper);
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/links/health-check', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [11] }),
+    });
+
+    // Filter to a status with zero matches: show empty state and prevent any health-check call.
+    await wrapper.get('[data-testid="link-health-filter"]').setValue('invalid');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('[data-testid="links-empty-state"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="check-link-health"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.get('[data-testid="bulk-delete"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.get('[data-testid="select-all-links"]').attributes('disabled')).toBeDefined();
+
+    wrapper.get('[data-testid="check-link-health"]').element.dispatchEvent(new MouseEvent('click'));
+    await settle(wrapper);
+    expect(apiRequest).toHaveBeenCalledTimes(3);
+  });
+
+  it('restricts sorting to the full active folder and disables health filtering while sorting', async () => {
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工具', sortOrder: 100 },
+        { id: 2, userId: 1, name: '文档', sortOrder: 90 },
+      ])
+      .mockResolvedValueOnce([
+        { id: 10, folderId: 1, name: 'First', url: 'https://first.example/', sortOrder: 100, healthStatus: 'ok' },
+        { id: 11, folderId: 1, name: 'Second', url: 'https://second.example/', sortOrder: 90, healthStatus: 'broken' },
+        { id: 12, folderId: 2, name: 'Other Broken', url: 'https://other.example/', sortOrder: 80, healthStatus: 'broken' },
+      ]);
+
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+
+    await wrapper.get('[data-testid="link-health-filter"]').setValue('broken');
+    await wrapper.vm.$nextTick();
+
+    // Cannot enter sort mode while viewing a filtered cross-folder subset.
+    expect(wrapper.get('[data-testid="start-link-sort"]').attributes('disabled')).toBeDefined();
+
+    // Clearing filters re-enables sorting on the full active folder.
+    await wrapper.get('[data-testid="clear-link-filters"]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.get('[data-testid="start-link-sort"]').attributes('disabled')).toBeUndefined();
+    await wrapper.get('[data-testid="start-link-sort"]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.get('[data-testid="link-health-filter"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.findAll('[data-testid^="link-row-"]').map((row) => row.attributes('data-testid'))).toEqual([
+      'link-row-10',
+      'link-row-11',
+    ]);
   });
 });
