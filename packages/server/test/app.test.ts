@@ -1595,6 +1595,25 @@ describe('NoNo Fastify app', () => {
     expect((await repo.listLinks(1)).map((link) => link.name)).toEqual(['Keep']);
   });
 
+  it('checks no links for an empty selection and checks all only when ids are omitted', async () => {
+    await app.close();
+    const safeRequester = vi.fn(async (url: string) => ({ statusCode: 200, headers: {}, body: Buffer.alloc(0), finalUrl: url }));
+    app = await buildApp({ repo, sessionSecret, encryptionKey, safeRequester: safeRequester as any });
+    const cookie = await setupAdmin();
+    const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie }, payload: { name: 'Quality' } });
+    await repo.createLink({ folderId: folder.json().data.id, name: 'Docs', url: 'https://docs.example/', sortOrder: 10 });
+    const check = (payload: object) => app.inject({ method: 'POST', url: '/api/admin/links/health-check', headers: { cookie }, payload });
+
+    for (const ids of [[], [0, -1], null]) {
+      const result = await check({ ids });
+      expect(result.statusCode).toBe(200);
+      expect(result.json().data).toMatchObject({ summary: { total: 0 }, results: [] });
+    }
+    expect(safeRequester).not.toHaveBeenCalled();
+    expect((await check({})).json().data.summary.total).toBe(1);
+    expect(safeRequester).toHaveBeenCalledTimes(1);
+  });
+
   it('checks selected admin links through the safe requester and persists their health', async () => {
     await app.close();
     const safeRequester = vi.fn(async (url: string) => ({

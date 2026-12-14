@@ -251,9 +251,10 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.post('/api/admin/links/health-check', async (request, reply) => {
     const user = await requireAuth(request, reply, services);
     if (!user) return;
-    const ids = uniqueNumericIds((request.body as any)?.ids);
+    // Only omission requests a full scan. An empty filtered selection must stay empty.
+    const ids = (request.body as { ids?: unknown } | undefined)?.ids;
     const result = await checkLinksHealth(
-      ids.length ? await services.repo.getLinksByIds(user.id, ids) : await services.repo.listLinks(user.id),
+      ids === undefined ? await services.repo.listLinks(user.id) : await services.repo.getLinksByIds(user.id, uniqueNumericIds(ids)),
       services.safeRequester,
       {
         allowPrivateHosts: user.role === 'admin' && currentSessionId(request) ? services.privateOutboundHosts : [],
