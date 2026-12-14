@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
-import { MemoryRepository } from '../src/services/repository.js';
+import { MemoryRepository, type LinkHealthStatus } from '../src/services/repository.js';
 
 const sessionSecret = 'test-session-secret-that-is-long-enough';
 const encryptionKey = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -25,9 +25,18 @@ async function folder(cookie: string, name: string, parentId?: number) {
   return response.json().data.id as number;
 }
 
-async function link(cookie: string, folderId: number, name: string, url: string, description = '') {
-  await app.inject({ method: 'POST', url: '/api/admin/links', headers: { cookie }, payload: { folderId, name, url, description, nameMode: 'manual' } });
+async function link(cookie: string, folderId: number, name: string, url: string, description = '', tags: string[] = []) {
+  const response = await app.inject({ method: 'POST', url: '/api/admin/links', headers: { cookie }, payload: { folderId, name, url, description, nameMode: 'manual', tags } });
+  expect(response.statusCode).toBe(200);
+  return response.json().data.id as number;
 }
+
+function setHealth(id: number, healthStatus: LinkHealthStatus | null) {
+  const record = repo.links.find((item) => item.id === id)!;
+  Object.assign(record, { healthStatus, healthCheckedAt: healthStatus ? new Date() : null });
+}
+
+const names = (response: { json(): any }) => response.json().data.items.map((item: { name: string }) => item.name);
 
 async function search(cookie: string, query: string) {
   return app.inject({ method: 'GET', url: `/api/admin/links/search?${query}`, headers: { cookie } });
@@ -100,5 +109,96 @@ describe('GET /api/admin/links/search', () => {
     const cookie = await signIn('admin', true);
     expect((await search(cookie, 'q=%20')).statusCode).toBe(400);
     expect((await app.inject({ method: 'GET', url: '/api/admin/links/search?q=x' })).statusCode).toBe(401);
+  });
+
+  describe('tag and health filters', () => {
+    it('filters before the limit so a low-ranked match still comes back', async () => {
+      const cookie = await signIn('admin', true);
+      const root = await folder(cookie, 'Root');
+      const decoyOk = await link(cookie, root, 'Docs portal', 'https://docs.portal.test/', '', ['work']);
+      const decoyTag = await link(cookie, root, 'Docs home', 'https://docs.home.test/', '', ['home']);
+      const target = await link(cookie, root, 'Read the docs', 'https://read.test/', '', ['work']);
+      setHealth(decoyOk, 'ok');
+      setHealth(decoyTag, 'broken');
+      setHealth(target, 'broken');
+
+      const response = await search(cookie, 'q=docs&tag=work&health=broken&limit=1');
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data.query).toBe('docs');
+      expect(names(response)).toEqual(['Read the docs']);
+      expect(response.json().data.items[0].folderPath).toEqual(['Root']);
+      expect(names(await search(cookie, 'q=docs&limit=1'))).toEqual(['Docs portal']);
+    });
+
+    it('matches tags exactly', async () => {
+      const cookie = await signIn('admin', true);
+      const root = await folder(cookie, 'Root');
+      await link(cookie, root, 'Docs a', 'https://a.test/', '', ['Work']);
+      await link(cookie, root, 'Docs b', 'https://b.test/', '', ['workshop']);
+      await link(cookie, root, 'Docs c', 'https://c.test/', '', ['work']);
+
+      expect(names(await search(cookie, 'q=docs&tag=work'))).toEqual(['Docs c']);
+      expect(names(await search(cookie, 'q=docs&tag=Work'))).toEqual(['Docs a']);
+      expect(names(await search(cookie, 'q=docs&tag=wor'))).toEqual([]);
+      expect(names(await search(cookie, `q=docs&tag=${encodeURIComponent("work' OR '1'='1")}`))).toEqual([]);
+    });
+
+    it('treats unchecked as an empty health status and keeps it apart from failures', async () => {
+      const cookie = await signIn('admin', true);
+      const root = await folder(cookie, 'Root');
+      const fresh = await link(cookie, root, 'Docs fresh', 'https://fresh.test/');
+      const timedOut = await link(cookie, root, 'Docs slow', 'https://slow.test/');
+      const fine = await link(cookie, root, 'Docs fine', 'https://fine.test/');
+      setHealth(fresh, null);
+      setHealth(timedOut, 'timeout');
+      setHealth(fine, 'ok');
+
+      expect(names(await search(cookie, 'q=docs&health=unchecked'))).toEqual(['Docs fresh']);
+      expect(names(await search(cookie, 'q=docs&health=timeout'))).toEqual(['Docs slow']);
+      expect(names(await search(cookie, 'q=docs&health=ok'))).toEqual(['Docs fine']);
+      expect(names(await search(cookie, 'q=docs&health=broken'))).toEqual([]);
+      expect(names(await search(cookie, 'q=docs')).sort()).toEqual(['Docs fine', 'Docs fresh', 'Docs slow']);
+    });
+
+    it('combines filters with the folder scope', async () => {
+      const cookie = await signIn('admin', true);
+      const work = await folder(cookie, 'Work');
+      const nested = await folder(cookie, 'Nested', work);
+      const home = await folder(cookie, 'Home');
+      setHealth(await link(cookie, nested, 'Docs nested', 'https://nested.test/', '', ['ref']), 'broken');
+      setHealth(await link(cookie, home, 'Docs home', 'https://home.test/', '', ['ref']), 'broken');
+
+      const response = await search(cookie, `q=docs&tag=ref&health=broken&folderId=${work}`);
+      expect(names(response)).toEqual(['Docs nested']);
+      expect(response.json().data.items[0].folderPath).toEqual(['Work', 'Nested']);
+      expect(names(await search(cookie, 'q=docs&tag=ref&health=broken')).sort()).toEqual(['Docs home', 'Docs nested']);
+    });
+
+    it('never returns another user\'s bookmarks through the filters', async () => {
+      const admin = await signIn('admin', true);
+      setHealth(await link(admin, await folder(admin, 'Private'), 'Docs secret', 'https://secret.test/', '', ['shared']), 'broken');
+      const reader = await signIn('reader');
+      setHealth(await link(reader, await folder(reader, 'Mine'), 'Docs mine', 'https://mine.test/', '', ['shared']), 'broken');
+
+      expect(names(await search(reader, 'q=docs&tag=shared&health=broken'))).toEqual(['Docs mine']);
+      expect(names(await search(admin, 'q=docs&tag=shared&health=broken'))).toEqual(['Docs secret']);
+    });
+
+    it('rejects invalid filter values', async () => {
+      const cookie = await signIn('admin', true);
+      await folder(cookie, 'Root');
+      for (const query of [
+        'q=docs&health=dead',
+        'q=docs&health=',
+        'q=docs&health=OK',
+        'q=docs&health=ok&health=broken',
+        'q=docs&tag=',
+        'q=docs&tag=%20',
+        `q=docs&tag=${'x'.repeat(201)}`,
+        'q=docs&tag=a&tag=b',
+      ]) {
+        expect((await search(cookie, query)).statusCode, query).toBe(400);
+      }
+    });
   });
 });

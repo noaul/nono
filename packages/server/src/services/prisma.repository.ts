@@ -317,6 +317,16 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         params.push(options.folderIds);
         conditions.push(`l."folderId" = ANY($${params.length}::int[])`);
       }
+      if (options.tag !== undefined) {
+        params.push(options.tag);
+        conditions.push(`l."tags" @> ARRAY[$${params.length}::text]`);
+      }
+      if (options.health === 'unchecked') {
+        conditions.push(`l."healthStatus" IS NULL`);
+      } else if (options.health) {
+        params.push(options.health);
+        conditions.push(`l."healthStatus" = $${params.length}::text`);
+      }
       params.push(options.limit);
       const rows = await prisma.$queryRawUnsafe<any[]>(
         `SELECT l."id", l."folderId", l."name", l."url", l."icon", l."description", l."sortOrder",

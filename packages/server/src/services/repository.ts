@@ -98,6 +98,10 @@ export interface LinkSearchOptions {
   limit: number;
   /** Restrict to these folders; omit to search every folder the user owns. */
   folderIds?: number[];
+  /** Exact, case-sensitive tag the link must carry. */
+  tag?: string;
+  /** Stored health status to match; 'unchecked' matches links with no status yet. */
+  health?: LinkHealthFilter;
 }
 
 export type LinkSearchHit = LinkRecord & { score: number };
@@ -172,7 +176,9 @@ export function decodeTrashCursor(cursor: string) {
   throw Object.assign(new Error('Invalid trash cursor'), { statusCode: 400 });
 }
 
-export type LinkHealthStatus = 'ok' | 'redirected' | 'restricted' | 'broken' | 'timeout' | 'invalid';
+export const LINK_HEALTH_STATUSES = ['ok', 'redirected', 'restricted', 'broken', 'timeout', 'invalid'] as const;
+export type LinkHealthStatus = typeof LINK_HEALTH_STATUSES[number];
+export type LinkHealthFilter = LinkHealthStatus | 'unchecked';
 
 export interface LinkHealthUpdate {
   id: number;
@@ -785,6 +791,8 @@ export class MemoryRepository implements Repository {
     const allowed = options.folderIds ? new Set(options.folderIds) : null;
     return (await this.listLinks(userId))
       .filter((link) => !allowed || allowed.has(link.folderId))
+      .filter((link) => options.tag === undefined || (link.tags || []).includes(options.tag))
+      .filter((link) => !options.health || (options.health === 'unchecked' ? link.healthStatus == null : link.healthStatus === options.health))
       .map((link) => ({ link, haystack: `${link.name}\n${link.url}\n${link.description || ''}`.toLowerCase() }))
       .filter(({ haystack }) => terms.every((term) => haystack.includes(term)))
       .map(({ link, haystack }) => ({

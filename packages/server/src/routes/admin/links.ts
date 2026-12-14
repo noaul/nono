@@ -6,7 +6,7 @@ import { sendOk } from '../../plugins/responses.js';
 import { duplicateUrlKey, normalizeUrl } from '../../services/bookmark.service.js';
 import { shortenBookmarkName } from '../../services/bookmark-name.service.js';
 import { checkLinksHealth, shouldSkipLinkHealthCheck } from '../../services/link-health.service.js';
-import { normalizeTags, type FolderRecord, type LinkRecord } from '../../services/repository.js';
+import { LINK_HEALTH_STATUSES, normalizeTags, type FolderRecord, type LinkRecord } from '../../services/repository.js';
 import { createSortOrder } from '../../utils/sort-order.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { numericParam } from '../../utils/route-params.js';
@@ -56,6 +56,10 @@ const linkSearchSchema = z.object({
   q: z.string().trim().min(1).max(200),
   limit: z.coerce.number().int().min(1).max(100).optional().default(30),
   folderId: z.coerce.number().int().positive().optional(),
+  /** Exact tag match; omit for every tag. */
+  tag: z.string().trim().min(1).max(200).optional(),
+  /** Stored health status; 'unchecked' means never checked. Omit for every status. */
+  health: z.enum(['unchecked', ...LINK_HEALTH_STATUSES]).optional(),
 });
 
 export async function linkRoutes(app: FastifyInstance, services: AppServices) {
@@ -70,7 +74,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
       if (!byId.has(input.folderId)) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
       folderIds = descendantFolderIds(folders, input.folderId);
     }
-    const hits = await services.repo.searchLinks(user.id, input.q, { limit: input.limit, folderIds });
+    const hits = await services.repo.searchLinks(user.id, input.q, { limit: input.limit, folderIds, tag: input.tag, health: input.health });
     return sendOk(reply, {
       query: input.q,
       items: hits.map((hit) => ({ ...hit, folderPath: folderPath(byId, hit.folderId) })),

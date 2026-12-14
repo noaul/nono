@@ -194,6 +194,46 @@ try {
     }
     console.log('PASS tags, exact URL duplicates and token last-used on PostgreSQL');
 
+    {
+      // Tag and health filters must run before ranking and LIMIT, with bound parameters, inside the owner's folders.
+      const owner = await prisma.user.findUniqueOrThrow({ where: { username: 'owner' } });
+      const scope = await prisma.folder.create({ data: { userId: owner.id, name: 'Health scope' } });
+      const inner = (await prisma.folder.create({ data: { userId: owner.id, parentId: scope.id, name: 'Inner' } })).id;
+      const outside = (await prisma.folder.create({ data: { userId: owner.id, name: 'Health outside' } })).id;
+      const seed = (folderId: number, name: string, tags: string[], healthStatus: string | null, clickCount = 0) => prisma.link.create({
+        data: { folderId, name, url: `https://health.example/${encodeURIComponent(name)}`, tags, healthStatus, healthCheckedAt: healthStatus ? new Date() : null, clickCount },
+      });
+      await seed(inner, 'Zebradocs portal', ['work'], 'ok', 50);
+      await seed(inner, 'Zebradocs home', ['home'], 'broken', 40);
+      await seed(inner, 'Zebradocs shop', ['workshop'], 'broken', 30);
+      await seed(inner, 'Zebradocs upper', ['Work'], 'broken', 20);
+      const target = await seed(inner, 'Read the zebradocs', ['work'], 'broken');
+      const unchecked = await seed(inner, 'Unchecked zebradocs', ['work'], null);
+      await seed(outside, 'Zebradocs outside', ['work'], 'broken', 60);
+      await seed(foreignFolder.id, 'Zebradocs foreign', ['work'], 'broken', 70);
+      const search = (query: string) => app.inject({ method: 'GET', url: `/api/admin/links/search?${query}`, headers });
+      const ids = async (query: string) => {
+        const response = await search(query);
+        assert.equal(response.statusCode, 200, response.body);
+        return response.json().data.items.map((item: { id: number }) => item.id);
+      };
+
+      const scoped = await search(`q=zebradocs&tag=work&health=broken&limit=1&folderId=${scope.id}`);
+      assert.equal(scoped.statusCode, 200, scoped.body);
+      assert.deepEqual(scoped.json().data.items.map((item: { id: number }) => item.id), [target.id], 'low-ranked match survives limit=1');
+      assert.deepEqual(scoped.json().data.items[0].folderPath, ['Health scope', 'Inner']);
+      assert.equal(scoped.json().data.query, 'zebradocs');
+      const everywhere = await ids('q=zebradocs&tag=work&health=broken');
+      assert.equal(everywhere.length, 2, 'cross-folder search still excludes the other account');
+      assert.ok(everywhere.includes(target.id));
+      assert.deepEqual(await ids(`q=zebradocs&health=unchecked&folderId=${scope.id}`), [unchecked.id]);
+      assert.deepEqual(await ids(`q=zebradocs&tag=${encodeURIComponent("work' OR 'x'='x")}`), [], 'tag is bound, not interpolated');
+      assert.deepEqual(await ids('q=zebradocs&tag=wor'), [], 'tag is exact');
+      assert.equal((await search('q=zebradocs&health=dead')).statusCode, 400);
+      assert.notEqual((await ids('q=zebradocs&limit=1'))[0], target.id, 'without filters the decoys outrank the target');
+    }
+    console.log('PASS bookmark search tag/health filters apply before LIMIT with folder and account isolation on PostgreSQL');
+
     // Import runs as one transaction with createMany batches; prove it against real PostgreSQL.
     const before = { folders: await prisma.folder.count(), links: await prisma.link.count() };
     const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p>
