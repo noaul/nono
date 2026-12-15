@@ -209,6 +209,10 @@ try {
       await seed(inner, 'Zebradocs upper', ['Work'], 'broken', 20);
       const target = await seed(inner, 'Read the zebradocs', ['work'], 'broken');
       const unchecked = await seed(inner, 'Unchecked zebradocs', ['work'], null);
+      const muted = await seed(inner, 'Zebradocs muted', ['ops'], 'broken', 500);
+      await prisma.link.update({ where: { id: muted.id }, data: { healthCheckEnabled: false } });
+      const slow = await seed(inner, 'Slow zebradocs', ['ops'], 'timeout');
+      await seed(inner, 'Zebradocs denied', ['ops'], 'restricted', 100);
       await seed(outside, 'Zebradocs outside', ['work'], 'broken', 60);
       await seed(foreignFolder.id, 'Zebradocs foreign', ['work'], 'broken', 70);
       const search = (query: string) => app.inject({ method: 'GET', url: `/api/admin/links/search?${query}`, headers });
@@ -227,6 +231,8 @@ try {
       assert.equal(everywhere.length, 2, 'cross-folder search still excludes the other account');
       assert.ok(everywhere.includes(target.id));
       assert.deepEqual(await ids(`q=zebradocs&health=unchecked&folderId=${scope.id}`), [unchecked.id]);
+      assert.deepEqual(await ids(`q=zebradocs&health=issues&tag=ops&folderId=${scope.id}&limit=1`), [slow.id]);
+      assert.deepEqual(await ids('q=zebradocs&health=broken&tag=ops'), [muted.id]);
       assert.deepEqual(await ids(`q=zebradocs&tag=${encodeURIComponent("work' OR 'x'='x")}`), [], 'tag is bound, not interpolated');
       assert.deepEqual(await ids('q=zebradocs&tag=wor'), [], 'tag is exact');
       assert.equal((await search('q=zebradocs&health=dead')).statusCode, 400);

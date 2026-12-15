@@ -178,7 +178,12 @@ export function decodeTrashCursor(cursor: string) {
 
 export const LINK_HEALTH_STATUSES = ['ok', 'redirected', 'restricted', 'broken', 'timeout', 'invalid'] as const;
 export type LinkHealthStatus = typeof LINK_HEALTH_STATUSES[number];
-export type LinkHealthFilter = LinkHealthStatus | 'unchecked';
+export type LinkHealthFilter = LinkHealthStatus | 'unchecked' | 'issues';
+export const LINK_ISSUE_STATUSES: readonly LinkHealthStatus[] = ['broken', 'timeout', 'invalid'];
+
+export function hasLinkIssue(link: Pick<LinkRecord, 'healthStatus' | 'healthCheckEnabled'>) {
+  return link.healthCheckEnabled !== false && link.healthStatus != null && LINK_ISSUE_STATUSES.includes(link.healthStatus);
+}
 
 export interface LinkHealthUpdate {
   id: number;
@@ -792,7 +797,11 @@ export class MemoryRepository implements Repository {
     return (await this.listLinks(userId))
       .filter((link) => !allowed || allowed.has(link.folderId))
       .filter((link) => options.tag === undefined || (link.tags || []).includes(options.tag))
-      .filter((link) => !options.health || (options.health === 'unchecked' ? link.healthStatus == null : link.healthStatus === options.health))
+      .filter((link) => {
+        if (options.health === 'issues') return hasLinkIssue(link);
+        if (options.health === 'unchecked') return link.healthStatus == null;
+        return !options.health || link.healthStatus === options.health;
+      })
       .map((link) => ({ link, haystack: `${link.name}\n${link.url}\n${link.description || ''}`.toLowerCase() }))
       .filter(({ haystack }) => terms.every((term) => haystack.includes(term)))
       .map(({ link, haystack }) => ({

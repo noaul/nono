@@ -160,6 +160,20 @@ describe('GET /api/admin/links/search', () => {
       expect(names(await search(cookie, 'q=docs')).sort()).toEqual(['Docs fine', 'Docs fresh', 'Docs slow']);
     });
 
+    it('returns only enabled issues, while an exact status still shows muted bookmarks', async () => {
+      const cookie = await signIn('admin', true);
+      const root = await folder(cookie, 'Docs');
+      for (const status of ['broken', 'invalid', 'timeout', 'ok', 'restricted', 'redirected', null] as const) {
+        setHealth(await link(cookie, root, `Docs ${status}`, `https://${status}.test/`), status);
+      }
+      const muted = await link(cookie, root, 'Docs muted', 'https://muted.test/');
+      await repo.updateLink(1, muted, { healthStatus: 'broken', healthCheckEnabled: false });
+      const issues = await search(cookie, 'q=docs&health=issues');
+      expect(issues.statusCode).toBe(200);
+      expect(names(issues).sort()).toEqual(['Docs broken', 'Docs invalid', 'Docs timeout']);
+      expect(names(await search(cookie, 'q=docs&health=broken'))).toContain('Docs muted');
+    });
+
     it('combines filters with the folder scope', async () => {
       const cookie = await signIn('admin', true);
       const work = await folder(cookie, 'Work');

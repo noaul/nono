@@ -58,8 +58,8 @@ const linkSearchSchema = z.object({
   folderId: z.coerce.number().int().positive().optional(),
   /** Exact tag match; omit for every tag. */
   tag: z.string().trim().min(1).max(200).optional(),
-  /** Stored health status; 'unchecked' means never checked. Omit for every status. */
-  health: z.enum(['unchecked', ...LINK_HEALTH_STATUSES]).optional(),
+  /** A stored status, 'unchecked' for no result, or 'issues' for enabled failures. */
+  health: z.enum(['unchecked', 'issues', ...LINK_HEALTH_STATUSES]).optional(),
 });
 
 export async function linkRoutes(app: FastifyInstance, services: AppServices) {

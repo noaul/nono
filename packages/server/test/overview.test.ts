@@ -37,11 +37,12 @@ describe('GET /api/admin/overview', () => {
     await repo.createLink({ folderId: folder.id, name: 'Muted', url: 'https://muted.test/', sortOrder: 2, healthStatus: 'broken', healthCheckEnabled: false } as any);
     await repo.createLink({ folderId: folder.id, name: 'Fine', url: 'https://ok.test/', sortOrder: 3, healthStatus: 'ok' } as any);
 
+    await repo.createLink({ folderId: folder.id, name: 'New', url: 'https://new.test/', sortOrder: 4, healthStatus: null } as any);
     const response = await app.inject({ method: 'GET', url: '/api/admin/overview', headers: { cookie } });
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
     expect(data.notifications).toEqual({ state: 'ok', data: { unread: 7, urgent: 2 } });
-    expect(data.links).toEqual({ state: 'ok', data: { total: 3, broken: 1, examples: [{ id: expect.any(Number), name: 'Dead', url: 'https://dead.test/' }] } });
+    expect(data.links).toEqual({ state: 'ok', data: { total: 4, unchecked: 1, broken: 1, examples: [{ id: expect.any(Number), name: 'Dead', url: 'https://dead.test/' }] } });
     expect(data.nostar).toEqual({ state: 'ok', data: { unreadReleases: 4 } });
     expect(data.backup).toMatchObject({ state: 'ok', data: { enabled: true, lastSuccessAt: '2026-10-01T03:00:00.000Z' } });
     expect(data.nomoney).toMatchObject({ state: 'ok', data: { product: 'nomoney', due: { buckets: { overdue: 1 } } } });

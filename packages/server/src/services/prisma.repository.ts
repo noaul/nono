@@ -1,7 +1,7 @@
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { createPrismaClient } from './prisma-client.js';
 import type { MobileBookmarkOutcome, Repository, SiteRecord } from './repository.js';
-import { decodeTrashCursor, defaultSite, importLinkFields, linkSearchTerms, resolveImportFolderId, trashPage } from './repository.js';
+import { LINK_ISSUE_STATUSES, decodeTrashCursor, defaultSite, importLinkFields, linkSearchTerms, resolveImportFolderId, trashPage } from './repository.js';
 import { generateApiToken, generateSessionToken, hashApiToken, hashSessionToken } from '../utils/crypto.js';
 
 const IMPORT_LINK_CHUNK = 1000;
@@ -321,7 +321,10 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         params.push(options.tag);
         conditions.push(`l."tags" @> ARRAY[$${params.length}::text]`);
       }
-      if (options.health === 'unchecked') {
+      if (options.health === 'issues') {
+        params.push(LINK_ISSUE_STATUSES);
+        conditions.push(`l."healthCheckEnabled" IS TRUE AND l."healthStatus" = ANY($${params.length}::text[])`);
+      } else if (options.health === 'unchecked') {
         conditions.push(`l."healthStatus" IS NULL`);
       } else if (options.health) {
         params.push(options.health);

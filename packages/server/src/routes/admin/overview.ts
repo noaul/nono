@@ -1,11 +1,10 @@
 import type { FastifyInstance } from 'fastify';
+import { hasLinkIssue } from '../../services/repository.js';
 import type { AppServices } from '../../types.js';
 import { requireAdminSession } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 
 type Block<T> = { state: 'ok'; data: T } | { state: 'unavailable'; error: string };
-
-const BROKEN_LINK_STATES = new Set(['broken', 'timeout', 'invalid']);
 
 async function block<T>(load: () => Promise<T>): Promise<Block<T>> {
   try {
@@ -30,8 +29,9 @@ export async function overviewRoutes(app: FastifyInstance, services: AppServices
       }),
       block(async () => {
         const all = await services.repo.listLinks(user.id);
-        const broken = all.filter((link) => link.healthCheckEnabled !== false && BROKEN_LINK_STATES.has(String(link.healthStatus)));
-        return { total: all.length, broken: broken.length, examples: broken.slice(0, 3).map((link) => ({ id: link.id, name: link.name, url: link.url })) };
+        const broken = all.filter(hasLinkIssue);
+        const unchecked = all.filter((link) => link.healthCheckEnabled !== false && link.healthStatus == null).length;
+        return { total: all.length, unchecked, broken: broken.length, examples: broken.slice(0, 3).map((link) => ({ id: link.id, name: link.name, url: link.url })) };
       }),
       block(async () => ({
         unreadReleases: await services.prisma.noStarRelease.count({ where: { userId: user.id, isRead: false } }),
