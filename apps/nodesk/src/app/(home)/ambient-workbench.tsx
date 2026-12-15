@@ -4,15 +4,19 @@ import { setNodeskBackHandler } from '@/lib/nodesk-mobile'
 
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring } from 'motion/react'
 import {
+	AlertTriangle,
 	ArrowUpRight,
 	AppWindow,
+	Bell,
 	Bookmark,
 	CalendarDays,
 	Check,
+	CheckCircle2,
 	Circle,
 	CloudSun,
 	ExternalLink,
 	Globe2,
+	HardDrive,
 	LayoutGrid,
 	Link2,
 	ListTodo,
@@ -58,6 +62,7 @@ import {
 	type WorkbenchSearchItem,
 	type WorkbenchTask
 } from './ambient-workbench-model'
+import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/hooks/use-auth'
 import { AmbientDateTimePicker } from './ambient-date-time-picker'
 import { AmbientNotificationIsland, NOTIFICATION_SOURCE_LABELS, type NotificationItem } from './ambient-notification-island'
@@ -66,7 +71,13 @@ import { DeskPets } from './desk-pet/desk-pet'
 import { SPECIES } from './desk-pet/desk-pet-model'
 import { LEGACY_PET_KEY, PET_PREFS_KEY, readPetPrefs, type PetPrefs } from './desk-pet/desk-pet-prefs'
 import { appDockEntries, normalizeWorkbenchNavigation, type WorkbenchAppEntry } from './ambient-workbench-settings'
-import { summarizeOverview, type TodayRow } from './today-overview-model'
+import {
+	filterTodayRows,
+	formatShanghaiTime,
+	summarizeTodayOverview,
+	type TodayFilter,
+	type TodayRow
+} from './today-overview-model'
 import { hasLocalChanges, mergePlanner, PLANNER_SAVE_DELAY_MS, PLANNER_SYNC_STORAGE_KEY, readRemotePlanner, readSyncMeta, type PlannerSnapshot, type PlannerSyncMeta, type RemotePlanner } from './planner-sync'
 
 type PanelId = 'today' | 'bookmarks' | 'github' | 'calendar' | 'tasks' | 'focus' | 'more'
@@ -196,6 +207,14 @@ function AppEntryIcon({ entry }: { entry: WorkbenchAppEntry }) {
 	return <AppWindow size={19} />
 }
 
+function TodayRowIcon({ id }: { id: TodayRow['id'] }) {
+	if (id === 'notifications') return <Bell size={16} />
+	if (id === 'nomoney') return <WalletCards size={16} />
+	if (id === 'links') return <Link2 size={16} />
+	if (id === 'nostar') return <Star size={16} />
+	return <HardDrive size={16} />
+}
+
 export default function AmbientWorkbench() {
 	const reducedMotion = useReducedMotion()
 	const { isAuth, initialized, userId, refreshAuthState } = useAuthStore()
@@ -272,7 +291,18 @@ export default function AmbientWorkbench() {
 	const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
 	/** Bumped by every load and every local change, so an older response never overwrites newer state. */
 	const notificationRequestRef = useRef(0)
-	const [todayRows, setTodayRows] = useState<TodayRow[]>([])
+	const overviewRequestRef = useRef(0)
+	const { copy } = useI18n()
+	const [overviewResponse, setOverviewResponse] = useState<{ userId: string | null; data: unknown } | null>(null)
+	const todayOverview = useMemo(() => (
+		privateWorkbenchVisible && overviewResponse?.userId === userId
+			? summarizeTodayOverview(overviewResponse.data, BASE_PATH, copy)
+			: null
+	), [privateWorkbenchVisible, userId, overviewResponse, copy])
+	const [todayFilter, setTodayFilter] = useState<TodayFilter>('all')
+	const [todayRefreshing, setTodayRefreshing] = useState(false)
+	const [todayRefreshError, setTodayRefreshError] = useState(false)
+	const [todayLoadedAt, setTodayLoadedAt] = useState('')
 	const [integrationState, setIntegrationState] = useState<Record<IntegrationId, LoadState>>({
 		today: 'loading',
 		bookmarks: 'loading',
@@ -356,19 +386,38 @@ export default function AmbientWorkbench() {
 			setNotificationUnreadCount(typeof value?.unreadCount === 'number' ? value.unreadCount : 0)
 			updateIntegration('notifications', 'ready')
 		} catch {
+			if (request !== notificationRequestRef.current) return
 			updateIntegration('notifications', 'unavailable')
 		}
 	}
 
 	const loadOverview = async (showLoading = true) => {
+		const request = ++overviewRequestRef.current
 		if (showLoading) updateIntegration('today', 'loading')
+		setTodayRefreshing(true)
 		try {
 			const response = await fetch('/api/admin/overview', { credentials: 'same-origin', cache: 'no-store' })
+			if (response.status === 401 || response.status === 403) {
+				if (request !== overviewRequestRef.current) return
+				setOverviewResponse(null)
+				setTodayLoadedAt('')
+				setTodayRefreshError(false)
+				updateIntegration('today', 'unavailable')
+				return
+			}
 			if (!response.ok) throw new Error('Overview unavailable')
-			setTodayRows(summarizeOverview(apiData(await response.json()), BASE_PATH))
+			const data = apiData(await response.json())
+			if (request !== overviewRequestRef.current) return
+			setOverviewResponse({ userId, data })
+			setTodayLoadedAt(formatShanghaiTime(new Date().toISOString()))
+			setTodayRefreshError(false)
 			updateIntegration('today', 'ready')
 		} catch {
+			if (request !== overviewRequestRef.current) return
+			setTodayRefreshError(true)
 			updateIntegration('today', 'unavailable')
+		} finally {
+			if (request === overviewRequestRef.current) setTodayRefreshing(false)
 		}
 	}
 
@@ -547,6 +596,12 @@ export default function AmbientWorkbench() {
 	}, [])
 
 	useEffect(() => {
+		overviewRequestRef.current += 1
+		setOverviewResponse(null)
+		setTodayFilter('all')
+		setTodayRefreshing(false)
+		setTodayRefreshError(false)
+		setTodayLoadedAt('')
 		if (!privateWorkbenchVisible) {
 			setStorageReady(false)
 			setPlannerSyncReady(false)
@@ -795,6 +850,11 @@ export default function AmbientWorkbench() {
 		}
 	}, [searchQuery])
 	const searchResults = useMemo(() => mergeWorkbenchResults(searchQuery, searchItems, bookmarkHits), [bookmarkHits, searchItems, searchQuery])
+
+	const visibleTodayRows = useMemo(
+		() => (todayOverview ? filterTodayRows(todayOverview.rows, todayFilter) : []),
+		[todayFilter, todayOverview]
+	)
 
 	const togglePanel = (panel: PanelId) => {
 		setSearchOpen(false)
@@ -1079,9 +1139,9 @@ export default function AmbientWorkbench() {
 						animate={{ opacity: 1, x: '-50%', y: 0, scale: 1 }}
 						exit={reducedMotion ? { opacity: 0, x: '-50%' } : { opacity: 0, x: '-50%', y: 12, scale: 0.985 }}
 						transition={{ duration: reducedMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
-						aria-label={`${panelTitle(activePanel)}面板`}>
+						aria-label={activePanel === 'today' ? copy('今日面板', 'Today') : `${panelTitle(activePanel)}面板`}>
 						<div className='ambient-panel-heading'>
-							<h2>{panelTitle(activePanel)}</h2>
+							<h2>{activePanel === 'today' ? copy('今日', 'Today') : panelTitle(activePanel)}</h2>
 							<div className='ambient-panel-tools'>
 								{activeDockItem?.shortcutHref && activeDockItem.shortcutLabel && (
 									<a className='ambient-small-icon' href={activeDockItem.shortcutHref} title={activeDockItem.shortcutLabel} aria-label={activeDockItem.shortcutLabel}>
@@ -1089,7 +1149,13 @@ export default function AmbientWorkbench() {
 									</a>
 								)}
 								{(['today', 'bookmarks', 'github'] as PanelId[]).includes(activePanel) && (
-									<button type='button' className='ambient-small-icon' onClick={() => void loadIntegrations()} title='刷新数据' aria-label='刷新数据'>
+									<button
+										type='button'
+										className={`ambient-small-icon ${activePanel === 'today' && todayRefreshing ? 'is-spinning' : ''}`}
+										onClick={() => void (activePanel === 'today' ? loadOverview(false) : loadIntegrations())}
+										aria-busy={activePanel === 'today' ? todayRefreshing : undefined}
+										title={copy('刷新数据', 'Refresh')}
+										aria-label={copy('刷新数据', 'Refresh')}>
 										<RefreshCw size={16} />
 									</button>
 								)}
@@ -1097,9 +1163,99 @@ export default function AmbientWorkbench() {
 						</div>
 
 						<div className='ambient-panel-body'>
-							{activePanel === 'today' && <IntegrationList state={integrationState.today} empty='暂时没有可汇总的内容。' unavailable='登录 NoNo 管理员账户后即可查看今日概览。'>
-								{todayRows.map(row => <ExternalRow key={row.id} title={row.title} subtitle={row.subtitle} href={row.href} icon={<span className={`ambient-severity ambient-today-${row.tone}`}><Circle size={11} fill='currentColor' /></span>} />)}
-							</IntegrationList>}
+							{activePanel === 'today' && (
+								integrationState.today === 'loading' && !todayOverview ? (
+									<div className='ambient-loading' role='status' aria-label={copy('正在载入', 'Loading')}><i /><i /><i /></div>
+								) : !todayOverview ? (
+									<div className='ambient-today-empty is-unavailable' role='status'>
+										<AlertTriangle size={18} />
+										<p>{copy('暂时无法读取今日概览，请确认已登录 NoNo 管理员账户或稍后重试。', 'Today is unavailable. Check your administrator session or try again later.')}</p>
+										<button type='button' className='ambient-today-ghost-btn' onClick={() => void loadOverview(true)}>{copy('重新加载', 'Reload')}</button>
+									</div>
+								) : (
+									<div className='ambient-today-shell'>
+										<div className='ambient-today-bar'>
+											<div className='ambient-today-summary' aria-label={copy('优先级统计', 'Priorities')}>
+												{todayOverview.counts.critical > 0 && <span className='ambient-today-pill is-critical'>{copy('紧急', 'Urgent')} {todayOverview.counts.critical}</span>}
+												{todayOverview.counts.warning > 0 && <span className='ambient-today-pill is-warning'>{copy('需关注', 'Attention')} {todayOverview.counts.warning}</span>}
+												{todayOverview.counts.unavailable > 0 && <span className='ambient-today-pill is-muted'>{copy('读取失败', 'Unavailable')} {todayOverview.counts.unavailable}</span>}
+												{todayOverview.counts.critical === 0 && todayOverview.counts.warning === 0 && todayOverview.counts.unavailable === 0 && (
+													<span className='ambient-today-pill is-ok'>{todayOverview.counts.actionable > 0 ? copy(`${todayOverview.counts.actionable} 项待看`, `${todayOverview.counts.actionable} pending`) : copy('状态平稳', 'No pending items')}</span>
+												)}
+											</div>
+											<div className='ambient-today-tabs' role='group' aria-label={copy('切换今日视图', 'Today filter')}>
+												<button type='button' className={todayFilter === 'pending' ? 'is-active' : ''} aria-pressed={todayFilter === 'pending'} onClick={() => setTodayFilter('pending')}>
+													{copy('待处理', 'Pending')} <b>{todayOverview.counts.actionable}</b>
+												</button>
+												<button type='button' className={todayFilter === 'all' ? 'is-active' : ''} aria-pressed={todayFilter === 'all'} onClick={() => setTodayFilter('all')}>
+													{copy('全部', 'All')} <b>{todayOverview.counts.total}</b>
+												</button>
+											</div>
+										</div>
+
+										<div className='ambient-today-meta'>
+											<span>{todayRefreshing ? copy('正在刷新概览…', 'Refreshing…') : `${copy('更新于', 'Updated')} ${todayOverview.generatedAtLabel || todayLoadedAt}`}</span>
+											{todayRefreshError && (
+												<span className='ambient-today-refresh-error' role='status'>
+													{copy('刷新失败，当前显示上次结果', 'Refresh failed. Showing the last result.')}
+													<button type='button' onClick={() => void loadOverview(false)}>{copy('重试', 'Retry')}</button>
+												</span>
+											)}
+										</div>
+
+										{visibleTodayRows.length ? (
+											<div className='ambient-today-list'>
+												{visibleTodayRows.map(row => (
+													<a
+														key={row.id}
+														className='ambient-today-row'
+														data-tone={row.tone}
+														data-actionable={row.actionable ? 'true' : 'false'}
+														href={row.href}
+														onClick={event => {
+															if ((row.id === 'notifications' || row.id === 'backup') && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+																event.preventDefault()
+																setActivePanel(null)
+																setSettingsInitialTab(row.id === 'notifications' ? 'notifications' : 'backups')
+																setSettingsOpen(true)
+															}
+														}}>
+														<span className={`ambient-today-icon ambient-today-${row.tone}`} aria-hidden='true'><TodayRowIcon id={row.id} /></span>
+														<span className='ambient-today-copy'>
+															<span className='ambient-today-head'>
+																<strong>{row.title}</strong>
+																<span className={`ambient-today-badge is-${row.tone}`}>{row.badge}</span>
+															</span>
+															<small className='ambient-today-desc'>{row.subtitle}</small>
+															{row.meta && <span className='ambient-today-detail'>{row.meta}</span>}
+														</span>
+														<span className='ambient-today-action'>
+															<span>{row.actionLabel}</span>
+															<ArrowUpRight size={14} />
+														</span>
+													</a>
+												))}
+											</div>
+										) : (
+											<div className='ambient-today-empty' role='status'>
+												{todayOverview.counts.unavailable > 0 ? (
+													<>
+														<AlertTriangle size={17} />
+														<p>{copy(`暂无已确认的待处理事项，但有 ${todayOverview.counts.unavailable} 个模块暂时无法读取。`, `No confirmed tasks. ${todayOverview.counts.unavailable} sections unavailable.`)}</p>
+														<button type='button' className='ambient-today-ghost-btn' onClick={() => setTodayFilter('all')}>{copy('查看全部状态', 'Show all')}</button>
+													</>
+												) : (
+													<>
+														<CheckCircle2 size={17} />
+														<p>{copy('此刻没有待处理事项，各模块均处于平稳状态。', 'No pending items.')}</p>
+														<button type='button' className='ambient-today-ghost-btn' onClick={() => setTodayFilter('all')}>{copy(`查看全部 ${todayOverview.counts.total} 项`, `Show all ${todayOverview.counts.total}`)}</button>
+													</>
+												)}
+											</div>
+										)}
+									</div>
+								)
+							)}
 
 							{activePanel === 'bookmarks' && <IntegrationList state={integrationState.bookmarks} empty='还没有可显示的书签。' unavailable='登录 NoNo 后即可在这里查看书签。'>
 								{bookmarks.slice(0, 7).map(item => <ExternalRow key={item.id} title={item.name} subtitle={item.clickCount ? `${item.clickCount} 次打开 · ${item.description || new URL(item.url).hostname}` : item.description || new URL(item.url).hostname} href={item.url} icon={<Bookmark size={17} />} onActivate={() => recordBookmarkClick(item.id)} />)}
@@ -1206,6 +1362,7 @@ export default function AmbientWorkbench() {
 				<nav className='ambient-dock' data-pet-terrain='dock' aria-label='工作台工具'>
 					{DOCK_ITEMS.map(item => {
 						const Icon = item.icon
+						const label = item.id === 'today' ? copy('今日', 'Today') : item.label
 						const isActive = item.id === 'settings' ? settingsOpen : activePanel === item.id
 						const placementClass = item.placement === 'secondary' ? ' is-secondary' : item.placement === 'phone-only' ? ' ambient-phone-only' : ''
 						return <button type='button' key={item.id} className={`${isActive ? 'is-active' : ''}${placementClass}`} onClick={() => {
@@ -1216,9 +1373,14 @@ export default function AmbientWorkbench() {
 								return
 							}
 							togglePanel(item.id)
-						}} aria-pressed={isActive} aria-label={item.label}>
-							<span className='ambient-dock-icon'><Icon size={26} strokeWidth={1.75} /></span>
-							<span>{item.label}</span>
+						}} aria-pressed={isActive} aria-label={label}>
+							<span className='ambient-dock-icon'>
+								<Icon size={26} strokeWidth={1.75} />
+								{item.id === 'today' && todayOverview && (todayOverview.counts.critical > 0 || todayOverview.counts.warning > 0) && (
+									<i className={`ambient-dock-badge is-${todayOverview.counts.critical > 0 ? 'critical' : 'warning'}`} aria-hidden='true' />
+								)}
+							</span>
+							<span>{label}</span>
 						</button>
 					})}
 				</nav>
