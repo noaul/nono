@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { RenewButton, RenewalToast, renewalAssetFromDueItem, useRenewals, type RenewableEndpoint } from './renewals';
 import { useI18n } from './i18n';
+import { DueManager, dueRowId, type DueRow } from './DueManager';
+import { countDueRanges } from './dashboard-due';
 import {
   AlertTriangle,
   ArrowUpRight,
   Pencil,
   BarChart3,
-  CalendarClock,
   CircleDollarSign,
-  Database,
   Layers3,
   Globe2,
   Phone,
@@ -17,10 +17,10 @@ import {
   TrendingUp
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { AssetItem, AssetType, ConvertedTotal, Currency, DashboardCategoryCost, DashboardSummary, DueItem } from './types';
+import type { AssetType, ConvertedTotal, Currency, DashboardCategoryCost, DashboardSummary, DueItem } from './types';
 import { api } from './api';
 import { compactDate, currentShanghaiYear, dueTone, formatCycle, formatMoney, currencies } from './format';
-import { DataTable, EmptyState, MetricCard, PageHeader, Skeleton, StateBanner, StatusBadge, type DataTableColumn } from './ui';
+import { EmptyState, MetricCard, PageHeader, Skeleton, StateBanner, StatusBadge, type DataTableColumn } from './ui';
 
 
 type CategoryDefinition = {
@@ -67,8 +67,6 @@ const assetEndpoints: Record<AssetType, RenewableEndpoint> = {
   subscription: 'subscriptions',
   domain: 'domains'
 };
-
-type DueRow = DueItem & { id: string };
 
 const buildDueColumns = (
   copy: Copy,
@@ -121,7 +119,7 @@ export function Dashboard() {
     }
   });
   const renewDue = async (item: DueItem) => {
-    setRenewingKey(`${item.kind ?? 'renewal'}-${item.assetType}-${item.assetId}`);
+    setRenewingKey(dueRowId(item));
     try {
       await renewals.renew(assetEndpoints[item.assetType], renewalAssetFromDueItem(item));
     } finally {
@@ -171,9 +169,9 @@ export function Dashboard() {
   }, [summary]);
 
   const totalAssets = assetChart.reduce((sum, item) => sum + item.value, 0);
-  const nextDue = dueItems.length ? dueItems : summary?.nextDueItems ?? [];
   const yearOptions = [0, 1, 2, 3].map((offset) => currentShanghaiYear() - offset);
-  const dueBuckets = summary?.dueBuckets ?? { overdue: 0, today: 0, week: 0, month: dueItems.length };
+  // Counted from the same list the due manager shows, so the card and the list never disagree.
+  const dueBuckets = useMemo(() => countDueRanges(dueItems), [dueItems]);
 
   if (error) return <StateBanner tone="danger">{error}</StateBanner>;
 
@@ -203,7 +201,7 @@ export function Dashboard() {
         <MetricCard icon={<CircleDollarSign size={18} />} color="brand" label={copy('本月预测', 'Monthly forecast')} value={<ConvertedMoney total={summary.converted?.predictedMonthly} values={summary.predictedMonthly} />} detail={<MoneyBreakdown values={summary.predictedMonthly} total={summary.converted?.predictedMonthly} fallback={copy('按计费周期折算', 'Normalised by billing cycle')} />} />
         <MetricCard icon={<TrendingUp size={18} />} color="success" label={copy('年度预测', 'Yearly forecast')} value={<ConvertedMoney total={summary.converted?.predictedYearly} values={summary.predictedYearly} />} detail={<MoneyBreakdown values={summary.predictedYearly} total={summary.converted?.predictedYearly} fallback={copy('活跃循环资产的全年成本', 'Full-year cost of active recurring assets')} />} />
         <MetricCard icon={<BarChart3 size={18} />} color="warning" label={year === currentShanghaiYear() ? copy('年度实际', 'Yearly actual') : copy(`${year} 年实际`, `${year} actual`)} value={<ConvertedMoney total={summary.converted?.actualYearly} values={summary.actualYearly} />} detail={<MoneyBreakdown values={summary.actualYearly} total={summary.converted?.actualYearly} fallback={copy('标记已付或自动续费后计入', 'Counted when marked paid or auto-renewed')} />} />
-        <MetricCard icon={<AlertTriangle size={18} />} color="danger" label={copy('30 天风险', '30-day risk')} value={summary.expiringCount} detail={copy(`逾期 ${dueBuckets.overdue} 项，7 天内 ${dueBuckets.today + dueBuckets.week} 项`, `${dueBuckets.overdue} overdue, ${dueBuckets.today + dueBuckets.week} within 7 days`)} />
+        <MetricCard icon={<AlertTriangle size={18} />} color="danger" label={copy('30 天风险', '30-day risk')} value={dueItems.length} detail={copy(`逾期 ${dueBuckets.overdue} 项，7 天内 ${dueBuckets.today + dueBuckets.week} 项`, `${dueBuckets.overdue} overdue, ${dueBuckets.today + dueBuckets.week} within 7 days`)} />
       </div>
 
       <section>
@@ -289,39 +287,7 @@ export function Dashboard() {
         </section>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[0.65fr_1.35fr]">
-        <section className="card">
-          <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-danger-500/20 bg-danger-500/10 text-danger-500">
-              <CalendarClock size={17} />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{copy('到期风险分布', 'Renewal risk')}</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{copy('未来 30 天', 'Next 30 days')}</p>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <RiskCell label={copy('已逾期', 'Overdue')} value={dueBuckets.overdue} tone="danger" />
-            <RiskCell label={copy('今日', 'Today')} value={dueBuckets.today} tone="danger" />
-            <RiskCell label={copy('7 天内', 'Within 7 days')} value={dueBuckets.week} tone="warning" />
-            <RiskCell label={copy('8–30 天', '8–30 days')} value={dueBuckets.month} tone="brand" />
-          </div>
-        </section>
-
-        <section className="min-w-0">
-          <div className="mb-3 flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-brand-500/20 bg-brand-500/10 text-brand-500">
-              <Database size={17} />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{copy('下一批扣费 / 到期', 'Next charges and renewals')}</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{copy('按剩余天数排序', 'Sorted by days remaining')}</p>
-            </div>
-          </div>
-          {actionError && <div className="mb-3"><StateBanner tone="danger">{actionError}</StateBanner></div>}
-          <DataTable columns={dueColumns} data={nextDue.map((item) => ({ ...item, id: `${item.kind ?? 'renewal'}-${item.assetType}-${item.assetId}` }))} emptyText={copy('30 天内没有到期项目', 'Nothing due in the next 30 days')} />
-        </section>
-      </div>
+      <DueManager items={dueItems} columns={dueColumns} actionError={actionError} />
 
       <section className="card">
         <div className="mb-5 flex items-center justify-between gap-4">
@@ -483,18 +449,4 @@ function MoneyList({
 
 function hasMoney(values: Partial<Record<Currency, number>>): boolean {
   return currencies.some((currency) => Number(values[currency] ?? 0) !== 0);
-}
-
-function RiskCell({ label, value, tone }: { label: string; value: number; tone: 'brand' | 'warning' | 'danger' }) {
-  const map = {
-    brand: 'border-brand-500/20 bg-brand-500/10 text-brand-600 dark:text-brand-400',
-    warning: 'border-warning-500/20 bg-warning-500/10 text-warning-600 dark:text-warning-400',
-    danger: 'border-danger-500/20 bg-danger-500/10 text-danger-600 dark:text-danger-400'
-  };
-  return (
-    <div className={`rounded-lg border p-3 ${map[tone]}`}>
-      <div className="font-mono text-2xl font-semibold">{value}</div>
-      <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{label}</div>
-    </div>
-  );
 }
