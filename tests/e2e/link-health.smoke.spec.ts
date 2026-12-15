@@ -161,3 +161,45 @@ for (const mode of ['light', 'dark'] as const) {
     await expect(page.getByTestId('select-link-10')).not.toBeChecked();
   });
 }
+
+for (const role of ['admin', 'user'] as const) {
+  test(`dashboard opens only actionable bookmark issues for ${role}`, async ({ page }, testInfo) => {
+    if (testInfo.project.name === 'mobile-chromium') await page.setViewportSize({ width: 360, height: 800 });
+    await page.addInitScript(theme => localStorage.setItem('nono:color-mode', theme), role === 'admin' ? 'dark' : 'light');
+    await page.route('**/api/auth/session', route => route.fulfill({
+      json: { code: 0, data: { authenticated: true, setupRequired: false, user: { ...user, role } } },
+    }));
+    const links = ['broken', 'timeout', 'invalid', 'redirected', 'restricted', null, 'broken'].map((healthStatus, i) => ({
+      id: i + 1, folderId: 1, name: 'Bookmark ' + i, url: 'https://example.test/' + i,
+      sortOrder: i, healthStatus, healthCheckEnabled: i !== 6,
+    }));
+    await page.route('**/api/admin/links', route => route.fulfill({ json: { code: 0, data: links } }));
+    let requests = 0;
+    await page.route('**/api/admin/overview', route => {
+      requests++;
+      return route.fulfill({ json: { code: 0, data: {
+        generatedAt: '2026-12-15T02:00:00Z',
+        links: { state: 'ok', data: { total: 7, broken: 3 } },
+        notifications: { state: 'ok', data: { unread: 3, urgent: 1 } },
+        nostar: { state: 'ok', data: { unreadReleases: 12 } },
+        backup: { state: 'unavailable' },
+        nomoney: { state: 'ok', data: { due: { buckets: { overdue: 1, today: 2 }, next: [{ name: 'Cloud', daysLeft: -2 }] } } },
+      } } });
+    });
+    await page.goto('/admin');
+    const issues = page.locator('a[href="/admin/links?health=issues#bookmark-tools"]');
+    await expect(issues).toBeVisible();
+    expect(requests).toBe(role === 'admin' ? 1 : 0);
+    await expect(page.locator('a[href="/nomoney/dashboard?due=overdue"]')).toHaveCount(role === 'admin' ? 1 : 0);
+    await expect(page.locator('a[href="/nostar/?view=releases&show=unread"]')).toHaveCount(role === 'admin' ? 1 : 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    if (captureDir) await page.screenshot({ fullPage: true, path: path.join(captureDir, `overview-${role}-${testInfo.project.name}.png`) });
+    await issues.click();
+    await expect(page.getByTestId('link-health-filter')).toHaveValue('issues');
+    await expect(page.getByTestId(/^link-row-/)).toHaveCount(3);
+    for (const id of [1, 2, 3]) await expect(page.getByTestId('link-row-' + id)).toBeVisible();
+    await page.getByTestId('clear-link-filters').click();
+    await expect(page).toHaveURL(/\/admin\/links#bookmark-tools$/);
+    await expect(page.getByTestId(/^link-row-/)).toHaveCount(7);
+  });
+}

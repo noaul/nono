@@ -26,6 +26,8 @@ export const router = createRouter({
   scrollBehavior(to, from) {
     // Same page, new hash: an in-page tab switch (useHashTabs), so stay where the reader is.
     if (to.meta?.hashTabs && to.path === from?.path && to.hash !== from.hash) return false;
+    // LinksView renders the toolbar only after the folders and bookmarks arrive.
+    if (to.path === '/admin/links' && to.hash === '#bookmark-tools' && !document.getElementById('bookmark-tools')) return false;
     if (to.hash) return { el: to.hash, top: 16 };
     return { top: 0 };
   },

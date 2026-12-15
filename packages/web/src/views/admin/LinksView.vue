@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { Activity, Bookmark, Eye, FolderOpen, FolderTree, Globe, GripVertical, Link2, MoveDown, MoveUp, Pencil, Plus, RotateCcw, Save, Search, SearchX, Share2, Tag, Trash2, X } from '@lucide/vue';
 import FolderGlyph from '@/components/FolderGlyph.vue';
 import ContentManagementTabs from '@/components/admin/ContentManagementTabs.vue';
@@ -39,9 +39,11 @@ const isSaving = ref(false);
 const isCreatingLink = ref(false);
 const isSavingSort = ref(false);
 const deletingIds = ref(new Set<number>());
-type LinkHealthFilter = '' | 'unchecked' | NonNullable<Link['healthStatus']>;
+type LinkStatus = 'unchecked' | NonNullable<Link['healthStatus']>;
+type LinkHealthFilter = '' | 'issues' | LinkStatus;
 
 const HEALTH_FILTER_OPTIONS: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
+  'issues',
   'unchecked',
   'ok',
   'redirected',
@@ -51,7 +53,7 @@ const HEALTH_FILTER_OPTIONS: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
   'invalid',
 ];
 
-const HEALTH_SUMMARY_ORDER: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
+const HEALTH_SUMMARY_ORDER: readonly LinkStatus[] = [
   'broken',
   'timeout',
   'invalid',
@@ -62,7 +64,18 @@ const HEALTH_SUMMARY_ORDER: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
 ];
 
 const searchTerm = ref('');
-const selectedHealth = ref<LinkHealthFilter>('');
+function healthFromQuery(value: unknown): LinkHealthFilter {
+  return HEALTH_FILTER_OPTIONS.find(option => option === value) ?? '';
+}
+const selectedHealth = ref<LinkHealthFilter>(healthFromQuery(route?.query.health));
+watch(() => route?.query.health, (value) => {
+  selectedHealth.value = healthFromQuery(value);
+});
+// Keep a shared link accurate when the recipient changes or clears its filter.
+watch(selectedHealth, (value) => {
+  if (!route?.query.health || route.query.health === value || route.query.edit || route.query.share_url) return;
+  void router.replace({ query: { ...route.query, health: value || undefined }, hash: route.hash });
+});
 const selectedLinkIds = ref(new Set<number>());
 const duplicateGroups = ref<DuplicateLinkGroup[]>([]);
 const isBulkWorking = ref(false);
@@ -100,12 +113,16 @@ function healthStatusLabel(status: Link['healthStatus']) {
 }
 
 function healthFilterLabel(status: Exclude<LinkHealthFilter, ''>) {
+  if (status === 'issues') return t('links.needsAttention');
   if (status === 'unchecked') return t('links.unchecked');
   return healthStatusLabel(status);
 }
 
 function matchesHealthFilter(link: Link, filter: LinkHealthFilter) {
   if (!filter) return true;
+  if (filter === 'issues') {
+    return link.healthCheckEnabled !== false && ['broken', 'timeout', 'invalid'].includes(link.healthStatus ?? '');
+  }
   if (filter === 'unchecked') return !link.healthStatus;
   return link.healthStatus === filter;
 }
@@ -146,9 +163,9 @@ const activeFolderLinkCount = computed(() => activeFolderLinks.value.length);
 const linkById = computed(() => new Map(links.value.map((link) => [link.id, link])));
 const hasActiveFilters = computed(() => Boolean(searchTerm.value.trim() || selectedTag.value || selectedHealth.value));
 const healthSummaryItems = computed(() => {
-  const counts = new Map<Exclude<LinkHealthFilter, ''>, number>();
+  const counts = new Map<LinkStatus, number>();
   for (const link of links.value) {
-    const status: Exclude<LinkHealthFilter, ''> = link.healthStatus || 'unchecked';
+    const status: LinkStatus = link.healthStatus || 'unchecked';
     counts.set(status, (counts.get(status) || 0) + 1);
   }
   return HEALTH_SUMMARY_ORDER
@@ -344,8 +361,12 @@ async function load() {
     ensureCategorySelection();
     ensureCreationSelection();
     selectedLinkIds.value = new Set();
+    if (route?.query.share_url || route?.query.edit) selectedHealth.value = '';
     openSharedBookmark();
     openRequestedLinkEdit();
+    if (route?.hash === '#bookmark-tools' && !route.query.edit && !route.query.share_url) {
+      void nextTick(() => document.getElementById('bookmark-tools')?.scrollIntoView?.({ block: 'center' }));
+    }
   } catch (event) {
     notifyError(event instanceof Error ? event.message : t('links.loadFailed'));
   } finally {
@@ -360,7 +381,7 @@ function openSharedBookmark() {
   startCreateLink();
   form.url = draft.url;
   form.name = draft.name;
-  const { share_url: _url, share_title: _title, ...rest } = route.query;
+  const { share_url: _url, share_title: _title, health: _health, ...rest } = route.query;
   void router?.replace({ query: rest, hash: '#new-bookmark' });
   setTimeout(() => document.querySelector('[data-testid="new-link-name"]')?.scrollIntoView({ block: 'center' }), 0);
 }
@@ -370,7 +391,7 @@ function openRequestedLinkEdit() {
   const raw = route?.query.edit;
   const id = Number(Array.isArray(raw) ? raw[0] : raw);
   if (!raw) return;
-  const { edit: _edit, ...rest } = route.query;
+  const { edit: _edit, health: _health, ...rest } = route.query;
   void router?.replace({ query: rest, hash: route.hash });
   const link = Number.isInteger(id) ? linkById.value.get(id) : undefined;
   if (!link) {
@@ -1596,6 +1617,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
   color: color-mix(in srgb, var(--ui-warning) 66%, var(--ui-text));
 }
 
+.scope-chip.tone-issues,
 .scope-chip.tone-broken,
 .scope-chip.tone-invalid {
   background: var(--ui-danger-soft);

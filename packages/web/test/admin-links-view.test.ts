@@ -719,6 +719,31 @@ describe('LinksView admin workflow', () => {
     expect((wrapper.get('[data-testid="inline-link-name-12"]').element as HTMLInputElement).value).toBe('Vue');
   });
 
+  it('opens enabled bookmark issues across folders and clears the deep link without dropping other parameters', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/links', component: { template: '<div />' } }] });
+    await router.push('/admin/links?health=issues&from=today#bookmark-tools');
+    const statuses = ['ok', 'broken', 'invalid', 'timeout', 'restricted', 'redirected', null, 'broken'];
+    apiRequest
+      .mockResolvedValueOnce([{ id: 1, name: 'Home', sortOrder: 100 }, { id: 2, name: 'Work', sortOrder: 90 }])
+      .mockResolvedValueOnce(statuses.map((healthStatus, i) => ({
+        id: i + 1, folderId: i ? 2 : 1, name: `Docs ${i}`, url: `https://docs.test/${i}`,
+        sortOrder: 10 - i, healthStatus, healthCheckEnabled: i !== 7,
+      })));
+    const wrapper = mount(LinksView, { global: { plugins: [router] } });
+    await settle(wrapper);
+    const rows = () => wrapper.findAll('[data-testid^="link-name-"]').map(row => row.text());
+    expect(rows()).toEqual(['Docs 1', 'Docs 2', 'Docs 3']);
+    expect(apiRequest).toHaveBeenCalledTimes(2);
+    await wrapper.get('[data-testid="clear-link-filters"]').trigger('click');
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/admin/links?from=today#bookmark-tools'));
+    expect(rows()).toEqual(['Docs 0']);
+    await router.push('/admin/links?health=timeout');
+    expect(rows()).toEqual(['Docs 3']);
+    await router.push('/admin/links?health=unknown');
+    expect(rows()).toEqual(['Docs 0']);
+    wrapper.unmount();
+  });
+
   it('filters by health status across folders, distinguishes unchecked from broken, and clears back to the active folder', async () => {
     apiRequest
       .mockResolvedValueOnce([
@@ -739,6 +764,7 @@ describe('LinksView admin workflow', () => {
     expect(healthSelect.element).toBeInstanceOf(HTMLSelectElement);
     expect(healthSelect.findAll('option').map((option) => option.attributes('value'))).toEqual([
       '',
+      'issues',
       'unchecked',
       'ok',
       'redirected',

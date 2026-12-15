@@ -23,6 +23,9 @@ Current navigation:
 
 - **Bookmarks** combines bookmark and folder management; search covers every folder (server-side trigram matching, including CJK substrings). NoTab groups navigation content.
 - **Bookmark health filters** combine the last recorded link status with a tag and search terms across folders. Filtering does not visit any links. Run a health check to retest selected bookmarks, or all visible results if none are selected. Clear filters to return to the original folder.
+- **Today** in NoDesk and the NoNo dashboard let administrators filter for pending work and open bookmark issues, the most urgent renewals, and unread releases. Bookmark issues include broken, timed-out or invalid links with health checks enabled. Regular users see only their own bookmark summary.
+- **Renewals due** in NoMoney groups overdue items and those due today, in 1–7 days or in 8–30 days. Narrow the list by asset type, name or due date. Opening it never triggers a renewal.
+- **Releases** in NoStar lets you switch between all and unread releases. Opening the unread list keeps your sources, pre-release preference and search filters, and leaves read status unchanged.
 - **Account settings** contains passwords, Passkeys, API Tokens, LLM configuration, and login devices. Administrators also see **Users and registration**.
 - **Notification center** (NoDesk settings) lists notifications from bookmarks, NoStar, calendar, NoMoney and backups, and configures email, Telegram, Bark and webhook channels. New NoNo notifications are pushed as a digest every 5 minutes; NoMoney phone card, subscription and domain reminders go through NoNo to the administrator's channels immediately. The first start after upgrading imports the channels NoMoney used before (`NOMONEY_SMTP_*` is only read for that import).
 - **NoDesk settings** contains account module backups, local downloads, WebDAV, and scheduled backups.
