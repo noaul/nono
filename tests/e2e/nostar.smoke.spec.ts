@@ -165,7 +165,7 @@ async function handleNoStarApi(route: Route) {
     return json(route, { status: 'ok', version: 'e2e', timestamp: new Date(0).toISOString() });
   }
   if (path === '/settings') {
-    return json(route, { github_token_status: 'ok' });
+    return json(route, { github_token_status: 'empty' });
   }
   if (path === '/repositories') {
     return json(route, { repositories: [repository], total: 1 });
@@ -218,3 +218,38 @@ async function handleNoStarApi(route: Route) {
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
+
+test('opens an unread release once and respects subsequent manual changes', async ({ page }, testInfo) => {
+  await installAuthenticatedMocks(page);
+  const mobile = testInfo.project.name === 'mobile-chromium';
+  if (mobile) await page.setViewportSize({ width: 360, height: 800 });
+  await page.addInitScript(theme => localStorage.setItem('nono:color-mode', theme), mobile ? 'dark' : 'light');
+  await page.route('**/api/nostar/settings', route => json(route, {
+    github_token_status: 'ok', releaseSubscriptions: [repository.id],
+  }));
+  await page.route('**/api/nostar/releases?*', route => json(route, {
+    releases: [{
+      id: 101, name: 'NoStar update', tag_name: 'v1', is_read: false, assets: [],
+      repository, published_at: '2026-12-15T00:00:00Z', html_url: repository.html_url + '/releases/tag/v1',
+    }], total: 1,
+  }));
+  await page.goto(`${nostarBaseURL}/nostar/?view=releases&show=unread&from=today`);
+  await expect(page.getByTestId('nav-releases')).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/\/nostar\/\?from=today$/);
+  const modes = page.getByRole('group', { name: '显示范围' });
+  const unread = modes.getByRole('button', { name: /未读/ });
+  const all = modes.getByRole('button', { name: /全部/ });
+  await expect(unread).toHaveAttribute('aria-pressed', 'true');
+  await expect(unread).toContainText('1');
+  await expect(page.getByText('NoStar update', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  if (process.env.E2E_CAPTURE_DIR) {
+    await page.screenshot({ fullPage: true, path: `${process.env.E2E_CAPTURE_DIR}/releases-${testInfo.project.name}.png` });
+  }
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(unread).toContainText('1');
+  await page.reload();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(unread).toContainText('1');
+});

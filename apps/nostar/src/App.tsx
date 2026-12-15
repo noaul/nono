@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useCallback, useState } from 'react';
+import React, { useEffect, useMemo, useCallback, useRef, useState } from 'react';
 import { AppShell } from './components/AppShell';
 import { DebugModeIndicator } from './components/DebugModeIndicator';
 import { BackToTop } from './components/BackToTop';
@@ -11,6 +11,7 @@ import { restoreServerManagedToken, syncFromBackend, startAutoSync, stopAutoSync
 import { getStorageScope, setStorageScope } from './services/storageScope';
 import { applyColorMode, watchColorMode } from './utils/colorMode';
 import { htmlLang, watchLocale } from './utils/locale';
+import { nostarReturnPath, parseDeepLink, stripDeepLinkParams } from './utils/deepLink';
 
 const GitHubConnectScreen = React.lazy(() => import('./components/GitHubConnectScreen').then((module) => ({ default: module.GitHubConnectScreen })));
 const RepositoriesView = React.lazy(() => import('./views/RepositoriesView'));
@@ -74,7 +75,7 @@ function App() {
           return;
         }
         setNonoSession('redirecting');
-        window.location.replace(`/login?next=${encodeURIComponent('/nostar/')}`);
+        window.location.replace(`/login?next=${encodeURIComponent(nostarReturnPath(window.location.search))}`);
       } catch (error) {
         logger.error('app', 'Failed to load NoNo session', error);
         if (!cancelled) setNonoSession('error');
@@ -108,6 +109,25 @@ function App() {
   }, [language]);
 
   useEffect(() => watchLocale((locale) => useAppStore.setState({ language: locale })), []);
+
+  // Links like `?view=releases&show=unread` apply once, after the session is confirmed and the
+  // persisted store has loaded (earlier writes would be overwritten by rehydration). The consumed
+  // parameters are then removed so refreshing or switching views by hand is not overridden again.
+  const deepLinkHandled = useRef(false);
+  useEffect(() => {
+    if (nonoSession !== 'authenticated' || !hasHydrated || deepLinkHandled.current) return;
+    deepLinkHandled.current = true;
+    const link = parseDeepLink(window.location.search);
+    if (link) {
+      const state = useAppStore.getState();
+      if (state.currentView !== link.view) state.setCurrentView(link.view);
+      if (link.releaseShowMode && state.releaseShowMode !== link.releaseShowMode) {
+        state.setReleaseShowMode(link.releaseShowMode);
+      }
+    }
+    const cleanPath = stripDeepLinkParams(window.location.href);
+    if (cleanPath !== null) window.history.replaceState(window.history.state, '', cleanPath);
+  }, [nonoSession, hasHydrated]);
 
   useEffect(() => {
     if (nonoSession !== 'authenticated' || !hasHydrated) return;

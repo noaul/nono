@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReleaseTimeline } from './ReleaseTimeline';
 import { useAppStore } from '../store/useAppStore';
@@ -100,5 +100,141 @@ describe('release filter and refresh behavior', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[0]);
     await waitFor(() => expect(useAppStore.getState().releases[0].body).toBe('New release notes'));
     expect(useAppStore.getState().readReleases.has(1)).toBe(false);
+  });
+});
+
+describe('release unread reading', () => {
+  const repoB = { id: 20, full_name: 'owner/lib', name: 'lib' };
+  beforeEach(() => {
+    useAppStore.setState({
+      releases: [
+        createRelease({ id: 1, tag_name: 'v1', published_at: '2026-01-01T00:00:00Z' }),
+        createRelease({ id: 2, tag_name: 'v2', published_at: '2026-02-01T00:00:00Z' }),
+        createRelease({ id: 3, tag_name: 'v0.9', repository: repoB, html_url: 'https://github.com/owner/lib/releases/tag/v0.9' }),
+      ],
+      readReleases: new Set([1]),
+      repositories: [], releaseSubscriptions: new Set(), githubToken: 'test', language: 'en',
+      releaseSourceSettings: {
+        enabledSourceIds: [CUSTOM_RELEASE_SOURCE_ID], watchCustomReleaseRepos: [],
+        customReleaseRepos: [createCustomReleaseRepository('owner/app')!, createCustomReleaseRepository('owner/lib')!],
+      },
+      releaseSelectedFilters: [], releaseShowMode: 'unread', releaseLatestMode: 'all',
+      releaseViewMode: 'timeline', releaseSearchQuery: '', releaseIsRefreshing: false,
+      includePreRelease: true, assetFilters: [],
+    });
+  });
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  const tags = () => screen.queryAllByText(/^v[\d.]+$/).map(node => node.textContent);
+  const modeButton = (name: RegExp) => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name });
+
+  it('lists only unread releases with counts on the all/unread switch', () => {
+    render(<ReleaseTimeline />);
+    expect(tags().sort()).toEqual(['v0.9', 'v2']);
+    expect(modeButton(/^Unread/)).toHaveAttribute('aria-pressed', 'true');
+    expect(modeButton(/^Unread/)).toHaveTextContent('2');
+    expect(modeButton(/^All/)).toHaveTextContent('3');
+    expect(screen.getByTestId('release-unread-total')).toHaveTextContent('2 unread');
+  });
+
+  it('switches between all and unread by hand without touching read state or source preferences', () => {
+    const before = useAppStore.getState();
+    render(<ReleaseTimeline />);
+    fireEvent.click(modeButton(/^All/));
+    expect(useAppStore.getState().releaseShowMode).toBe('all');
+    expect(tags().sort()).toEqual(['v0.9', 'v1', 'v2']);
+    fireEvent.click(modeButton(/^Unread/));
+    expect(useAppStore.getState().releaseShowMode).toBe('unread');
+    const after = useAppStore.getState();
+    expect([...after.readReleases]).toEqual([1]);
+    expect(after.includePreRelease).toBe(true);
+    expect(after.releaseSourceSettings).toBe(before.releaseSourceSettings);
+  });
+
+  it('keeps a release read here on screen until the list mode changes', () => {
+    render(<ReleaseTimeline />);
+    fireEvent.click(screen.getByText('v2'));
+    expect(useAppStore.getState().readReleases.has(2)).toBe(true);
+    expect(tags().sort()).toEqual(['v0.9', 'v2']);
+    expect(modeButton(/^Unread/)).toHaveTextContent('1');
+    fireEvent.click(modeButton(/^All/));
+    fireEvent.click(modeButton(/^Unread/));
+    expect(tags()).toEqual(['v0.9']);
+  });
+
+  it('does not mark a release read when text in it is selected', () => {
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'v2' } as Selection);
+    render(<ReleaseTimeline />);
+    fireEvent.click(screen.getByText('v2'));
+    expect(useAppStore.getState().readReleases.has(2)).toBe(false);
+    selection.mockRestore();
+  });
+
+  it('drops releases read elsewhere, such as by a backend sync after mounting', () => {
+    render(<ReleaseTimeline />);
+    act(() => useAppStore.setState({ readReleases: new Set([1, 3]) }));
+    expect(tags()).toEqual(['v2']);
+  });
+
+  it('shows releases that arrive after mounting while in unread mode', () => {
+    render(<ReleaseTimeline />);
+    act(() => useAppStore.setState(state => ({ releases: [...state.releases, createRelease({ id: 4, tag_name: 'v3', published_at: '2026-03-01T00:00:00Z' })] })));
+    expect(tags().sort()).toEqual(['v0.9', 'v2', 'v3']);
+  });
+
+  it('explains unread releases hidden by search and clears it on request', () => {
+    useAppStore.setState({ releaseSearchQuery: 'nothing-matches' });
+    render(<ReleaseTimeline />);
+    expect(screen.getByTestId('release-filter-feedback')).toHaveTextContent('2 more unread hidden by these filters');
+    expect(screen.getByTestId('release-empty-state')).toHaveTextContent('No unread releases match these filters');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    expect(useAppStore.getState().releaseSearchQuery).toBe('');
+    expect(tags().sort()).toEqual(['v0.9', 'v2']);
+    expect(screen.queryByTestId('release-filter-feedback')).not.toBeInTheDocument();
+  });
+
+  it('removes a single filter chip without clearing the others', () => {
+    useAppStore.setState({ releaseSearchQuery: 'v', releaseLatestMode: 'latest', releaseSelectedFilters: ['x'], assetFilters: [{ id: 'x', name: 'X', keywords: [] }] });
+    render(<ReleaseTimeline />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: latest version per repository' }));
+    const state = useAppStore.getState();
+    expect(state.releaseLatestMode).toBe('all');
+    expect(state.releaseSearchQuery).toBe('v');
+    expect(state.releaseSelectedFilters).toEqual(['x']);
+  });
+
+  it('counts older unread versions hidden by latest-only mode', () => {
+    useAppStore.setState({ readReleases: new Set([2]), releaseLatestMode: 'latest' });
+    render(<ReleaseTimeline />);
+    expect(tags()).toEqual(['v0.9']);
+    expect(screen.getByTestId('release-filter-feedback')).toHaveTextContent('1 more unread hidden by these filters');
+  });
+
+  it('shows an all-caught-up state that leads back to all releases', () => {
+    useAppStore.setState({ readReleases: new Set([1, 2, 3]) });
+    render(<ReleaseTimeline />);
+    expect(screen.getByTestId('release-empty-state')).toHaveTextContent('You are all caught up');
+    expect(screen.getByTestId('release-unread-total')).toHaveTextContent('All read');
+    fireEvent.click(screen.getByRole('button', { name: 'Show all releases' }));
+    expect(useAppStore.getState().releaseShowMode).toBe('all');
+    expect(tags().sort()).toEqual(['v0.9', 'v1', 'v2']);
+  });
+
+  it('respects the pre-release preference when counting unread', () => {
+    useAppStore.setState({
+      includePreRelease: false,
+      releases: [...useAppStore.getState().releases, createRelease({ id: 5, tag_name: 'v4', prerelease: true, published_at: '2026-04-01T00:00:00Z' })],
+    });
+    render(<ReleaseTimeline />);
+    expect(tags().sort()).toEqual(['v0.9', 'v2']);
+    expect(useAppStore.getState().includePreRelease).toBe(false);
+  });
+
+  it('shows per-repository unread counts in the repository view', () => {
+    useAppStore.setState({ releaseViewMode: 'repository', releaseShowMode: 'all' });
+    render(<ReleaseTimeline />);
+    const header = screen.getByRole('heading', { level: 3, name: 'app' }).closest('button')!;
+    expect(header).toHaveTextContent('1 unread');
+    expect(header).toHaveAttribute('aria-expanded', 'false');
   });
 });

@@ -180,8 +180,13 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(({
 
   return (
     <div
-      onClick={onMarkAsRead}
-      className={`bg-white dark:bg-[#121314] rounded-xl border transition-all duration-300 ease-in-out cursor-pointer ${
+      onClick={() => {
+        // Selecting text to copy is not reading the release.
+        if (window.getSelection?.()?.toString()) return;
+        onMarkAsRead();
+      }}
+      data-unread={isUnread || undefined}
+      className={`bg-white dark:bg-[#121314] rounded-xl border transition-all duration-300 ease-in-out cursor-pointer ${isUnread ? 'border-l-2 border-l-brand-indigo ' : ''}${
         isAnyExpanded
           ? 'border-brand-indigo/20 shadow-lg ring-1 ring-brand-indigo/30'
           : 'border-black/[0.06] dark:border-white/[0.04] hover:shadow-md hover:border-black/10 dark:hover:border-white/10'
@@ -191,9 +196,7 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(({
       <div className="p-3 sm:p-4">
         <div className="flex items-stretch justify-between gap-3">
           <div className="flex items-center min-w-0 flex-1">
-            {isUnread && (
-              <div className="w-1.5 h-1.5 bg-brand-violet rounded-full flex-shrink-0 animate-pulse mr-2"></div>
-            )}
+
             <div className="flex items-center justify-center w-8 h-8 bg-gray-100 dark:bg-white/[0.04] rounded-lg flex-shrink-0 border border-transparent dark:border-white/[0.04]">
               <GitBranch className="w-4 h-4 text-gray-500 dark:text-text-tertiary" />
             </div>
@@ -205,6 +208,11 @@ const ReleaseCard: React.FC<ReleaseCardProps> = memo(({
                   <span className="px-1.5 py-0.5 bg-gray-100 dark:bg-white/[0.06] text-gray-700 dark:text-text-secondary text-xs font-medium rounded-md border border-black/[0.06] dark:border-white/[0.04] shrink-0">
                     {release.tag_name}
                   </span>
+                  {isUnread && (
+                    <span className="shrink-0 rounded-md bg-brand-indigo px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
+                      {t('未读', 'Unread')}
+                    </span>
+                  )}
                   {release.name && release.name !== release.tag_name && (
                     <span className="text-xs text-gray-500 dark:text-text-tertiary truncate max-w-[200px]">
                       {release.name}
