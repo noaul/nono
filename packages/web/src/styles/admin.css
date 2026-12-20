@@ -801,7 +801,7 @@
 
 .bookmark-table .admin-table-head,
 .bookmark-table .admin-table-row {
-  grid-template-columns: 44px 40px minmax(130px, 0.8fr) minmax(200px, 1.4fr) 128px 116px 128px 124px;
+  grid-template-columns: 44px 40px minmax(130px, 0.8fr) minmax(200px, 1.4fr) 128px 116px 128px 200px;
   min-width: 1020px;
 }
 

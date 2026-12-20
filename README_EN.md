@@ -21,8 +21,8 @@ NoNo supports passwords, Passkeys, session management, scoped API Tokens, and si
 
 Current navigation:
 
-- **Bookmarks** combines bookmark and folder management; search covers every folder (server-side trigram matching, including CJK substrings). NoTab groups navigation content.
-- **Bookmark health filters** combine the last recorded link status with a tag and search terms across folders. Filtering does not visit any links. Run a health check to retest selected bookmarks, or all visible results if none are selected. Clear filters to return to the original folder.
+- **Bookmarks** combines bookmark and folder management; search covers every folder (server-side trigram matching, including CJK substrings). The homepage opens the NoTab named nono (case-insensitive) or the first NoTab if there is no match. Hold “All” to organize, then tap a NoTab to switch or drag it to reorder.
+- **Bookmark health filters** combine the last recorded link status with a tag and search terms across folders. Filtering does not visit any links. Run a health check to retest selected bookmarks, or all visible results if none are selected. Clear filters to return to the original folder. Choose “Ignore” on a failed check to stop checking a bookmark and keep it in place. To resume checks, select “Ignored” and choose “Resume”.
 - **Today** in NoDesk and the NoNo dashboard let administrators filter for pending work and open bookmark issues, the most urgent renewals, and unread releases. Bookmark issues include broken, timed-out or invalid links with health checks enabled. Regular users see only their own bookmark summary.
 - **Renewals due** in NoMoney groups overdue items and those due today, in 1–7 days or in 8–30 days. Narrow the list by asset type, name or due date. Opening it never triggers a renewal.
 - **Releases** in NoStar lets you switch between all and unread releases. Opening the unread list keeps your sources, pre-release preference and search filters, and leaves read status unchanged.
@@ -200,7 +200,7 @@ See [Extension documentation](packages/extension/README.md) and [Store publishin
 
 ## Security and operational boundaries
 
-- Browser sessions use HttpOnly cookies. The server checks permissions, resource ownership, and cross-site write origins. Sessions and API Tokens are stored as hashes.
+- Browser sessions use HttpOnly cookies and expire 30 days after sign-in. The server checks permissions, resource ownership, and cross-site write origins. Sessions and API Tokens are stored as hashes.
 - Outbound requests restrict private addresses and validate redirect destinations. Cross-origin redirects cannot replay sensitive request bodies. Configure final AI/WebDAV URLs where possible.
 - `PRIVATE_OUTBOUND_HOSTS` relaxes restrictions for named hosts; allow only required hosts under your control.
 - Forwarded headers are untrusted by default. Enabling `GATEWAY_TRUST_FORWARDED_HEADERS` also requires a trusted proxy address configuration.

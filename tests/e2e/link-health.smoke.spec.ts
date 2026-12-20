@@ -198,8 +198,18 @@ for (const role of ['admin', 'user'] as const) {
     await expect(page.getByTestId('link-health-filter')).toHaveValue('issues');
     await expect(page.getByTestId(/^link-row-/)).toHaveCount(3);
     for (const id of [1, 2, 3]) await expect(page.getByTestId('link-row-' + id)).toBeVisible();
+    await page.route('**/api/admin/links/1', route => {
+      expect(route.request().method()).toBe('PUT');
+      expect(route.request().postDataJSON()).toEqual({ healthCheckEnabled: false });
+      return route.fulfill({ json: { code: 0, data: { ...links[0], healthCheckEnabled: false, healthStatus: null } } });
+    });
+    await page.getByTestId('toggle-health-1').click();
+    await expect(page.getByTestId(/^link-row-/)).toHaveCount(2);
     await page.getByTestId('clear-link-filters').click();
     await expect(page).toHaveURL(/\/admin\/links#bookmark-tools$/);
     await expect(page.getByTestId(/^link-row-/)).toHaveCount(7);
+    await expect(page.getByTestId('link-health-1')).toHaveText('已忽略');
+    await expect(page.getByTestId('toggle-health-1')).toHaveText('恢复');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
   });
 }

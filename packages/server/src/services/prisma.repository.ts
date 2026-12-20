@@ -324,8 +324,10 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
       if (options.health === 'issues') {
         params.push(LINK_ISSUE_STATUSES);
         conditions.push(`l."healthCheckEnabled" IS TRUE AND l."healthStatus" = ANY($${params.length}::text[])`);
+      } else if (options.health === 'ignored') {
+        conditions.push(`l."healthCheckEnabled" IS FALSE`);
       } else if (options.health === 'unchecked') {
-        conditions.push(`l."healthStatus" IS NULL`);
+        conditions.push(`l."healthCheckEnabled" IS TRUE AND l."healthStatus" IS NULL`);
       } else if (options.health) {
         params.push(options.health);
         conditions.push(`l."healthStatus" = $${params.length}::text`);
@@ -387,7 +389,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
       // Each write is scoped to the owner and the checked URL, so a link deleted or moved while it
       // was being checked simply matches nothing instead of discarding the whole batch.
       await prisma.$transaction(updates.map((update) => prisma.link.updateMany({
-        where: { id: update.id, url: update.url, folder: { userId } },
+        where: { id: update.id, url: update.url, healthCheckEnabled: true, folder: { userId } },
         data: {
           healthStatus: update.status,
           healthStatusCode: update.statusCode ?? null,

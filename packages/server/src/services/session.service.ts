@@ -1,7 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Repository } from './repository.js';
 
-export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 export async function issueBrowserSession(repo: Repository, userId: number, request: FastifyRequest, reply: FastifyReply) {
   const session = await repo.createSession(userId, {

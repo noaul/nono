@@ -9,6 +9,8 @@ export type PointerDragState = {
 };
 
 type PointerDragOptions<T extends PointerDragState> = {
+  /** Let a short press remain a click until the pointer travels this many pixels. */
+  startDistance?: number;
   /** Re-reads the drop target under the pointer and writes it onto the live drag state. */
   resolve: (drag: T, clientX: number, clientY: number) => void;
   /** Receives a snapshot of the finished drag once the listeners are already gone. */
@@ -25,6 +27,7 @@ type PointerDragOptions<T extends PointerDragState> = {
  */
 export function usePointerDrag<T extends PointerDragState>(options: PointerDragOptions<T>) {
   const drag = ref(null) as Ref<T | null>;
+  let pending: T | null = null;
 
   function track(clientX: number, clientY: number) {
     const current = drag.value;
@@ -35,12 +38,17 @@ export function usePointerDrag<T extends PointerDragState>(options: PointerDragO
   }
 
   function onMove(event: PointerEvent) {
+    if (pending && event.pointerId === pending.pointerId) {
+      if (Math.hypot(event.clientX - pending.clientX, event.clientY - pending.clientY) < (options.startDistance ?? 0)) return;
+      activate(pending);
+    }
     if (!drag.value || event.pointerId !== drag.value.pointerId) return;
     event.preventDefault();
     track(event.clientX, event.clientY);
   }
 
   function onEnd(event: PointerEvent) {
+    if (pending && event.pointerId === pending.pointerId) return finish();
     const current = drag.value;
     if (!current || event.pointerId !== current.pointerId) return;
     track(event.clientX, event.clientY);
@@ -53,22 +61,34 @@ export function usePointerDrag<T extends PointerDragState>(options: PointerDragO
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onEnd);
     window.removeEventListener('pointercancel', cancel);
+    pending = null;
+    if (!drag.value) return;
     document.body.classList.remove('organize-dragging');
     drag.value = null;
     options.onFinish?.();
   }
 
-  function start(initial: T) {
+  function activate(initial: T) {
+    pending = null;
     drag.value = initial;
     document.body.classList.add('organize-dragging');
+  }
+
+  function start(initial: T) {
+    if (pending || drag.value) return;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onEnd);
     window.addEventListener('pointercancel', cancel);
+    if (options.startDistance) {
+      pending = initial;
+      return;
+    }
+    activate(initial);
     track(initial.clientX, initial.clientY);
   }
 
   function cancel() {
-    if (drag.value) finish();
+    if (pending || drag.value) finish();
   }
 
   /** Re-resolves at the last known position, for when the page changed under a still pointer. */

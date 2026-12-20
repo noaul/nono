@@ -744,6 +744,40 @@ describe('LinksView admin workflow', () => {
     wrapper.unmount();
   });
 
+  it('ignores a failed check without deleting the bookmark and can resume checking it', async () => {
+    const link = { id: 10, folderId: 1, name: 'Docs', url: 'https://docs.test/', sortOrder: 10, healthStatus: 'broken', healthStatusCode: 404 };
+    const ignored = { ...link, healthStatus: null, healthStatusCode: null, healthCheckEnabled: false };
+    apiRequest.mockResolvedValueOnce([{ id: 1, name: 'Work', sortOrder: 100 }])
+      .mockResolvedValueOnce([link, { ...ignored, id: 11, url: 'http://192.168.1.1/', healthCheckUnavailable: true }])
+      .mockRejectedValueOnce(new Error('Update failed'))
+      .mockResolvedValueOnce(ignored)
+      .mockResolvedValueOnce({ ...ignored, healthCheckEnabled: true });
+    const wrapper = mountLinksView();
+    await settle(wrapper);
+    await wrapper.get('[data-testid="link-health-filter"]').setValue('issues');
+    const toggle = () => wrapper.get('[data-testid="toggle-health-10"]');
+    await toggle().trigger('click');
+    await settle(wrapper);
+    expect(toasts.notifyError).toHaveBeenCalledWith('Update failed');
+    expect(toggle().text()).toBe('忽略');
+    await toggle().trigger('click');
+    await settle(wrapper);
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/links/10', { method: 'PUT', body: JSON.stringify({ healthCheckEnabled: false }) });
+    expect(wrapper.find('[data-testid="link-row-10"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="health-quick-broken"]').exists()).toBe(false);
+    await wrapper.get('[data-testid="health-quick-ignored"]').trigger('click');
+    expect(wrapper.get('[data-testid="link-health-10"]').text()).toContain('已忽略');
+    expect(wrapper.get('[data-testid="check-link-health"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-testid="toggle-health-11"]').exists()).toBe(false);
+    expect(toggle().text()).toBe('恢复');
+    await toggle().trigger('click');
+    await settle(wrapper);
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/links/10', { method: 'PUT', body: JSON.stringify({ healthCheckEnabled: true }) });
+    await wrapper.get('[data-testid="health-quick-unchecked"]').trigger('click');
+    expect(wrapper.get('[data-testid="link-health-10"]').text()).toBe('未检测');
+    expect(wrapper.find('[data-testid="toggle-health-10"]').exists()).toBe(false);
+  });
+
   it('filters by health status across folders, distinguishes unchecked from broken, and clears back to the active folder', async () => {
     apiRequest
       .mockResolvedValueOnce([
@@ -772,6 +806,7 @@ describe('LinksView admin workflow', () => {
       'broken',
       'timeout',
       'invalid',
+      'ignored',
     ]);
     expect(wrapper.find('[data-testid="clear-link-filters"]').exists()).toBe(false);
 

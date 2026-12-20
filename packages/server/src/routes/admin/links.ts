@@ -58,9 +58,14 @@ const linkSearchSchema = z.object({
   folderId: z.coerce.number().int().positive().optional(),
   /** Exact tag match; omit for every tag. */
   tag: z.string().trim().min(1).max(200).optional(),
-  /** A stored status, 'unchecked' for no result, or 'issues' for enabled failures. */
-  health: z.enum(['unchecked', 'issues', ...LINK_HEALTH_STATUSES]).optional(),
+  health: z.enum(['unchecked', 'issues', 'ignored', ...LINK_HEALTH_STATUSES]).optional(),
 });
+
+// Local addresses are skipped even if the user tries to resume checks.
+function adminBookmark(link: LinkRecord) {
+  if (link.healthCheckEnabled !== false) return link;
+  return { ...link, healthCheckUnavailable: shouldSkipLinkHealthCheck(link.url) };
+}
 
 export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/admin/links/search', async (request, reply) => {
@@ -144,7 +149,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/admin/links', async (request, reply) => {
     const user = await requireAuth(request, reply, services);
     if (!user) return;
-    return sendOk(reply, await services.repo.listLinks(user.id));
+    return sendOk(reply, (await services.repo.listLinks(user.id)).map(adminBookmark));
   });
 
   app.post('/api/admin/links', async (request, reply) => {
@@ -158,7 +163,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
       const existing = await services.repo.findLinkByUrl(user.id, url);
       if (existing) {
         setAuditContext(request, { skip: true });
-        return sendOk(reply, { ...existing, existing: true });
+        return sendOk(reply, { ...adminBookmark(existing), existing: true });
       }
     }
     const name = body.nameMode === 'manual' ? String(body.name || '').trim() || shortenBookmarkName('', url) : shortenBookmarkName(body.name, url);
@@ -173,7 +178,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
       tags: normalizeTags(body.tags),
     });
     setAuditContext(request, { action: 'create', resourceType: 'bookmark', resourceId: created.id, resourceLabel: created.name, details: { after: linkAuditSnapshot(created) } });
-    return sendOk(reply, created);
+    return sendOk(reply, adminBookmark(created));
   });
 
   app.put('/api/admin/links/reorder', async (request, reply) => {
@@ -200,7 +205,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
       resourceLabel: updated.name,
       details: { before, after: linkAuditSnapshot(updated), sourceIds: body.sourceIds, targetIds: body.targetIds },
     });
-    return sendOk(reply, updated);
+    return sendOk(reply, adminBookmark(updated));
   });
 
   app.get('/api/admin/links/duplicates', async (request, reply) => {
@@ -336,7 +341,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
     }
     const updated = await services.repo.updateLink(user.id, linkId, body);
     setAuditContext(request, { action: 'update', resourceType: 'bookmark', resourceId: updated.id, resourceLabel: updated.name, details: { before, after: linkAuditSnapshot(updated) } });
-    return sendOk(reply, updated);
+    return sendOk(reply, adminBookmark(updated));
   });
 
   app.delete('/api/admin/links/:id', async (request, reply) => {

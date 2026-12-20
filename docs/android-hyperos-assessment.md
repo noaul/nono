@@ -17,7 +17,7 @@
 ## 已有基础与实际缺口
 
 - 所有应用在同一 HTTPS 域名下：`/`、`/nodesk`、`/nomoney`、`/nostar`。使用一个 WebView 能复用域名内 Cookie。
-- `nono_session` 为 HttpOnly、Secure、SameSite=Lax，会话最长 14 天。WebView 与外部浏览器的登录存储通常独立，不能承诺“浏览器登录后 APK 自动登录”。
+- `nono_session` 为 HttpOnly、Secure、SameSite=Lax，会话最长 30 天。WebView 与外部浏览器的登录存储通常独立，不能承诺“浏览器登录后 APK 自动登录”。
 - NoMoney 只接受 NoNo 管理员的浏览器会话；会话校验有最长 30 秒缓存。当前 `/api/admin/overview` 和通知渠道管理要求浏览器会话，不能直接换成现有 API Token。
 - NoMoney 写请求检查 Origin。远程页面同源运行可延续当前设计；`capacitor://localhost` 或 `https://localhost` 页面直接调用服务器，需要明确的移动认证方案，不能靠关闭校验解决。
 - 页面已经使用响应式布局、`100dvh` 和部分安全区域样式。360/393 CSS 像素宽度下四个入口均无页面横向溢出；这只证明浏览器布局，不代表软键盘、系统手势、WebView 内核或无障碍大字体均已通过。

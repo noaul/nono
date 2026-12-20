@@ -233,6 +233,12 @@ try {
       assert.deepEqual(await ids(`q=zebradocs&health=unchecked&folderId=${scope.id}`), [unchecked.id]);
       assert.deepEqual(await ids(`q=zebradocs&health=issues&tag=ops&folderId=${scope.id}&limit=1`), [slow.id]);
       assert.deepEqual(await ids('q=zebradocs&health=broken&tag=ops'), [muted.id]);
+      const ignored = await app.inject({ method: 'PUT', url: `/api/admin/links/${muted.id}`, headers, payload: { healthCheckEnabled: false } });
+      assert.equal(ignored.statusCode, 200, ignored.body);
+      await createPrismaRepository(prisma).updateLinkHealth(owner.id, [{ id: muted.id, url: muted.url, status: 'broken', checkedAt: new Date() }]);
+      assert.deepEqual(await ids('q=zebradocs&health=ignored'), [muted.id]);
+      assert.deepEqual(await ids('q=zebradocs&health=unchecked'), [unchecked.id]);
+      assert.deepEqual(await ids('q=zebradocs&health=broken&tag=ops'), []);
       assert.deepEqual(await ids(`q=zebradocs&tag=${encodeURIComponent("work' OR 'x'='x")}`), [], 'tag is bound, not interpolated');
       assert.deepEqual(await ids('q=zebradocs&tag=wor'), [], 'tag is exact');
       assert.equal((await search('q=zebradocs&health=dead')).statusCode, 400);

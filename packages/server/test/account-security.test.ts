@@ -67,7 +67,8 @@ describe('account security', () => {
     vi.restoreAllMocks();
   });
 
-  it('lists the current tracked browser session', async () => {
+  it('keeps the cookie and tracked session valid for 30 days from login', async () => {
+    const beforeLogin = Date.now();
     const login = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
@@ -83,6 +84,11 @@ describe('account security', () => {
     });
 
     expect(security.statusCode).toBe(200);
+    const lifetime = 30 * 24 * 60 * 60;
+    expect(login.headers['set-cookie']).toContain(`Max-Age=${lifetime}`);
+    const expiry = Date.parse(security.json().data.sessions[0].expiresAt);
+    expect(expiry).toBeGreaterThanOrEqual(beforeLogin + lifetime * 1000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() + lifetime * 1000);
     expect(security.json().data.sessions).toEqual([
       expect.objectContaining({
         current: true,

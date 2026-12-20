@@ -172,6 +172,11 @@ describe('GET /api/admin/links/search', () => {
       expect(issues.statusCode).toBe(200);
       expect(names(issues).sort()).toEqual(['Docs broken', 'Docs invalid', 'Docs timeout']);
       expect(names(await search(cookie, 'q=docs&health=broken'))).toContain('Docs muted');
+      await repo.updateLink(1, muted, { healthStatus: null });
+      await repo.updateLinkHealth(1, [{ id: muted, url: 'https://muted.test/', status: 'timeout', checkedAt: new Date() }]);
+      expect((await repo.getLink(1, muted))?.healthStatus).toBeNull();
+      expect(names(await search(cookie, 'q=docs&health=ignored'))).toEqual(['Docs muted']);
+      expect(names(await search(cookie, 'q=docs&health=unchecked'))).toEqual(['Docs null']);
     });
 
     it('combines filters with the folder scope', async () => {

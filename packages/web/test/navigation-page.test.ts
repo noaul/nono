@@ -176,6 +176,43 @@ describe('NavigationPage public workflow', () => {
     expect(wrapper.text()).toContain('站内命中 1 个链接');
   });
 
+  it('opens the NoNo tab regardless of casing or sort position and allows switching while organizing', async () => {
+    vi.useFakeTimers();
+    apiRequest.mockResolvedValue({
+      ...navigationPayload(),
+      folders: [
+        ...navigationPayload().folders,
+        { id: 3, userId: 1, parentId: null, name: ' NoNo ', sortOrder: 80, locked: false, links: [] },
+      ],
+    });
+    const wrapper = await mountNavigationPage(true);
+    const all = wrapper.get('[data-testid="category-tab-all"]');
+    const parent = wrapper.get('[data-testid="category-tab-1"]');
+    const nono = wrapper.get('[data-testid="category-tab-3"]');
+    expect(nono.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="public-folder-card-2"]').exists()).toBe(false);
+
+    all.element.dispatchEvent(pointerEvent('pointerdown', { pointerId: 1, clientX: 20, clientY: 20 }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(all.attributes('aria-pressed')).toBe('true');
+
+    parent.element.dispatchEvent(pointerEvent('pointerdown', { pointerId: 2, clientX: 55, clientY: 20 }));
+    window.dispatchEvent(pointerEvent('pointermove', { pointerId: 2, clientX: 57, clientY: 21 }));
+    expect(document.body.classList.contains('organize-dragging')).toBe(false);
+    window.dispatchEvent(pointerEvent('pointerup', { pointerId: 2, clientX: 57, clientY: 21 }));
+    await parent.trigger('click');
+    expect(parent.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-testid="public-folder-card-2"]').classes()).toContain('is-organizing');
+    await nono.trigger('click');
+    expect(nono.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="public-folder-card-2"]').exists()).toBe(false);
+    await all.trigger('click');
+    expect(all.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="finish-organizing"]').exists()).toBe(true);
+    expect(apiRequest).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
   it('places NoMoney and NoStar after the NoTab buttons', async () => {
     const wrapper = await mountNavigationPage();
     const tabs = wrapper.get('.folder-tabs');
@@ -646,6 +683,9 @@ describe('NavigationPage public workflow', () => {
     window.dispatchEvent(pointerEvent('pointerup', { pointerId: 94, clientX: 45, clientY: 20 }));
     await Promise.resolve();
 
+    firstTab.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await wrapper.vm.$nextTick();
+    expect(allTab.attributes('aria-pressed')).toBe('true');
     expect(apiRequest).toHaveBeenCalledWith('/api/admin/folders/reorder', {
       method: 'PUT',
       body: JSON.stringify({ ids: [3, 1] }),

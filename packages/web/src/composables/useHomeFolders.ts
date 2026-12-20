@@ -21,7 +21,7 @@ export function useHomeFolders(options: {
   const debouncedQuery = ref('');
   const renderedFolderCount = ref(FOLDER_BATCH);
   const folderLoadSentinel = ref<HTMLElement | null>(null);
-  const categorySelectionInitialized = ref(false);
+  let initializedSiteId: number | undefined;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
   let folderObserver: IntersectionObserver | null = null;
 
@@ -165,9 +165,10 @@ export function useHomeFolders(options: {
 
   watch(normalizedQuery, resetFolderBatch);
   watch(categoryFolders, (folders) => {
-    if (!payload.value || categorySelectionInitialized.value) return;
-    selectedCategoryId.value = folders[0] ? String(folders[0].id) : 'all';
-    categorySelectionInitialized.value = true;
+    if (!payload.value || !folders.length || initializedSiteId === payload.value.site.id) return;
+    const initial = folders.find((folder) => folder.name.trim().toLowerCase() === 'nono') ?? folders[0];
+    selectedCategoryId.value = String(initial.id);
+    initializedSiteId = payload.value.site.id;
   }, { immediate: true });
   watch(folderLoadSentinel, observeFolderSentinel);
   onUnmounted(() => {

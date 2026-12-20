@@ -78,6 +78,7 @@ export function useHomeOrganize(options: {
     retarget: retargetFolderDrag,
   } = usePointerDrag<FolderDragState>({ resolve: resolveFolderTarget, drop: persistFolderDrop, onFinish: clearNotabHover });
   const { drag: notabDrag, start: startNotabDrag, cancel: cancelNotabDrag } = usePointerDrag<NotabDragState>({
+    startDistance: 6,
     resolve: resolveNotabTarget,
     drop: persistNotabDrop,
   });
@@ -113,7 +114,6 @@ export function useHomeOrganize(options: {
     organizing.value = true;
     selectedCategoryId.value = 'all';
     options.renderAllFolders();
-    suppressTabClick = true;
     stopOrganizePress();
     void nextTick(options.updateTabIndicator);
   }
@@ -128,6 +128,7 @@ export function useHomeOrganize(options: {
 
   function onNotabPointerDown(tabId: string, event: PointerEvent) {
     if (event.button !== 0 || !canOrganize.value) return;
+    suppressTabClick = false;
     if (organizing.value) {
       if (tabId !== 'all') onNotabDragStart(Number(tabId), event);
       return;
@@ -151,12 +152,13 @@ export function useHomeOrganize(options: {
   }
 
   function onNotabClick(tabId: string, event: MouseEvent) {
-    if (suppressTabClick || (organizing.value && tabId !== 'all')) {
+    if (suppressTabClick && event.detail > 0) {
       event.preventDefault();
       suppressTabClick = false;
       return;
     }
     options.selectCategory(tabId);
+    if (organizing.value) options.renderAllFolders();
   }
 
   function findFolder(folderId: number) {
@@ -245,7 +247,8 @@ export function useHomeOrganize(options: {
       notabHoverTimer = setTimeout(async () => {
         if ((!bookmarkDrag.value && !folderDrag.value) || hoveredNotabId !== notabId) return;
         selectedCategoryId.value = notabId;
-        options.resetFolderBatch();
+        if (organizing.value) options.renderAllFolders();
+        else options.resetFolderBatch();
         clearNotabHover();
         await nextTick();
         options.updateTabIndicator();
@@ -485,8 +488,6 @@ export function useHomeOrganize(options: {
   function onNotabDragStart(folderId: number, event: PointerEvent) {
     const folder = findFolder(folderId);
     if (!folder || folder.parentId || !organizing.value || !canOrganize.value || anyModalOpen.value || anyDragActive.value || movingNotab.value) return;
-    event.preventDefault();
-    suppressTabClick = true;
     startNotabDrag({
       folder,
       pointerId: event.pointerId,
@@ -498,6 +499,7 @@ export function useHomeOrganize(options: {
   }
 
   async function persistNotabDrop(drag: NotabDragState) {
+    suppressTabClick = true;
     if (!drag.targetNotabId) return;
     const before = [...categoryFolders.value];
     const base = before.filter((folder) => folder.id !== drag.folder.id);

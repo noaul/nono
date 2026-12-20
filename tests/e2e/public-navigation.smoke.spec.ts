@@ -53,6 +53,30 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('opens NoNo and lets the owner switch tabs while organizing', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/auth/session', route => route.fulfill({
+    json: { code: 0, data: { authenticated: true, setupRequired: false, user: { id: 1, username: 'admin', role: 'admin' } } },
+  }));
+  const { folders } = navigationPayload.data;
+  await page.route('**/api/navigation/admin', route => route.fulfill({
+    json: { code: 0, data: { ...navigationPayload.data, folders: [...folders, { ...folders[0], id: 3, name: 'nono', sortOrder: 1 }] } },
+  }));
+  await page.goto('/');
+  const nono = page.getByTestId('category-tab-3');
+  const first = page.getByTestId('category-tab-1');
+  await expect(nono).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('category-tab-all').click({ delay: 1100 });
+  await expect(page.getByTestId('finish-organizing')).toBeVisible();
+  if (testInfo.project.use.hasTouch) await first.tap();
+  else await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('public-folder-card-2')).toHaveClass(/is-organizing/);
+  await nono.click();
+  await expect(page.getByTestId('public-folder-card-2')).toHaveCount(0);
+  await expect(page.getByTestId('finish-organizing')).toBeVisible();
+});
+
 test('renders the public navigation shell without overflow and records timing', async ({ page }, testInfo) => {
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/login$/);

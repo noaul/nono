@@ -100,7 +100,7 @@ export interface LinkSearchOptions {
   folderIds?: number[];
   /** Exact, case-sensitive tag the link must carry. */
   tag?: string;
-  /** Stored health status to match; 'unchecked' matches links with no status yet. */
+  /** Stored health status or a filter for enabled issues, pending checks or ignored links. */
   health?: LinkHealthFilter;
 }
 
@@ -178,7 +178,7 @@ export function decodeTrashCursor(cursor: string) {
 
 export const LINK_HEALTH_STATUSES = ['ok', 'redirected', 'restricted', 'broken', 'timeout', 'invalid'] as const;
 export type LinkHealthStatus = typeof LINK_HEALTH_STATUSES[number];
-export type LinkHealthFilter = LinkHealthStatus | 'unchecked' | 'issues';
+export type LinkHealthFilter = LinkHealthStatus | 'unchecked' | 'issues' | 'ignored';
 export const LINK_ISSUE_STATUSES: readonly LinkHealthStatus[] = ['broken', 'timeout', 'invalid'];
 
 export function hasLinkIssue(link: Pick<LinkRecord, 'healthStatus' | 'healthCheckEnabled'>) {
@@ -799,7 +799,8 @@ export class MemoryRepository implements Repository {
       .filter((link) => options.tag === undefined || (link.tags || []).includes(options.tag))
       .filter((link) => {
         if (options.health === 'issues') return hasLinkIssue(link);
-        if (options.health === 'unchecked') return link.healthStatus == null;
+        if (options.health === 'ignored') return link.healthCheckEnabled === false;
+        if (options.health === 'unchecked') return link.healthCheckEnabled !== false && link.healthStatus == null;
         return !options.health || link.healthStatus === options.health;
       })
       .map((link) => ({ link, haystack: `${link.name}\n${link.url}\n${link.description || ''}`.toLowerCase() }))
@@ -841,9 +842,9 @@ export class MemoryRepository implements Repository {
     const links = await this.listLinks(userId);
     const byId = new Map(links.map((link) => [link.id, link]));
     for (const update of updates) {
-      // A link deleted while it was being checked is skipped, like one whose URL changed.
+      // A check may finish after the bookmark was deleted, edited or ignored.
       const link = byId.get(update.id);
-      if (!link || link.url !== update.url) continue;
+      if (!link || link.healthCheckEnabled === false || link.url !== update.url) continue;
       Object.assign(link, {
         healthStatus: update.status,
         healthStatusCode: update.statusCode ?? null,

@@ -1920,7 +1920,8 @@ describe('NoNo Fastify app', () => {
     });
 
     expect(disabled.statusCode).toBe(200);
-    expect(disabled.json().data).toMatchObject({ healthCheckEnabled: false, healthStatus: null, healthCheckedAt: null });
+    expect(disabled.json().data).toMatchObject({ healthCheckEnabled: false, healthCheckUnavailable: false, healthStatus: null, healthCheckedAt: null });
+    expect(privateLink.json().data.healthCheckUnavailable).toBe(true);
     expect(health.json().data.summary.total).toBe(1);
     expect(health.json().data.results.map((item: any) => item.id)).toEqual([publicLink.json().data.id]);
     expect(safeRequester).toHaveBeenCalledTimes(1);

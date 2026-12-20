@@ -39,7 +39,8 @@ const isSaving = ref(false);
 const isCreatingLink = ref(false);
 const isSavingSort = ref(false);
 const deletingIds = ref(new Set<number>());
-type LinkStatus = 'unchecked' | NonNullable<Link['healthStatus']>;
+const updatingHealthIds = ref(new Set<number>());
+type LinkStatus = 'unchecked' | 'ignored' | NonNullable<Link['healthStatus']>;
 type LinkHealthFilter = '' | 'issues' | LinkStatus;
 
 const HEALTH_FILTER_OPTIONS: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
@@ -51,6 +52,7 @@ const HEALTH_FILTER_OPTIONS: ReadonlyArray<Exclude<LinkHealthFilter, ''>> = [
   'broken',
   'timeout',
   'invalid',
+  'ignored',
 ];
 
 const HEALTH_SUMMARY_ORDER: readonly LinkStatus[] = [
@@ -61,6 +63,7 @@ const HEALTH_SUMMARY_ORDER: readonly LinkStatus[] = [
   'redirected',
   'unchecked',
   'ok',
+  'ignored',
 ];
 
 const searchTerm = ref('');
@@ -102,7 +105,14 @@ const folderEditor = reactive({
   passwordHint: '',
 });
 
-function healthStatusLabel(status: Link['healthStatus']) {
+function healthStatus(link: Link): LinkStatus {
+  if (link.healthCheckEnabled === false) return 'ignored';
+  return link.healthStatus || 'unchecked';
+}
+
+function healthFilterLabel(status: Exclude<LinkHealthFilter, ''>) {
+  if (status === 'issues') return t('links.needsAttention');
+  if (status === 'ignored') return t('links.ignored');
   if (status === 'ok') return t('health.ok');
   if (status === 'redirected') return t('health.redirected');
   if (status === 'restricted') return t('health.restricted');
@@ -112,29 +122,23 @@ function healthStatusLabel(status: Link['healthStatus']) {
   return t('links.unchecked');
 }
 
-function healthFilterLabel(status: Exclude<LinkHealthFilter, ''>) {
-  if (status === 'issues') return t('links.needsAttention');
-  if (status === 'unchecked') return t('links.unchecked');
-  return healthStatusLabel(status);
-}
-
 function matchesHealthFilter(link: Link, filter: LinkHealthFilter) {
   if (!filter) return true;
   if (filter === 'issues') {
     return link.healthCheckEnabled !== false && ['broken', 'timeout', 'invalid'].includes(link.healthStatus ?? '');
   }
-  if (filter === 'unchecked') return !link.healthStatus;
-  return link.healthStatus === filter;
+  return healthStatus(link) === filter;
 }
 
 function showHealthCode(link: Link) {
-  return Boolean(link.healthStatus && link.healthStatus !== 'ok' && link.healthStatusCode && link.healthStatusCode >= 300);
+  return Boolean(link.healthCheckEnabled !== false && link.healthStatus && link.healthStatus !== 'ok' && link.healthStatusCode && link.healthStatusCode >= 300);
 }
 
 function healthStatusTitle(link: Link) {
+  if (link.healthCheckEnabled === false) return t('links.ignored');
   if (!link.healthStatus) return t('links.noHealthCheck');
   return [
-    healthStatusLabel(link.healthStatus),
+    healthFilterLabel(link.healthStatus),
     link.healthStatusCode,
     link.healthReason,
     link.healthCheckedAt ? t('links.checkedAt', { date: formatShanghaiDateTime(link.healthCheckedAt) }) : '',
@@ -165,7 +169,7 @@ const hasActiveFilters = computed(() => Boolean(searchTerm.value.trim() || selec
 const healthSummaryItems = computed(() => {
   const counts = new Map<LinkStatus, number>();
   for (const link of links.value) {
-    const status: LinkStatus = link.healthStatus || 'unchecked';
+    const status = healthStatus(link);
     counts.set(status, (counts.get(status) || 0) + 1);
   }
   return HEALTH_SUMMARY_ORDER
@@ -733,8 +737,31 @@ async function loadDuplicates() {
   }
 }
 
+async function toggleHealthCheck(link: Link) {
+  if (updatingHealthIds.value.has(link.id)) return;
+  const enabled = link.healthCheckEnabled === false;
+  updatingHealthIds.value.add(link.id);
+  try {
+    const saved = await apiRequest<Link>(`/api/admin/links/${link.id}`, {
+      method: 'PUT',
+      body: jsonBody({ healthCheckEnabled: enabled }),
+    });
+    links.value = links.value.map((item) => item.id === link.id ? saved : item);
+    window.dispatchEvent(new CustomEvent('nono:notifications-changed'));
+    notifySuccess(enabled ? t('links.healthResumed') : t('notifications.stopped'));
+  } catch (event) {
+    notifyError(event instanceof Error ? event.message : t('links.updateFailed'));
+  } finally {
+    updatingHealthIds.value.delete(link.id);
+  }
+}
+
+const checkableIds = computed(() => filteredLinks.value
+  .filter(link => link.healthCheckEnabled !== false && (!selectedCount.value || selectedLinkIds.value.has(link.id)))
+  .map(link => link.id));
+
 async function checkLinkHealth() {
-  const ids = selectedCount.value ? visibleSelectedIds.value : filteredLinks.value.map((link) => link.id);
+  const ids = checkableIds.value;
   if (!ids.length || isCheckingHealth.value) return;
 
   isCheckingHealth.value = true;
@@ -753,7 +780,7 @@ function mergeHealthResults(results: LinkHealthResult[]) {
   const byId = new Map(results.map((result) => [result.id, result]));
   links.value = links.value.map((link) => {
     const result = byId.get(link.id);
-    if (!result) return link;
+    if (!result || link.healthCheckEnabled === false) return link;
     return {
       ...link,
       healthStatus: result.status,
@@ -1122,9 +1149,9 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
               <button class="button secondary compact" data-testid="select-all-links" type="button" :disabled="!filteredLinks.length || isBulkWorking" @click="toggleAllFilteredLinks">
                 {{ allFilteredSelected ? t('links.deselectAll') : t('links.selectAllCurrent') }}
               </button>
-              <button class="button secondary compact" data-testid="check-link-health" type="button" :disabled="isCheckingHealth || !filteredLinks.length" @click="checkLinkHealth">
+              <button class="button secondary compact" data-testid="check-link-health" type="button" :disabled="isCheckingHealth || !checkableIds.length" @click="checkLinkHealth">
                 <Activity :size="15" aria-hidden="true" /> {{ isCheckingHealth ? t('links.checking') : t('links.healthCheck') }}
-                <span v-if="selectedCount && !isCheckingHealth" class="button-count">{{ selectedCount }}</span>
+                <span v-if="selectedCount && !isCheckingHealth" class="button-count">{{ checkableIds.length }}</span>
               </button>
               <button class="button danger compact" data-testid="bulk-delete" type="button" :disabled="!selectedCount || isBulkWorking" @click="bulkDeleteSelected">
                 <Trash2 :size="15" aria-hidden="true" /> {{ t('common.delete') }}
@@ -1221,14 +1248,14 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
               </span>
               <span
                 class="link-health-cell"
-                :class="`status-${link.healthStatus || 'unchecked'}`"
+                :class="`status-${healthStatus(link)}`"
                 :data-label="t('links.status')"
                 :data-testid="`link-health-${link.id}`"
                 :title="healthStatusTitle(link)"
               >
                 <span class="link-health-value">
                   <i aria-hidden="true"></i>
-                  <span>{{ healthStatusLabel(link.healthStatus) }}</span>
+                  <span>{{ healthFilterLabel(healthStatus(link)) }}</span>
                   <code v-if="showHealthCode(link)" class="link-health-code">{{ link.healthStatusCode }}</code>
                 </span>
               </span>
@@ -1245,6 +1272,15 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                   <template v-else>
                     <button class="icon-button secondary" :data-testid="`edit-link-${link.id}`" :title="t('links.editInline')" @click="startInlineEdit(link)"><Pencil :size="16" /></button>
                     <a class="icon-button success" :href="link.url" :title="t('links.open')" target="_blank" rel="noreferrer"><Eye :size="16" /></a>
+                    <button
+                      v-if="!link.healthCheckUnavailable && (link.healthCheckEnabled === false || matchesHealthFilter(link, 'issues'))"
+                      class="text-button health-toggle"
+                      type="button"
+                      :data-testid="`toggle-health-${link.id}`"
+                      :title="link.healthCheckEnabled === false ? t('links.resumeHealth') : t('notifications.stopChecking')"
+                      :disabled="updatingHealthIds.has(link.id) || deletingIds.has(link.id)"
+                      @click="toggleHealthCheck(link)"
+                    >{{ link.healthCheckEnabled === false ? t('links.resume') : t('links.ignore') }}</button>
                     <button class="icon-button danger" :data-testid="`delete-link-${link.id}`" :title="t('common.delete')" :disabled="deletingIds.has(link.id)" @click="remove(link)"><Trash2 :size="16" /></button>
                   </template>
                 </template>
@@ -1823,6 +1859,10 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
   font-variant-numeric: tabular-nums;
   line-height: 1;
   padding: 2px 6px;
+}
+
+.health-toggle {
+  padding: 0 var(--ui-space-2);
 }
 
 .link-health-cell {

@@ -72,6 +72,7 @@ export interface Link {
   healthFinalUrl?: string | null;
   healthCheckedAt?: string | null;
   healthCheckEnabled?: boolean;
+  healthCheckUnavailable?: boolean;
   clickCount?: number;
   lastClickedAt?: string | null;
   tags?: string[];
