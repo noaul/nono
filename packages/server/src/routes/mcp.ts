@@ -5,6 +5,7 @@ import type { AppServices } from '../types.js';
 import { grantStore, entitled } from '../services/mcp/grants.js';
 import { registerBookmarkTools } from '../services/mcp/tools.js';
 import { oauthRoutes, digest } from './oauth.js';
+import { mcpTokenRoutes } from './mcp-tokens.js';
 
 export async function mcpRoutes(app: FastifyInstance, services: AppServices) {
   const store = grantStore(services);
@@ -18,18 +19,27 @@ export async function mcpRoutes(app: FastifyInstance, services: AppServices) {
     reply.header('Cache-Control', 'private, no-store').header('Referrer-Policy', 'no-referrer');
   });
   oauthRoutes(app, services, origin, store);
+  const resource = origin + '/mcp';
+  const tokens = mcpTokenRoutes(app, services, resource);
   app.route({ method: ['POST', 'GET', 'DELETE'], url: '/mcp', bodyLimit: 128 * 1024, handler: async (request, reply) => {
     if (request.headers.origin && request.headers.origin !== origin) return reply.code(403).send({ error: 'invalid_origin' });
-    const value = request.headers.authorization?.match(/^Bearer ([\w-]{43})$/i)?.[1];
-    const grant = value ? await store.lookup('accessHash', digest(value)) : null;
-    const user = grant && grant.resource === origin + '/mcp' && grant.expiresAt > new Date() && grant.accessUntil && grant.accessUntil > new Date()
-      ? await entitled(services, grant) : null;
-    if (!user || !grant) {
+    const value = request.headers.authorization?.match(/^Bearer ([\w-]{43}|nono_mcp_[\w-]{43})$/i)?.[1];
+    const personal = value && value.length > 43 ? await tokens.find(value) : null;
+    const oauth = value?.length === 43 ? await store.lookup('accessHash', digest(value)) : null;
+    const credential = personal ? { ...personal, allSpaces: true as const }
+      : oauth && oauth.resource === resource && oauth.expiresAt > new Date() && oauth.accessUntil && oauth.accessUntil > new Date()
+        ? oauth : null;
+    const access = credential && await entitled(services, credential);
+    if (!access || !credential) {
       reply.header('WWW-Authenticate', `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`);
       return reply.code(401).send({ error: 'invalid_token' });
     }
     if (request.method !== 'POST') return reply.header('Allow', 'POST').code(405).send({ error: 'method_not_allowed' });
     if (Array.isArray(request.body)) return reply.code(400).send({ error: 'batch_not_supported' });
+    const { user } = access;
+    const { userId, id, scopes, allSpaces } = credential;
+    const grant = { id, userId, scopes, allSpaces, spaceId: access.spaceId };
+    if (personal) await tokens.touch(personal);
     const server = new McpServer({ name: 'nono-bookmarks', version: '1.0.0' });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     let tool = 'unknown';
@@ -43,7 +53,7 @@ export async function mcpRoutes(app: FastifyInstance, services: AppServices) {
         const header = request.headers[key];
         if (typeof header === 'string') headers.set(key, header);
       }
-      const response = await transport.handleRequest(new Request(grant.resource, { method: 'POST', headers }), { parsedBody: request.body });
+      const response = await transport.handleRequest(new Request(resource, { method: 'POST', headers }), { parsedBody: request.body });
       response.headers.forEach((v, k) => reply.header(k, v));
       return reply.code(response.status).send(await response.text());
     } finally {

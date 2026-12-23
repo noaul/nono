@@ -1,3 +1,4 @@
+import type { McpToken } from '../generated/prisma/client.js';
 import { assertProof, readPolicy, type RegistrationPolicy, type RegistrationProof } from './registration-policy.js';
 import { MemoryRegistrationStore, type prismaRegistrationStore } from './registration-store.js';
 import { assertLoginMethod, assertOwnerLogin, effectiveLoginMethods, ownerLoginAvailability, registrationIsOpen, type LoginMethod } from './login-policy.service.js';
@@ -558,6 +559,7 @@ export class MemoryRepository implements Repository {
   links: LinkRecord[] = [];
   trashItems: TrashItemRecord[] = [];
   tokens: ApiTokenRecord[] = [];
+  mcpTokens: McpToken[] = [];
   folderShares: FolderShareRecord[] = [];
   sessions: AuthSessionRecord[] = [];
   passkeys: PasskeyCredentialRecord[] = [];
@@ -744,6 +746,7 @@ export class MemoryRepository implements Repository {
     if (input.status === 'disabled') {
       this.sessions = this.sessions.filter((session) => session.userId !== id);
       this.tokens = this.tokens.filter((token) => token.userId !== id);
+      this.mcpTokens = this.mcpTokens.filter(token => token.userId !== id);
     }
     return user;
   }
@@ -778,6 +781,7 @@ export class MemoryRepository implements Repository {
     const folderIds = new Set(this.folders.map((folder) => folder.id));
     this.links = this.links.filter((link) => folderIds.has(link.folderId));
     this.tokens = this.tokens.filter((token) => token.userId !== id);
+    this.mcpTokens = this.mcpTokens.filter(token => token.userId !== id);
     this.sessions = this.sessions.filter((session) => session.userId !== id);
     this.passkeys = this.passkeys.filter((passkey) => passkey.userId !== id);
     this.webAuthnChallenges = this.webAuthnChallenges.filter((challenge) => challenge.userId !== id);

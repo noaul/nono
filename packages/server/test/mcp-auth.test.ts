@@ -40,6 +40,58 @@ describe('remote bookmark MCP', () => {
   });
   afterEach(() => app.close());
 
+  const issue = (options = {}) => app.inject({ method: 'POST', url: '/api/mcp/tokens', headers: browser(),
+    payload: { name: 'Phone', ...options } });
+
+  it('issues an all-space token with every bookmark scope by default and shows the secret once', async () => {
+    const created = await issue();
+    expect(created.statusCode).toBe(200);
+    expect(created.headers['cache-control']).toContain('no-store');
+    const { item, token } = created.json().data;
+    expect(item.scopes).toEqual([read, 'bookmarks:write', 'bookmarks:organize']);
+    expect(item.suffix).toBe(token.slice(-4));
+    expect(item.expiresAt).toBeTruthy();
+    expect(JSON.stringify(repo.mcpTokens)).not.toContain(token);
+    const call = async (name: string, args = {}) => (await rpc(token, 'tools/call', { name: 'nono_' + name, arguments: args })).json().result.structuredContent;
+    expect((await call('list_spaces')).items).toHaveLength(2);
+    expect(await call('create_folder', { name: 'Private', spaceId })).toMatchObject({ status: 'created' });
+    expect(await call('create_bookmark', { url: 'https://example.org/', spaceId })).toMatchObject({ status: 'created', spaceId });
+    expect((await call('list_bookmarks')).items).toEqual([]);
+    const list = await app.inject({ url: '/api/mcp/tokens', headers: browser() });
+    expect(list.body).not.toContain(token);
+    expect(list.body).not.toContain('tokenHash');
+    expect(list.json().data.items).toEqual([{ ...item, lastUsedAt: expect.any(String) }]);
+    expect((await app.inject({ method: 'DELETE', url: '/api/mcp/tokens/' + item.id, headers: browser() })).statusCode).toBe(200);
+    expect((await rpc(token, 'tools/list')).statusCode).toBe(401);
+  });
+
+  it('keeps plugin and MCP credentials separate and enforces reduced scopes, expiry and policy', async () => {
+    for (const scopes of [[], ['*'], ['bookmarks:write'], [read, read]]) {
+      expect((await issue({ scopes })).statusCode).toBe(400);
+    }
+    const extension = await app.inject({ method: 'POST', url: '/api/admin/tokens', headers: browser(), payload: { name: 'Extension' } });
+    const api = extension.json().data.token;
+    expect((await rpc(api, 'tools/list')).statusCode).toBe(401);
+    const { token } = (await issue({ scopes: [read], days: 7 })).json().data;
+    for (const bearer of [api, token]) {
+      const headers = { authorization: 'Bearer ' + bearer };
+      const response = await app.inject({ method: 'POST', url: '/api/mcp/tokens', headers, payload: { name: 'Invalid' } });
+      expect([401, 403]).toContain(response.statusCode);
+    }
+    expect((await app.inject({ url: '/api/admin/links', headers: { authorization: 'Bearer ' + token } })).statusCode).toBe(401);
+    const write = await rpc(token, 'tools/call', { name: 'nono_create_bookmark', arguments: { url: 'https://example.org/' } });
+    expect(write.json().result.isError).toBe(true);
+    try {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 8 * 86400_000);
+      expect((await rpc(token, 'tools/list')).statusCode).toBe(401);
+    } finally { vi.useRealTimers(); }
+    expect((await rpc(token, 'tools/list')).statusCode).toBe(200);
+    await repo.updateAccessPolicy(policy => ({ ...policy, disabledBusinessPermissions: ['mcp:access'] }));
+    expect((await rpc(token, 'tools/list')).statusCode).toBe(401);
+    expect((await issue()).statusCode).toBe(403);
+  });
+
   it('exposes discovery, restricts DCR, validates callback, audience, PKCE and consent ownership', async () => {
     const denied = await app.inject({ method: 'GET', url: '/mcp', headers: browser() });
     expect(denied.statusCode).toBe(401);

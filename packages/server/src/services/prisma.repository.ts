@@ -296,6 +296,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         if (input.status === 'disabled') {
           await transaction.authSession.deleteMany({ where: { userId: id } });
           await transaction.apiToken.deleteMany({ where: { userId: id } });
+          await transaction.mcpToken.deleteMany({ where: { userId: id } });
         }
         return updated as unknown as UserRecord;
       });

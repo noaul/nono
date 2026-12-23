@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { spaceLabel } from '@/utils/spaceAddress';
-import { computed, defineAsyncComponent, onMounted, reactive, ref, type Component } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { startRegistration } from '@simplewebauthn/browser';
 import { Check, Copy, Crown, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plug, Puzzle, Plus, Save, ShieldCheck, Trash2, X } from '@lucide/vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
@@ -8,6 +8,7 @@ import AdminTabs from '@/components/admin/AdminTabs.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useSpacesStore } from '@/stores/spaces';
 import SpaceAccessSettings from '@/components/admin/SpaceAccessSettings.vue';
+import McpConnections from '@/components/McpConnections.vue';
 import LlmSettings from '@/components/admin/LlmSettings.vue';
 import EmptyState from '@/components/admin/EmptyState.vue';
 import { apiRequest, jsonBody } from '@/api/client';
@@ -23,10 +24,6 @@ const { t, locale } = useI18n();
 const auth = useAuthStore();
 const spacesStore = useSpacesStore();
 
-const mcpConnectionModules = import.meta.glob('../../components/McpConnections.vue');
-const mcpLoader = Object.values(mcpConnectionModules)[0];
-const McpConnections = mcpLoader ? defineAsyncComponent(mcpLoader as () => Promise<Component>) : null;
-
 const tabs = computed(() => [
   { id: 'security', label: t('account.groupSecurity'), icon: ShieldCheck },
   { id: 'splash', label: t('account.splash'), icon: KeyRound },
@@ -35,7 +32,7 @@ const tabs = computed(() => [
 ]);
 const { active: activeTab, select: selectTab } = useHashTabs(
   computed(() => tabs.value.map(tab => tab.id)),
-  { 'api-tokens': 'extension', llm: 'mcp', access: 'mcp' },
+  { 'api-tokens': 'extension', llm: 'extension', access: 'mcp' },
 );
 
 const membershipLabel = computed(() => {
@@ -83,7 +80,8 @@ const createdToken = ref('');
 const tokenDialogOpen = ref(false);
 const tokenDialog = ref<HTMLElement | null>(null);
 const tokenDialogClose = ref<HTMLButtonElement | null>(null);
-const tokenCopied = ref(false);
+const tokenKind = ref<'api' | 'mcp'>('api');
+const tokenCopied = ref<'' | 'token' | 'header' | 'error'>('');
 const confirmApi = useConfirm();
 
 useModalBehavior({
@@ -120,9 +118,7 @@ async function createToken() {
       method: 'POST',
       body: jsonBody({ name: tokenForm.name.trim(), scopes, expiresAt, allSpaces: true }),
     });
-    createdToken.value = token.token;
-    tokenCopied.value = false;
-    tokenDialogOpen.value = true;
+    showCreatedToken(token.token, 'api');
     tokens.value = [{ ...token, token: `${token.token.slice(0, 8)}...` }, ...tokens.value];
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('tokens.createFailed');
@@ -131,15 +127,27 @@ async function createToken() {
   }
 }
 
-async function copyCreatedToken() {
-  await navigator.clipboard.writeText(createdToken.value);
-  tokenCopied.value = true;
+function showCreatedToken(token: string, kind: 'api' | 'mcp') {
+  tokenKind.value = kind;
+  createdToken.value = token;
+  tokenCopied.value = '';
+  tokenDialogOpen.value = true;
+}
+
+async function copyCreatedToken(mode: 'token' | 'header') {
+  try {
+    const value = createdToken.value;
+    await navigator.clipboard.writeText(mode === 'header' ? 'Authorization: Bearer ' + value : value);
+    tokenCopied.value = mode;
+  } catch {
+    tokenCopied.value = 'error';
+  }
 }
 
 function closeTokenDialog() {
   tokenDialogOpen.value = false;
   createdToken.value = '';
-  tokenCopied.value = false;
+  tokenCopied.value = '';
 }
 
 async function removeToken(token: ApiToken) {
@@ -346,8 +354,7 @@ onMounted(() => {
     </section>
 
     <section v-show="activeTab === 'mcp'" id="mcp" class="admin-card admin-card-group" role="tabpanel" aria-labelledby="mcp-tab">
-      <McpConnections v-if="McpConnections" />
-      <LlmSettings />
+      <KeepAlive><McpConnections v-if="activeTab === 'mcp'" @issued="showCreatedToken($event, 'mcp')" /></KeepAlive>
     </section>
 
     <section v-show="activeTab === 'extension'" id="extension" class="admin-card admin-card-group" data-testid="account-access-card" role="tabpanel" aria-labelledby="extension-tab">
@@ -392,19 +399,28 @@ onMounted(() => {
           </article>
         </div>
       </section>
-
+      <KeepAlive><LlmSettings v-if="activeTab === 'extension'" /></KeepAlive>
     </section>
 
     <div v-if="tokenDialogOpen" class="token-dialog-backdrop" role="presentation" @mousedown.self="closeTokenDialog">
-      <section ref="tokenDialog" class="token-dialog" data-testid="created-api-token-modal" role="dialog" aria-modal="true" :aria-label="t('tokens.oneTimeTitle')" tabindex="-1">
+      <section ref="tokenDialog" class="token-dialog" :data-testid="`created-${tokenKind}-token-modal`" role="dialog" aria-modal="true" :aria-label="t('tokens.oneTimeTitle')" tabindex="-1">
         <header>
           <div><h2>{{ t('tokens.oneTimeTitle') }}</h2><p>{{ t('tokens.oneTimeHint') }}</p></div>
           <button ref="tokenDialogClose" class="icon-button secondary" type="button" :title="t('common.close')" :aria-label="t('common.close')" @click="closeTokenDialog"><X :size="17" /></button>
         </header>
         <code>{{ createdToken }}</code>
-        <button class="button" data-testid="copy-created-api-token" type="button" @click="copyCreatedToken">
-          <Check v-if="tokenCopied" :size="17" /><Copy v-else :size="17" /> {{ tokenCopied ? t('tokens.copied') : t('tokens.copy') }}
-        </button>
+        <p v-if="tokenKind === 'mcp'">Authorization: Bearer &lt;MCP Token&gt;</p>
+        <div class="token-actions">
+          <button class="button" :data-testid="`copy-created-${tokenKind}-token`" type="button" @click="copyCreatedToken('token')">
+            <Check v-if="tokenCopied === 'token'" :size="17" /><Copy v-else :size="17" />
+            {{ tokenCopied === 'token' ? t('tokens.copied') : t('tokens.copy') }}
+          </button>
+          <button v-if="tokenKind === 'mcp'" class="button secondary" data-testid="copy-mcp-header" type="button" @click="copyCreatedToken('header')">
+            <Check v-if="tokenCopied === 'header'" :size="17" /><Copy v-else :size="17" />
+            {{ tokenCopied === 'header' ? t('tokens.copied') : t('tokens.copyHeader') }}
+          </button>
+        </div>
+        <p v-if="tokenCopied === 'error'" role="alert">{{ t('tokens.copyFailed') }}</p>
       </section>
     </div>
   </div>
@@ -578,9 +594,21 @@ onMounted(() => {
   box-shadow: var(--ui-shadow-md);
   display: grid;
   gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   max-width: 560px;
   padding: 20px;
   width: 100%;
+}
+
+.token-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.token-actions button {
+  flex: 1 0 auto;
 }
 
 .token-dialog header {

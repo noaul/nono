@@ -5,12 +5,11 @@ import { z } from 'zod';
 import { requireBrowserSession, tokensMatch } from '../plugins/auth.js';
 import { setAuditContext } from '../plugins/audit.js';
 import { sendError, sendOk } from '../plugins/responses.js';
-import { entitled, grantStore } from '../services/mcp/grants.js';
+import { bookmarkScopes as scopes, entitled, grantStore } from '../services/mcp/grants.js';
 import type { AppServices } from '../types.js';
 
 export const digest = (value: string) => createHash('sha256').update(value).digest('base64url');
 const randomToken = () => randomBytes(32).toString('base64url');
-const scopes = ['bookmarks:read', 'bookmarks:write', 'bookmarks:organize'] as const;
 const stableChat = 'https://chatgpt.com/connector_platform_oauth_redirect';
 const chatRedirect = /^https:\/\/chatgpt\.com\/connector\/oauth\/[a-zA-Z0-9_-]{1,128}$/;
 const error = (reply: FastifyReply, reason = 'invalid_request') => reply.code(400).send({ error: reason });

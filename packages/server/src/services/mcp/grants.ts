@@ -42,13 +42,18 @@ export function grantStore({ prisma, repo }: AppServices) {
   };
 }
 
-export async function entitled({ repo }: AppServices, grant: Pick<Grant, 'userId' | 'spaceId' | 'scopes' | 'allSpaces'>) {
+export const bookmarkScopes = ['bookmarks:read', 'bookmarks:write', 'bookmarks:organize'] as const;
+
+type Access = Pick<Grant, 'userId' | 'scopes'> & ({ allSpaces: true } | Pick<Grant, 'allSpaces' | 'spaceId'>);
+
+export async function entitled({ repo }: AppServices, grant: Access) {
   const user = await repo.findUserById(grant.userId);
   if (!user || user.status === 'disabled') return null;
-  const space = await repo.getSpace(grant.allSpaces ? user.id : { userId: user.id, spaceId: grant.spaceId });
+  const space = grant.allSpaces ? await repo.getSpace(user.id)
+    : 'spaceId' in grant ? await repo.getSpace({ userId: user.id, spaceId: grant.spaceId }) : null;
   if (!space || space.archivedAt || space.userId !== user.id) return null;
   const { permissions } = computeAccess(user, await repo.getAccessPolicy());
   if (!permissions['mcp:access'].allowed || !permissions['bookmarks:read'].allowed ||
     (grant.scopes.some(scope => scope !== 'bookmarks:read') && !permissions['bookmarks:write'].allowed)) return null;
-  return user;
+  return { user, spaceId: space.id };
 }

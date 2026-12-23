@@ -239,6 +239,57 @@ describe('AccountView security controls', () => {
     });
   });
 
+  it('separates model settings from MCP and supports per-device scopes and one-time header copy', async () => {
+    const hash = window.location.hash;
+    onTestFinished(() => { window.location.hash = hash; });
+    window.location.hash = '#mcp';
+    apiRequest.mockImplementation(async (url: string, options?: { method?: string; body: string }) => {
+      if (url === '/api/admin/account/security') return security;
+      if (url === '/api/admin/tokens') return [];
+      if (url === '/api/mcp/connections') return { items: [] };
+      if (url === '/api/mcp/tokens' && options?.method === 'POST') {
+        return { item: { id: 'phone', suffix: 'test', ...JSON.parse(options.body) }, token: 'nono_mcp_once_test' };
+      }
+      if (url === '/api/mcp/tokens') return { items: [] };
+      if (url === '/api/mcp/tokens/phone') return { ok: true };
+      throw new Error('Unexpected request ' + url);
+    });
+    const wrapper = mount(AccountView);
+    await settle();
+    expect(apiRequest).not.toHaveBeenCalledWith('/api/admin/account');
+    const inputs = wrapper.findAll<HTMLInputElement>('.scope-options input');
+    expect(inputs.map(input => input.element.checked)).toEqual([true, true, true]);
+    expect(inputs[0].element.disabled).toBe(true);
+    await inputs[2].setValue(false);
+    await wrapper.get('#mcp-device').setValue('Phone');
+    await wrapper.get('.device-form').trigger('submit');
+    await settle();
+    expect(apiRequest).toHaveBeenCalledWith('/api/mcp/tokens', {
+      method: 'POST', body: JSON.stringify({ name: 'Phone', days: 90, scopes: ['bookmarks:read', 'bookmarks:write'] }),
+    });
+    expect(inputs[2].element.checked).toBe(true);
+    const dialog = wrapper.get('[data-testid="created-mcp-token-modal"]');
+    await dialog.get('[data-testid="copy-mcp-header"]').trigger('click');
+    expect(writeText).toHaveBeenCalledWith('Authorization: Bearer nono_mcp_once_test');
+    await dialog.get('header button').trigger('click');
+    expect(wrapper.html()).not.toContain('nono_mcp_once_test');
+    expect(wrapper.get('.mcp-tokens article').text()).toContain('••••test');
+    const revoke = wrapper.get('.mcp-tokens article button');
+    await revoke.trigger('click');
+    await revoke.trigger('click');
+    await settle();
+    expect(apiRequest).toHaveBeenCalledWith('/api/mcp/tokens/phone', { method: 'DELETE' });
+    expect(wrapper.find('.mcp-tokens article').exists()).toBe(false);
+    wrapper.unmount();
+    installDefaultApiMock();
+    window.location.hash = '#llm';
+    const plugin = mount(AccountView);
+    await settle();
+    expect(plugin.get('#extension [data-testid="llm-base-url"]').exists()).toBe(true);
+    expect(plugin.find('.mcp-tokens').exists()).toBe(false);
+    plugin.unmount();
+  });
+
   it('creates a compact API token and opens a one-time copy dialog', async () => {
     apiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
       if (url === '/api/admin/account') return { llmProvider: 'openai', llmModel: 'saved-model', hasLlmApiKey: false };

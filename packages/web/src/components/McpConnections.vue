@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { Check, Copy, Link2, Unplug } from '@lucide/vue';
-import { apiRequest } from '@/api/client';
+import { Check, Copy, KeyRound, Link2, Plus, Unplug } from '@lucide/vue';
+import { formatShanghaiDateTime } from '@/utils/dateTime';
+import { apiRequest, jsonBody } from '@/api/client';
 import { useI18n } from '@/composables/useI18n';
 
 type Connection = { allSpaces?: boolean; id: string; client: string; spaceId: number; scopes: string[]; expiresAt: string };
-const { locale } = useI18n();
+type DeviceToken = {
+  id: string; name: string; suffix: string; scopes: string[]; expiresAt: string | null; lastUsedAt: string | null;
+};
+const emit = defineEmits<{ issued: [token: string] }>();
+const { t, locale } = useI18n();
 const tr = (zh: string, en: string) => (locale.value === 'zh' ? zh : en);
 const address = ref(location.origin + '/mcp');
 const items = ref<Connection[]>([]);
@@ -14,12 +19,79 @@ const message = ref('');
 const copied = ref(false);
 const confirm = ref('');
 
+const scopes = ['bookmarks:read', 'bookmarks:write', 'bookmarks:organize'];
+const selected = ref([...scopes]);
+const deviceName = ref('');
+const days = ref<number | null>(90);
+const tokens = ref<DeviceToken[]>([]);
+const loading = ref(true);
+const busy = ref(false);
+const tokenError = ref('');
+const revokeId = ref('');
+
+function date(value: string) {
+  return formatShanghaiDateTime(value, locale.value === 'en' ? 'en-US' : 'zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+async function loadTokens() {
+  loading.value = true;
+  tokenError.value = '';
+  try {
+    const result = await apiRequest<{ items: DeviceToken[] }>('/api/mcp/tokens');
+    tokens.value = result.items;
+  } catch {
+    tokenError.value = t('tokens.loadFailed');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function createToken() {
+  const name = deviceName.value.trim();
+  if (!name || busy.value || loading.value) return;
+  busy.value = true;
+  tokenError.value = '';
+  try {
+    const result = await apiRequest<{ item: DeviceToken; token: string }>('/api/mcp/tokens', {
+      method: 'POST', body: jsonBody({ name, days: days.value, scopes: selected.value }),
+    });
+    tokens.value.unshift(result.item);
+    deviceName.value = '';
+    selected.value = [...scopes];
+    days.value = 90;
+    emit('issued', result.token);
+  } catch {
+    tokenError.value = t('tokens.createFailed');
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function revokeToken(id: string) {
+  if (revokeId.value !== id) {
+    revokeId.value = id;
+    return;
+  }
+  busy.value = true;
+  tokenError.value = '';
+  try {
+    await apiRequest('/api/mcp/tokens/' + id, { method: 'DELETE' });
+    tokens.value = tokens.value.filter(item => item.id !== id);
+  } catch {
+    tokenError.value = t('tokens.revokeFailed');
+  } finally {
+    busy.value = false;
+    revokeId.value = '';
+  }
+}
+
+onMounted(loadTokens);
 onMounted(async () => {
   try {
     const result = await apiRequest<{ resource?: string; items?: Connection[] }>('/api/mcp/connections');
     if (result?.resource) address.value = result.resource;
     items.value = Array.isArray(result?.items) ? result.items : [];
-    if (items.value.length) {
+    if (items.value.some(item => !item.allSpaces)) {
       const list = await apiRequest<{ items?: { id: number; name: string }[] }>('/api/admin/spaces');
       spaces.value = Object.fromEntries((list?.items || []).map((s) => [s.id, s.name]));
     }
@@ -73,6 +145,7 @@ function scopeLabel(scope: string) {
         {{ copied ? tr('已复制', 'Copied') : tr('复制地址', 'Copy URL') }}
       </button>
     </div>
+    <h4 v-if="items.length">OAuth</h4>
     <div v-if="items.length" class="mcp-list">
       <article v-for="item in items" :key="item.id" class="mcp-item-row">
         <span class="mcp-item-icon"><Link2 :size="16" /></span>
@@ -93,9 +166,86 @@ function scopeLabel(scope: string) {
     </div>
     <p v-if="message" class="mcp-status" role="status">{{ message }}</p>
   </section>
+  <section class="admin-section mcp-tokens">
+    <header class="admin-section-head">
+      <h3><KeyRound :size="16" /> MCP Token · {{ t('account.allSpaces') }}</h3>
+    </header>
+    <form class="device-form" @submit.prevent="createToken">
+      <div class="field">
+        <label for="mcp-device">{{ tr('设备或应用', 'Device or app') }}</label>
+        <input id="mcp-device" v-model="deviceName" maxlength="80" placeholder="RikkaHub" required />
+      </div>
+      <div class="field">
+        <label for="mcp-expiry">{{ tr('有效期', 'Expires in') }}</label>
+        <select id="mcp-expiry" v-model="days">
+          <option v-for="n in [7, 30, 90, 365]" :key="n" :value="n">{{ t('tokens.days', { count: n }) }}</option>
+          <option :value="null">{{ t('tokens.never') }}</option>
+        </select>
+      </div>
+      <div class="scope-options" role="group" :aria-label="t('tokens.scope')">
+        <label v-for="scope in scopes" :key="scope">
+          <input v-model="selected" type="checkbox" :value="scope" :disabled="scope === 'bookmarks:read'" />
+          {{ scopeLabel(scope) }}
+        </label>
+      </div>
+      <button class="button" data-testid="create-mcp-token" type="submit" :disabled="busy || loading || !deviceName.trim()">
+        <Plus :size="16" /> {{ t('tokens.create') }}
+      </button>
+    </form>
+    <p v-if="loading" class="mcp-status" role="status">{{ t('common.loading') }}</p>
+    <div v-if="tokenError" class="error" role="alert">
+      {{ tokenError }}
+      <button type="button" class="button secondary compact" @click="loadTokens">{{ t('common.retry') }}</button>
+    </div>
+    <div v-if="tokens.length" class="mcp-list">
+      <article v-for="item in tokens" :key="item.id" class="mcp-item-row">
+        <span class="mcp-item-icon"><KeyRound :size="16" /></span>
+        <div class="mcp-item-main">
+          <strong>{{ item.name }} · ••••{{ item.suffix }}</strong>
+          <small>{{ item.scopes.map(scopeLabel).join(' · ') }}</small>
+          <small>
+            {{ item.expiresAt ? tr('到期 ', 'Expires ') + date(item.expiresAt) : t('tokens.never') }} ·
+            {{ item.lastUsedAt ? t('tokens.lastUsed', { date: date(item.lastUsedAt) }) : t('tokens.neverUsed') }}
+          </small>
+        </div>
+        <button type="button" class="button compact" :class="revokeId === item.id ? 'danger' : 'secondary'"
+          :disabled="busy || loading" @click="revokeToken(item.id)" @blur="revokeId = ''">
+          {{ revokeId === item.id ? tr('确认撤销', 'Confirm') : t('tokens.revoke') }}
+        </button>
+      </article>
+    </div>
+  </section>
 </template>
 
 <style scoped>
+
+.device-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(108px, 0.5fr) auto auto;
+  align-items: end;
+  gap: 14px;
+}
+
+.device-form .field { min-width: 0; }
+.mcp-connections h4 { font-size: 13px; margin: 0; }
+.scope-options, .scope-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.scope-options { flex-wrap: wrap; gap: 12px; min-height: 38px; }
+.scope-options input { width: 15px; height: 15px; margin: 0; accent-color: var(--ui-accent); }
+
+@media (max-width: 1060px) {
+  .device-form { grid-template-columns: minmax(0, 1fr) minmax(124px, auto); }
+}
+
+@media (max-width: 600px) {
+  .device-form { grid-template-columns: minmax(0, 1fr) 108px; gap: 10px; }
+  .scope-options, .device-form button { grid-column: 1 / -1; }
+}
 
 .mcp-endpoint-row {
   align-items: center;

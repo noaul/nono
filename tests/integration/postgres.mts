@@ -398,6 +398,20 @@ try {
       assert.equal((await select(second.id, { makeDefault: true })).statusCode, 200);
       assert.equal((await app.inject({ url: '/api/navigation/admin' })).json().data.space.id, first.id);
       assert.equal((await app.inject({ url: '/api/navigation/owner', headers })).json().data.space.id, second.id);
+      const issued = await app.inject({ method: 'POST', url: '/api/mcp/tokens', headers, payload: { name: 'Phone' } });
+      assert.equal(issued.statusCode, 200);
+      const mcp = issued.json().data;
+      const stored = await prisma.mcpToken.findUniqueOrThrow({ where: { id: mcp.item.id } });
+      assert.equal(stored.userId, owner.id);
+      assert.equal(JSON.stringify(stored).includes(mcp.token), false);
+      const listFolders = () => app.inject({
+        method: 'POST', url: '/mcp', headers: { authorization: 'Bearer ' + mcp.token, accept: 'application/json, text/event-stream' },
+        payload: { id: 1, jsonrpc: '2.0', method: 'tools/call', params: { name: 'nono_list_folders', arguments: {} } },
+      });
+      assert.equal((await listFolders()).json().result.structuredContent.spaceId, second.id);
+      assert.ok((await app.inject({ url: '/api/mcp/tokens', headers })).json().data.items[0].lastUsedAt);
+      assert.equal((await app.inject({ method: 'DELETE', url: '/api/mcp/tokens/' + mcp.item.id, headers })).statusCode, 200);
+      assert.equal((await listFolders()).statusCode, 401);
       const bearer = { authorization: `Bearer ${token.json().data.token}` };
       assert.ok((await app.inject({ url: '/api/admin/links', headers: bearer })).json().data.some((item: { id: number }) => item.id === link.json().data.id));
       assert.equal((await app.inject({ url: '/api/admin/links', headers: { ...bearer, 'x-space-id': String(second.id) } })).statusCode, 404);

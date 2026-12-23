@@ -576,6 +576,8 @@ export const en: Messages = {
     weekday6: 'Saturday',
   },
   tokens: {
+    copyHeader: 'Copy header',
+    copyFailed: 'Copy failed. Select and copy the token manually.',
     lastUsed: 'Last used {date}',
     neverUsed: 'Never used',
     create: 'Create token',

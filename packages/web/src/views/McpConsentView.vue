@@ -12,7 +12,7 @@ const { locale } = useI18n();
 const tr = (zh: string, en: string) => (locale.value === 'zh' ? zh : en);
 const params = Object.fromEntries(new URLSearchParams(location.search));
 const info = ref<{ client: string; scopes: string[]; username: string }>();
-const allowed = ref(['bookmarks:read']);
+const allowed = ref<string[]>([]);
 const busy = ref(false);
 const error = ref('');
 
@@ -29,7 +29,9 @@ onMounted(async () => {
       await router.replace({ path: '/login', query: { next: location.pathname + location.search } });
       return;
     }
-    info.value = await apiRequest('/api/mcp/consent' + location.search);
+    const result = await apiRequest<NonNullable<typeof info.value>>('/api/mcp/consent' + location.search);
+    allowed.value = [...result.scopes];
+    info.value = result;
   } catch {
     error.value = tr('无法确认请求，请从应用重新发起授权。', 'Invalid request. Restart authorization in the client.');
   }

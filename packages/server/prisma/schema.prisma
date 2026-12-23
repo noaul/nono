@@ -37,6 +37,7 @@ model User {
   folders                  Folder[]
   trashItems               TrashItem[]
   apiTokens                ApiToken[]
+  mcpTokens                McpToken[]
   folderShares             FolderShare[]
   authSessions             AuthSession[]
   passkeys                 PasskeyCredential[]
@@ -692,6 +693,22 @@ model NoStarVectorSearchConfig {
   lastSyncAt         DateTime?
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
+}
+
+model McpToken {
+  id         String    @id
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  tokenHash  String    @unique
+  suffix     String
+  scopes     String[]
+  resource   String
+  expiresAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model McpGrant {

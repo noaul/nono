@@ -578,6 +578,8 @@ export const zh = {
     weekday6: '周六',
   },
   tokens: {
+    copyHeader: '复制请求头',
+    copyFailed: '复制失败，请手动复制 Token',
     lastUsed: '最后使用 {date}',
     neverUsed: '从未使用',
     create: '创建 Token',
