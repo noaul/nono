@@ -380,8 +380,8 @@ onMounted(() => {
 
 .audit-search-field:focus-within { border-color: var(--admin-text); box-shadow: 0 0 0 2px var(--admin-border); }
 .audit-search-field input { border: 0 !important; box-shadow: none !important; height: 34px; min-height: 34px !important; min-width: 0; padding: 0 !important; width: 100%; }
-.audit-filter-actions { display: flex; gap: 6px; }
-.audit-filter-actions .button { min-height: 36px; padding: 0 11px; }
+.audit-filter-actions { align-items: center; display: flex; gap: 6px; }
+.audit-filter-actions .button { height: 36px; min-height: 36px; padding: 0 12px; }
 .audit-filter-actions .icon-button { height: 36px; min-height: 36px; width: 36px; }
 
 .audit-list-meta {
@@ -451,8 +451,8 @@ onMounted(() => {
 }
 .audit-result.is-success { background: color-mix(in srgb, var(--admin-status-ok) 16%, transparent); color: var(--admin-status-ok); }
 .audit-result.is-failure { background: color-mix(in srgb, var(--admin-status-danger) 16%, transparent); color: var(--admin-status-danger); }
-.audit-row time { color: var(--admin-text-muted); font-size: 11px; }
-.audit-row code { color: var(--admin-text-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; }
+.audit-row time { color: var(--admin-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.audit-row code { color: var(--admin-text-muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; font-variant-numeric: tabular-nums; }
 
 .audit-details {
   background: var(--admin-surface-elevated);

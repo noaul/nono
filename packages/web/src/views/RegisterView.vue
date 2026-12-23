@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { apiRequest, jsonBody } from '@/api/client';
+import RegistrationTurnstile from '@/components/RegistrationTurnstile.vue';
 import { ArrowLeft } from '@lucide/vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
@@ -15,6 +17,47 @@ const error = ref('');
 const message = ref('');
 const submitting = ref(false);
 
+const emailCode = ref('');
+const inviteCode = ref('');
+const token = ref('');
+const widget = ref<InstanceType<typeof RegistrationTurnstile>>();
+const sending = ref(false);
+const countdown = ref(0);
+let timer: ReturnType<typeof setInterval> | undefined;
+
+const hasVerificationControls = computed(() => Boolean(
+  auth.registration.inviteOnly || auth.registration.turnstileSiteKey || auth.registration.verifyEmail,
+));
+const proofReady = computed(() => (
+  (!auth.registration.turnstileSiteKey || Boolean(token.value))
+  && (!auth.registration.inviteOnly || Boolean(inviteCode.value.trim()))
+));
+const proof = () => ({
+  ...(auth.registration.inviteOnly && { inviteCode: inviteCode.value.trim() }),
+  ...(auth.registration.turnstileSiteKey && { turnstileToken: token.value }),
+});
+
+watch(() => form.email, () => { emailCode.value = ''; message.value = ''; });
+onBeforeUnmount(() => clearInterval(timer));
+
+async function sendCode() {
+  if (!proofReady.value || !form.email.trim() || sending.value || countdown.value || submitting.value) return;
+  sending.value = true;
+  error.value = '';
+  message.value = '';
+  try {
+    await apiRequest('/api/auth/email-code', { method: 'POST', body: jsonBody({ email: form.email.trim(), ...proof() }) });
+    message.value = t('signup.sent');
+    countdown.value = 60;
+    timer = setInterval(() => { if (--countdown.value <= 0) clearInterval(timer); }, 1000);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : t('signup.sendFailed');
+  } finally {
+    widget.value?.reset();
+    sending.value = false;
+  }
+}
+
 const trimmedUsername = computed(() => form.username.trim());
 const addressStatus = computed(() => validateAccountAddress(form.username));
 const addressPreview = computed(() => {
@@ -24,14 +67,15 @@ const addressPreview = computed(() => {
 });
 const canSubmit = computed(() => (
   auth.registrationOpen
-  && !submitting.value
+  && !submitting.value && !sending.value && proofReady.value
+  && (!auth.registration.verifyEmail || /^\d{6}$/.test(emailCode.value))
   && addressStatus.value === 'ok'
   && Boolean(form.email.trim())
   && Boolean(form.password)
 ));
 
 async function submit() {
-  if (!auth.registrationOpen || submitting.value) return;
+  if (!auth.registrationOpen || submitting.value || sending.value || !proofReady.value) return;
   error.value = '';
   message.value = '';
   if (addressStatus.value === 'reserved') {
@@ -49,10 +93,13 @@ async function submit() {
       email: form.email.trim(),
       displayName: form.displayName.trim() || undefined,
       password: form.password,
+      ...proof(),
+      ...(auth.registration.verifyEmail && { emailCode: emailCode.value }),
     });
     message.value = t('auth.registerOk');
     await router.push('/login');
   } catch (event) {
+    widget.value?.reset();
     error.value = event instanceof Error ? event.message : t('auth.registerFailed');
   } finally {
     submitting.value = false;
@@ -90,8 +137,8 @@ async function submit() {
       </div>
 
       <template v-else>
-        <p v-if="error" class="error">{{ error }}</p>
-        <p v-if="message" class="notice">{{ message }}</p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-if="message" class="notice" role="status">{{ message }}</p>
         <div class="field">
           <label for="register-username">{{ t('auth.username') }}</label>
           <input
@@ -127,6 +174,53 @@ async function submit() {
           <input id="register-password" v-model="form.password" data-testid="register-password" type="password" autocomplete="new-password" required />
           <small class="register-hint">{{ t('auth.passwordRule') }}</small>
         </div>
+
+        <div v-if="hasVerificationControls" class="register-verification">
+          <div v-if="auth.registration.inviteOnly" class="field">
+            <label for="register-invite">{{ t('signup.inviteCode') }}</label>
+            <input
+              id="register-invite"
+              v-model="inviteCode"
+              data-testid="register-invite"
+              autocomplete="off"
+              :placeholder="t('signup.inviteCodePlaceholder')"
+              required
+              maxlength="100"
+            />
+          </div>
+          <RegistrationTurnstile
+            v-if="auth.registration.turnstileSiteKey"
+            ref="widget"
+            :site-key="auth.registration.turnstileSiteKey"
+            @token="token = $event"
+          />
+          <div v-if="auth.registration.verifyEmail" class="field">
+            <label for="register-code">{{ t('signup.code') }}</label>
+            <div class="code-row">
+              <input
+                id="register-code"
+                v-model="emailCode"
+                data-testid="register-code"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                :placeholder="t('signup.codePlaceholder')"
+                maxlength="6"
+                pattern="[0-9]{6}"
+                required
+              />
+              <button
+                class="button secondary code-send-btn"
+                type="button"
+                data-testid="send-email-code"
+                :disabled="!form.email.trim() || !proofReady || sending || submitting || countdown > 0"
+                @click="sendCode"
+              >
+                {{ countdown ? `${countdown}s` : sending ? t('common.loading') : t('signup.send') }}
+              </button>
+            </div>
+          </div>
+        </div>
+
         <button class="button" data-testid="register-submit" type="submit" :disabled="!canSubmit">
           {{ t('auth.register') }}
         </button>
@@ -141,6 +235,34 @@ async function submit() {
 </template>
 
 <style scoped>
+.register-verification {
+  border-top: 1px solid var(--ui-border);
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+}
+
+.code-row {
+  align-items: stretch;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.code-row input {
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.code-send-btn {
+  font-size: 13px;
+  height: var(--ui-control-h);
+  min-height: var(--ui-control-h);
+  min-width: 104px;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
 .register-hint {
   color: var(--ui-text-subtle);
   font-size: 11.5px;

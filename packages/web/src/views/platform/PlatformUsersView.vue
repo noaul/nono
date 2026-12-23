@@ -423,7 +423,7 @@ onMounted(() => { void loadUsers(); });
 
     <section class="admin-card admin-section">
       <form class="users-filter-bar" data-testid="users-filter-form" @submit.prevent="void loadUsers()">
-        <input v-model="filters.q" data-testid="users-search" type="search" :placeholder="t('platform.searchUsers')" :aria-label="t('platform.searchUsers')" />
+        <input v-model="filters.q" class="users-search-input" data-testid="users-search" type="search" :placeholder="t('platform.searchUsers')" :aria-label="t('platform.searchUsers')" />
         <select v-model="filters.role" data-testid="users-filter-role" :aria-label="t('platform.filterRole')">
           <option value="">{{ t('platform.allRoles') }}</option>
           <option value="admin">{{ t('admin.roleAdmin') }}</option>
@@ -447,7 +447,7 @@ onMounted(() => { void loadUsers(); });
           <option value="">{{ t('platform.allAttributes') }}</option>
           <option v-for="attr in policy.attributes" :key="attr.key" :value="attr.key">{{ attr.label }}</option>
         </select>
-        <input v-if="filters.attribute" v-model="filters.value" :placeholder="t('platform.filterAttributeValue')" :aria-label="t('platform.filterAttributeValue')" />
+        <input v-if="filters.attribute" v-model="filters.value" class="users-attr-input" :placeholder="t('platform.filterAttributeValue')" :aria-label="t('platform.filterAttributeValue')" />
         <div class="filter-actions">
           <button class="button compact" type="submit"><Search :size="14" /> {{ t('common.search') }}</button>
           <button class="icon-button compact" type="button" :title="t('common.reset')" :aria-label="t('common.reset')" @click="resetFilters"><RotateCcw :size="14" /></button>
@@ -489,7 +489,7 @@ onMounted(() => { void loadUsers(); });
           <span>{{ t('platform.colStatus') }}</span>
           <span>{{ t('platform.colMembership') }}</span>
           <span>{{ t('platform.colGroups') }}</span>
-          <span>{{ t('platform.colActions') }}</span>
+          <span class="col-right">{{ t('platform.colActions') }}</span>
         </div>
         <div
           v-for="user in users"
@@ -779,14 +779,47 @@ onMounted(() => { void loadUsers(); });
 <style scoped>
 .users-filter-bar {
   align-items: center;
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  grid-template-columns: minmax(180px, 1.5fr) repeat(4, minmax(110px, 0.8fr)) auto;
+}
+
+.users-filter-bar > input,
+.users-filter-bar > select {
+  height: var(--ui-icon-btn);
+  min-height: var(--ui-icon-btn);
+}
+
+.users-search-input {
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+
+.users-filter-bar > select {
+  flex: 0 1 132px;
+  width: auto;
+}
+
+.users-attr-input {
+  flex: 0 1 150px;
+  width: auto;
 }
 
 .filter-actions {
+  align-items: center;
   display: flex;
   gap: 6px;
+  margin-left: auto;
+}
+
+.filter-actions .button.compact {
+  height: var(--ui-icon-btn);
+  min-height: var(--ui-icon-btn);
+}
+
+.filter-actions .icon-button.compact {
+  height: var(--ui-icon-btn);
+  width: var(--ui-icon-btn);
 }
 
 .batch-bar {
@@ -809,6 +842,8 @@ onMounted(() => { void loadUsers(); });
 
 .batch-bar select,
 .batch-bar input {
+  height: var(--ui-control-h-sm);
+  min-height: var(--ui-control-h-sm);
   width: auto;
 }
 
@@ -819,7 +854,12 @@ onMounted(() => { void loadUsers(); });
 
 .users-table .admin-table-head,
 .users-table .admin-table-row {
-  grid-template-columns: 36px minmax(200px, 1.5fr) 90px 130px minmax(120px, 1fr) 92px;
+  grid-template-columns: 40px minmax(200px, 1.5fr) 92px 136px minmax(120px, 1fr) 96px;
+  min-width: 720px;
+}
+
+.col-right {
+  text-align: right;
 }
 
 .is-selected-row {
@@ -827,6 +867,7 @@ onMounted(() => { void loadUsers(); });
 }
 
 .check-cell {
+  align-items: center;
   display: flex;
   justify-content: center;
 }
@@ -856,13 +897,21 @@ onMounted(() => { void loadUsers(); });
   font-size: 11.5px;
 }
 
+.cell-sub {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
 .role-chip,
 .state-chip,
 .group-chip {
+  align-items: center;
   border-radius: var(--ui-radius-sm);
-  display: inline-block;
+  display: inline-flex;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.2;
   padding: 2px 7px;
 }
 
@@ -898,6 +947,7 @@ onMounted(() => { void loadUsers(); });
 }
 
 .group-chips {
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -912,6 +962,10 @@ onMounted(() => { void loadUsers(); });
 .detail-pane {
   display: grid;
   gap: 14px;
+}
+
+.detail-pane .admin-settings-grid {
+  align-items: start;
 }
 
 .perm-check-grid {
@@ -933,7 +987,8 @@ onMounted(() => { void loadUsers(); });
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(180px, 1fr) minmax(180px, 240px);
-  padding: 10px 12px;
+  min-height: 52px;
+  padding: 8px 12px;
 }
 
 .group-assign-check {
@@ -955,6 +1010,7 @@ onMounted(() => { void loadUsers(); });
 }
 
 .quota-field {
+  align-content: start;
   display: grid;
   gap: 6px;
 }
@@ -966,6 +1022,7 @@ onMounted(() => { void loadUsers(); });
 }
 
 .effective-card {
+  align-content: start;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
@@ -983,8 +1040,13 @@ onMounted(() => { void loadUsers(); });
   font-size: 11px;
 }
 
+.effective-card .state-chip {
+  justify-self: start;
+}
+
 .effective-number {
   font-size: 16px;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
@@ -994,14 +1056,26 @@ onMounted(() => { void loadUsers(); });
   gap: 10px;
 }
 
-@media (max-width: 960px) {
-  .users-filter-bar {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
 @media (max-width: 767px) {
-  .users-filter-bar,
+  .users-filter-bar {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .users-filter-bar > select,
+  .users-attr-input {
+    width: 100%;
+  }
+
+  .filter-actions {
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .users-table .admin-table-row {
+    min-width: 0;
+  }
+
   .group-assign-row {
     grid-template-columns: 1fr;
   }

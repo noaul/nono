@@ -235,9 +235,14 @@ onMounted(() => { void load(); });
   min-height: 40px;
   padding: 0 12px;
   text-decoration: none;
+  transition:
+    background-color var(--ui-dur-fast) var(--ui-ease),
+    border-color var(--ui-dur-fast) var(--ui-ease),
+    color var(--ui-dur-fast) var(--ui-ease);
 }
 
 .platform-quick-link:hover {
+  background: var(--ui-surface);
   border-color: var(--ui-border-strong);
   color: var(--ui-accent);
 }
@@ -255,9 +260,9 @@ onMounted(() => { void load(); });
   border-bottom: 1px solid var(--ui-border);
   display: grid;
   font-size: 12.5px;
-  gap: 8px;
-  grid-template-columns: minmax(70px, auto) minmax(0, 1fr) auto;
-  padding: 7px 0;
+  gap: 10px;
+  grid-template-columns: minmax(76px, auto) minmax(0, 1fr) auto;
+  padding: 8px 0;
 }
 
 .platform-audit-list li:last-child {
@@ -274,6 +279,8 @@ onMounted(() => { void load(); });
 .platform-audit-list time {
   color: var(--ui-text-subtle);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .platform-empty-hint {

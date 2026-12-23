@@ -1,3 +1,4 @@
+import type { RegistrationProof } from './registration-policy.js';
 import type { Repository, UserRecord } from './repository.js';
 import { randomBytes } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../utils/crypto.js';
@@ -15,7 +16,7 @@ export async function setupAdmin(repo: Repository, input: { username: string; em
   } as Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>);
 }
 
-export async function registerUser(repo: Repository, input: { username: string; email: string; displayName?: string; password: string }) {
+export async function registerUser(repo: Repository, input: { username: string; email: string; displayName?: string; password: string }, proof?: RegistrationProof) {
   assertAccountAddress(input.username);
   if (await repo.findUserByUsername(input.username)) throw Object.assign(new Error('Username already exists'), { statusCode: 409 });
   if (await repo.findUserByEmail(input.email)) throw Object.assign(new Error('Email already exists'), { statusCode: 409 });
@@ -25,7 +26,7 @@ export async function registerUser(repo: Repository, input: { username: string; 
     displayName: input.displayName || input.username,
     passwordHash: await hashPassword(input.password),
     role: 'user',
-  }, true);
+  }, true, proof);
 }
 
 function assertAccountAddress(username: string, setup = false) {

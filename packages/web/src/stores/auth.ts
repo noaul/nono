@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import type { PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { apiRequest, jsonBody } from '@/api/client';
 import { setActiveSpaceId } from '@/api/spaceContext';
-import type { PlatformPermission, SessionPayload, User } from '@/api/types';
+import type { PlatformPermission, RegistrationOptions, SessionPayload, User } from '@/api/types';
 import { canClearNativeSession, clearNativeSession } from '@/mobile/shell';
 
 const ALL_PLATFORM_PERMISSIONS: PlatformPermission[] = ['users:read', 'users:manage', 'audit:read'];
@@ -25,6 +25,7 @@ export const useAuthStore = defineStore('auth', {
     setupRequired: false,
     allowRegistration: false,
     registrationOpen: false,
+    registration: { inviteOnly: false, verifyEmail: false } as RegistrationOptions,
     loginMethods: ['password', 'passkey'] as string[],
     loaded: false,
   }),
@@ -52,6 +53,7 @@ export const useAuthStore = defineStore('auth', {
       this.user = session.user;
       this.setupRequired = session.setupRequired;
       this.allowRegistration = Boolean(session.allowRegistration);
+      this.registration = session.registration ?? { inviteOnly: false, verifyEmail: false };
       this.registrationOpen = Boolean(session.registrationOpen ?? (!session.setupRequired && session.allowRegistration));
       this.loginMethods = Array.isArray(session.loginMethods) && session.loginMethods.length
         ? session.loginMethods
@@ -82,7 +84,7 @@ export const useAuthStore = defineStore('auth', {
       this.user = result.user;
       return result.user;
     },
-    async register(input: { username: string; email: string; displayName?: string; password: string }) {
+    async register(input: { username: string; email: string; displayName?: string; password: string; emailCode?: string; inviteCode?: string; turnstileToken?: string }) {
       const result = await apiRequest<{ user: User }>('/api/auth/register', { method: 'POST', body: jsonBody(input) });
       return result.user;
     },

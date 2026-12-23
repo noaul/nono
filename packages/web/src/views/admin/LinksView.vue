@@ -1002,7 +1002,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
               <span role="columnheader">{{ t('folders.linkCountHeader') }}</span>
               <span role="columnheader">{{ t('folders.visibility') }}</span>
               <span role="columnheader">{{ t('folders.aiHint') }}</span>
-              <span role="columnheader">{{ t('folders.actions') }}</span>
+              <span class="col-right" role="columnheader">{{ t('folders.actions') }}</span>
             </div>
             <div class="folder-summary-row" role="row">
               <span role="cell"><FolderGlyph :icon="activeFolder.icon" :size="18" /></span>
@@ -1196,7 +1196,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             <span>{{ t('links.folder') }}</span>
             <span>NoTab</span>
             <span>{{ t('links.status') }}</span>
-            <span>{{ t('links.actions') }}</span>
+            <span class="col-right">{{ t('links.actions') }}</span>
           </div>
           <SortableList :disabled="!sortMode" :aria-label="t('links.sortAria')" @reorder="reorderDraft">
             <article v-for="(link, index) in filteredLinks" :key="link.id" class="admin-table-row sortable-admin-row" :data-testid="`link-row-${link.id}`" :data-id="link.id">
@@ -1525,6 +1525,10 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
   text-align: left;
 }
 
+.col-right {
+  text-align: right;
+}
+
 .folder-summary-row {
   min-height: 52px;
 }
@@ -1824,6 +1828,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 }
 
 #bookmark-tools .admin-search-input {
+  height: 34px;
   min-height: 34px;
   padding-left: 32px;
   width: 100%;
@@ -1839,6 +1844,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 }
 
 .health-filter-select {
+  height: 34px;
   min-height: 34px;
   min-width: 128px;
   padding: 0 28px 0 10px;
@@ -1853,6 +1859,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
 .clear-filters-button {
   flex: 0 0 auto;
+  height: 34px;
 }
 
 .bulk-utility-actions {
@@ -1861,6 +1868,10 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
   flex: 0 0 auto;
   gap: 6px;
   margin-left: auto;
+}
+
+.bulk-utility-actions .button.compact {
+  height: 34px;
 }
 
 .bulk-batch-row {

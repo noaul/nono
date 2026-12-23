@@ -1,3 +1,4 @@
+import { configurePolicy, policyInput, policySummary, readPolicy } from '../../services/registration-policy.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../../types.js';
@@ -39,6 +40,7 @@ const filtersSchema = z.object({
 
 const configSchema = z.object({
   allowRegistration: z.boolean().optional(),
+  registrationPolicy: policyInput.optional(),
   settings: z.object({ theme: z.enum(['light', 'dark', 'auto']).optional() }).strict().optional(),
 }).strict();
 
@@ -129,8 +131,11 @@ export async function userRoutes(app: FastifyInstance, services: AppServices) {
     return services.backupOperationGate.runExclusive(async () => {
       const input = configSchema.parse(request.body);
       const current = await services.repo.getConfig();
+      const { registrationPolicy, ...general } = input;
       const updated = await services.repo.updateConfig({
-        ...input, settings: input.settings ? { ...current.settings, ...input.settings } : current.settings,
+        ...general,
+        ...(registrationPolicy ? { registrationPolicy: configurePolicy(readPolicy(current), registrationPolicy, services.encryptionKey, services.webAuthnOrigin) } : {}),
+        settings: input.settings ? { ...current.settings, ...input.settings } : current.settings,
       });
       const response = publicConfig(updated);
       setAuditContext(request, { details: { before: publicConfig(current), after: response } });
@@ -140,7 +145,7 @@ export async function userRoutes(app: FastifyInstance, services: AppServices) {
 }
 
 function publicConfig(config: AppConfigRecord) {
-  return { id: config.id, allowRegistration: config.allowRegistration, settings: { theme: config.settings.theme } };
+  return { id: config.id, allowRegistration: config.allowRegistration, registrationPolicy: policySummary(readPolicy(config)), settings: { theme: config.settings.theme } };
 }
 
 function managedUser(user: UserRecord) {

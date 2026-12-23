@@ -244,18 +244,20 @@ onMounted(load);
             {{ t(option.labelKey) }} {{ option.count }}
           </button>
         </div>
-        <button
-          class="button secondary"
-          data-testid="mark-all-notifications-read"
-          type="button"
-          :disabled="isMarkingAll || !feed.unreadCount"
-          @click="markAllRead"
-        >
-          <CheckCheck :size="16" /> {{ isMarkingAll ? t('notifications.markingAll') : t('notifications.markAllRead') }}
-        </button>
-        <a class="button secondary" data-testid="open-notification-center" href="/nodesk/?settings=notifications">
-          <BellRing :size="16" /> {{ t('notifications.manageChannels') }}
-        </a>
+        <div class="notification-toolbar-actions">
+          <button
+            class="button secondary compact"
+            data-testid="mark-all-notifications-read"
+            type="button"
+            :disabled="isMarkingAll || !feed.unreadCount"
+            @click="markAllRead"
+          >
+            <CheckCheck :size="15" /> {{ isMarkingAll ? t('notifications.markingAll') : t('notifications.markAllRead') }}
+          </button>
+          <a class="button secondary compact" data-testid="open-notification-center" href="/nodesk/?settings=notifications">
+            <BellRing :size="15" /> {{ t('notifications.manageChannels') }}
+          </a>
+        </div>
       </header>
 
       <div v-if="isLoading" class="notification-empty">{{ t('notifications.loading') }}</div>
@@ -349,10 +351,19 @@ onMounted(load);
   background: var(--admin-surface-elevated);
   border-bottom: 1px solid var(--admin-border);
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   justify-content: space-between;
-  min-height: 54px;
+  min-height: 52px;
   padding: 8px 12px;
+}
+
+.notification-toolbar-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .notification-filters,
@@ -446,6 +457,7 @@ onMounted(load);
 
 @media (max-width: 720px) {
   .notification-toolbar { align-items: stretch; flex-direction: column; }
+  .notification-toolbar-actions { margin-left: 0; }
   .notification-sources { justify-content: flex-start; }
   .notification-row { align-items: start; grid-template-columns: 36px minmax(0, 1fr) auto; padding: 12px; }
   .notification-severity { grid-column: 3; grid-row: 1; margin-top: 5px; }

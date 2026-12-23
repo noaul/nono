@@ -139,17 +139,19 @@ onMounted(() => {
       <header class="admin-section-head">
         <h2><Plus :size="17" /> {{ t('spaces.createTitle') }}</h2>
       </header>
-      <form class="admin-settings-grid" data-testid="create-space-form" @submit.prevent="createSpace">
-        <label class="field">
-          <span>{{ t('spaces.nameLabel') }}</span>
-          <input v-model="createForm.name" data-testid="new-space-name" :placeholder="t('spaces.namePlaceholder')" maxlength="120" required :disabled="busy" />
-        </label>
-        <label class="field">
-          <span>{{ t('spaces.slugLabel') }}</span>
-          <input v-model="createForm.slug" data-testid="new-space-slug" :placeholder="t('spaces.slugPlaceholder')" maxlength="40" spellcheck="false" :disabled="busy" />
-          <small class="space-hint">{{ t('spaces.slugHint') }}</small>
-        </label>
-        <div class="create-submit">
+      <form class="create-space-form" data-testid="create-space-form" @submit.prevent="createSpace">
+        <div class="space-create-grid">
+          <label class="field">
+            <span>{{ t('spaces.nameLabel') }}</span>
+            <input v-model="createForm.name" data-testid="new-space-name" :placeholder="t('spaces.namePlaceholder')" maxlength="120" required :disabled="busy" />
+          </label>
+          <label class="field">
+            <span>{{ t('spaces.slugLabel') }}</span>
+            <input v-model="createForm.slug" data-testid="new-space-slug" :placeholder="t('spaces.slugPlaceholder')" maxlength="40" spellcheck="false" :disabled="busy" />
+            <small class="space-hint">{{ t('spaces.slugHint') }}</small>
+          </label>
+        </div>
+        <div class="admin-section-actions">
           <button class="button" data-testid="create-space-submit" type="submit" :disabled="busy || !createForm.name.trim() || slugInvalid">
             <Plus :size="16" /> {{ t('spaces.createButton') }}
           </button>
@@ -287,14 +289,22 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.create-submit {
-  align-items: end;
-  display: flex;
+.create-space-form {
+  display: grid;
+  gap: 14px;
+}
+
+.space-create-grid {
+  align-items: start;
+  display: grid;
+  gap: var(--ui-space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .space-hint {
   color: var(--ui-text-subtle);
   font-size: 11px;
+  line-height: 1.4;
 }
 
 .space-list {
@@ -330,6 +340,11 @@ onMounted(() => {
   gap: 8px;
 }
 
+.space-controls {
+  border-top: 1px solid var(--ui-border);
+  padding-top: 10px;
+}
+
 .space-url-row a {
   color: var(--ui-accent);
   font-size: 12.5px;
@@ -350,7 +365,8 @@ onMounted(() => {
   font-size: 11px;
   font-weight: 600;
   gap: 4px;
-  padding: 2px 7px;
+  line-height: 1.2;
+  padding: 3px 7px;
 }
 
 .space-chip.is-accent {
@@ -374,10 +390,17 @@ onMounted(() => {
 
 .listed-check {
   align-items: center;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   color: var(--ui-text-muted);
+  cursor: pointer;
   display: inline-flex;
   font-size: 12px;
+  font-weight: 500;
   gap: 6px;
+  height: var(--ui-control-h-sm);
+  padding: 0 10px;
 }
 
 .listed-check input {
@@ -387,6 +410,14 @@ onMounted(() => {
 }
 
 .rename-row input {
+  height: var(--ui-control-h-sm);
   max-width: 260px;
+  min-height: var(--ui-control-h-sm);
+}
+
+@media (max-width: 767px) {
+  .space-create-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

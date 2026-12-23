@@ -1,3 +1,5 @@
+import { assertProof, readPolicy, type RegistrationPolicy, type RegistrationProof } from './registration-policy.js';
+import { MemoryRegistrationStore, type prismaRegistrationStore } from './registration-store.js';
 import { assertLoginMethod, assertOwnerLogin, effectiveLoginMethods, ownerLoginAvailability, registrationIsOpen, type LoginMethod } from './login-policy.service.js';
 import { assertOwnedIds, assertQuota, assertSpacePatch, spaceChanges, spaceContext, spaceNotFound, type SpaceContext, type SpacePatch, type SpaceRecord, type SpaceScope } from './space.service.js';
 export type { SpaceContext } from './space.service.js';
@@ -283,6 +285,7 @@ export interface WebAuthnChallengeRecord {
 }
 
 export interface AppConfigRecord {
+  registrationPolicy?: RegistrationPolicy;
   id: number;
   allowRegistration: boolean;
   defaultRole: Role;
@@ -400,6 +403,7 @@ export type MobileBookmarkSaveResult =
   | { status: 'claimed' };
 
 export interface Repository {
+  registration: ReturnType<typeof prismaRegistrationStore>;
   getConfig(): Promise<AppConfigRecord>;
   getAccessPolicy(): Promise<AccessPolicy>;
   updateAccessPolicy(update: (policy: AccessPolicy) => AccessPolicy): Promise<AccessPolicy>;
@@ -417,7 +421,7 @@ export interface Repository {
   findUserById(id: number): Promise<UserRecord | null>;
   findUserByUsername(username: string): Promise<UserRecord | null>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
-  createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>, registration?: boolean): Promise<UserRecord>;
+  createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>, registration?: boolean, proof?: RegistrationProof): Promise<UserRecord>;
   updateUser(id: number, input: Partial<UserRecord>, actorId?: number): Promise<UserRecord>;
   deleteUser(id: number, actorId?: number): Promise<void>;
   revokeUserSessions(id: number, actorId: number): Promise<void>;
@@ -545,6 +549,7 @@ function defaultAuditConfig(): AuditConfigRecord {
 }
 
 export class MemoryRepository implements Repository {
+  registration = new MemoryRegistrationStore();
   users: UserRecord[] = [];
   sites: SiteRecord[] = [];
   spaces: SpaceRecord[] = [];
@@ -707,7 +712,7 @@ export class MemoryRepository implements Repository {
     return this.users.find((user) => user.email === email) || null;
   }
 
-  async createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>, registration = false) {
+  async createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>, registration = false, proof?: RegistrationProof) {
     if (registration && !registrationIsOpen(this.config)) {
       throw Object.assign(new Error('Registration is closed'), { statusCode: 403 });
     }
@@ -716,8 +721,12 @@ export class MemoryRepository implements Repository {
         this.sites.some((site) => site.slug.toLowerCase() === username) || this.spaces.some((space) => space.legacySlug?.toLowerCase() === username)) {
       throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
     }
+    if (registration) {
+      assertProof(readPolicy(this.config), proof);
+      if (proof) this.registration.consume(input.email, proof);
+    }
     const now = new Date();
-    const user: UserRecord = { ...input, ...(registration ? { role: 'user', isOwner: false } : {}), id: nextId(this.users), createdAt: now, updatedAt: now };
+    const user: UserRecord = { ...input, ...(registration ? { role: 'user', isOwner: false, emailVerifiedAt: proof?.digest ? now : null } : {}), id: nextId(this.users), createdAt: now, updatedAt: now };
     this.users.push(user);
     this.sites.push(defaultSite(user.id, user.username));
     this.addInitialSpace(user.id, user.displayName, Boolean(user.isOwner));
@@ -729,6 +738,7 @@ export class MemoryRepository implements Repository {
     if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
     if (actorId !== undefined) assertUserManagement(this.users.find((item) => item.id === actorId) ?? null, user, input);
     assertAdminSurvives(user, input, this.activeAdminCount());
+    if (input.email && input.email.toLowerCase() !== user.email.toLowerCase()) user.emailVerifiedAt = null;
     Object.assign(user, input, { updatedAt: new Date() });
     if (input.status === 'disabled') {
       this.sessions = this.sessions.filter((session) => session.userId !== id);

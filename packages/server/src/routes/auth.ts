@@ -1,3 +1,5 @@
+import { checkRegistration, registrationFields, registrationRoutes } from './registration.js';
+import { readPolicy } from '../services/registration-policy.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../types.js';
@@ -17,10 +19,11 @@ const authSchema = z.object({
   password: z.string().min(1),
   bootstrapToken: z.string().optional(),
 });
-const registrationSchema = authSchema.extend({ email: z.string().email() });
+const registrationSchema = authSchema.extend({ ...registrationFields, emailCode: z.string().trim().regex(/^\d{6}$/).optional() });
 const loginPolicySchema = z.object({ loginMethods: z.array(z.enum(loginMethods)).min(1).max(2) }).strict();
 
 export async function authRoutes(app: FastifyInstance, services: AppServices) {
+  await registrationRoutes(app, services);
   app.post('/api/auth/setup', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
     const input = authSchema.parse(request.body);
     assertBootstrapToken(services.bootstrapToken, input.bootstrapToken);
@@ -36,7 +39,8 @@ export async function authRoutes(app: FastifyInstance, services: AppServices) {
     if (!registrationIsOpen(config)) throw Object.assign(new Error('Registration is closed'), { statusCode: 403 });
     const input = registrationSchema.parse(request.body);
     assertStrongPassword(input.password);
-    const user = await registerUser(services.repo, input);
+    const proof = await checkRegistration(services, readPolicy(config), input, request);
+    const user = await registerUser(services.repo, input, proof);
     await recordUserCreation(services, request, user, 'registration');
     return sendOk(reply, { user: publicUser(user) });
   });
@@ -76,7 +80,9 @@ export async function authRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/auth/session', async (request, reply) => {
     const user = await resolveUser(request, services);
     const config = await services.repo.getConfig();
+    const policy = readPolicy(config);
     return sendOk(reply, {
+      registration: { inviteOnly: policy.inviteOnly, verifyEmail: policy.verifyEmail, turnstileSiteKey: policy.turnstile ? policy.widget?.siteKey : undefined },
       authenticated: Boolean(user),
       setupRequired: !config.initializedAt,
       allowRegistration: config.allowRegistration,

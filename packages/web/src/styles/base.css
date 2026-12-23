@@ -78,11 +78,14 @@ a {
   border-radius: var(--ui-radius-sm);
   color: var(--ui-accent-ink);
   display: inline-flex;
+  font-size: 13.5px;
   font-weight: 600;
   gap: 8px;
   justify-content: center;
+  line-height: 1;
   min-height: var(--ui-control-h);
   padding: 0 16px;
+  white-space: nowrap;
 }
 
 .button:hover,
@@ -142,6 +145,7 @@ a {
   border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text);
+  font-size: 13.5px;
   min-height: var(--ui-control-h);
   padding: 9px 12px;
   width: 100%;
@@ -166,6 +170,8 @@ a {
   border: 1px solid;
   border-radius: var(--ui-radius-sm);
   font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
   padding: 10px 12px;
 }
 

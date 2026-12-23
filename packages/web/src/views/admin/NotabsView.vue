@@ -355,7 +355,7 @@ onMounted(load);
           <span>{{ t('notabs.visibility') }}</span>
           <span>{{ t('notabs.folders') }}</span>
           <span>{{ t('notabs.bookmarks') }}</span>
-          <span>{{ t('notabs.actions') }}</span>
+          <span class="col-right">{{ t('notabs.actions') }}</span>
         </div>
         <SortableList :disabled="!sortMode" :aria-label="t('notabs.sortAria')" @reorder="reorderDraft">
           <article
@@ -456,6 +456,10 @@ onMounted(load);
   min-width: 780px;
 }
 
+.col-right {
+  text-align: right;
+}
+
 .notab-visibility-hint {
   color: var(--admin-text-muted);
   font-size: 12px;
@@ -469,8 +473,9 @@ onMounted(load);
   color: var(--text);
   font: inherit;
   font-size: 13px;
-  min-height: 32px;
-  padding: 4px 8px;
+  height: var(--ui-control-h-sm);
+  min-height: var(--ui-control-h-sm);
+  padding: 0 8px;
   width: 100%;
 }
 
@@ -505,16 +510,24 @@ onMounted(load);
 
 /* The last column also holds the "NoDesk" label, so it is wider than the delete button. */
 .entry-editor-row > .icon-button {
+  height: var(--ui-control-h);
   justify-self: end;
+  width: var(--ui-control-h);
 }
 
-.entry-icon,
+.entry-icon {
+  align-items: center;
+  color: var(--admin-text-muted);
+  display: inline-flex;
+  justify-content: center;
+}
+
 .entry-kind {
   align-items: center;
   color: var(--admin-text-muted);
   display: inline-flex;
   font-size: 12px;
-  justify-content: center;
+  justify-content: flex-end;
 }
 
 .compact-toggle {

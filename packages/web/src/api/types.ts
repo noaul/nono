@@ -112,7 +112,35 @@ export interface LoginPolicyPayload {
   ownerPasskeyAvailable: boolean;
 }
 
+export interface RegistrationOptions {
+  inviteOnly: boolean;
+  verifyEmail: boolean;
+  turnstileSiteKey?: string;
+}
+
+export interface RegistrationPolicySummary {
+  inviteOnly: boolean;
+  verifyEmail: boolean;
+  turnstile: boolean;
+  smtpConfigured: boolean;
+  relayConfigured: boolean;
+  relayFrom?: string;
+  widgetConfigured: boolean;
+  widgetSiteKey?: string;
+}
+
+export interface RegistrationInvite {
+  id: number;
+  email: string | null;
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+  revokedAt: string | null;
+  code?: string;
+}
+
 export interface AdminConfig {
+  registrationPolicy?: RegistrationPolicySummary;
   id?: number;
   allowRegistration: boolean;
   settings?: { theme?: 'light' | 'dark' | 'auto' };
@@ -207,6 +235,7 @@ export interface SessionPayload {
   setupRequired: boolean;
   allowRegistration?: boolean;
   registrationOpen?: boolean;
+  registration?: RegistrationOptions;
   loginMethods?: string[];
   user: User | null;
 }

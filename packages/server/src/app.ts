@@ -129,6 +129,8 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
   const services: AppServices = {
     prisma,
     repo,
+    registrationMail: overrides.registrationMail,
+    turnstileFetch: overrides.turnstileFetch,
     sessionSecret: resolveSessionSecret(overrides.sessionSecret),
     bootstrapToken: resolveBootstrapToken(overrides.bootstrapToken),
     encryptionKey,
@@ -177,7 +179,8 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
         frameAncestors: ["'none'"],
         imgSrc: ["'self'", 'https:', 'http:', 'data:', 'blob:'],
         objectSrc: ["'none'"],
-        scriptSrc: ["'self'"],
+        scriptSrc: ["'self'", 'https://challenges.cloudflare.com'],
+        frameSrc: ["'self'", 'https://challenges.cloudflare.com'],
         scriptSrcAttr: ["'none'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         upgradeInsecureRequests: null,

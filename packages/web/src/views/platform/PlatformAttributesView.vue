@@ -140,33 +140,35 @@ onMounted(() => { void load(); });
           <X :size="15" /> {{ t('common.cancel') }}
         </button>
       </header>
-      <form class="admin-settings-grid" data-testid="attribute-form" @submit.prevent="saveAttribute">
-        <label class="field">
-          <span>{{ t('platform.attributeKey') }}</span>
-          <input
-            v-model="editor.key"
-            data-testid="attribute-key"
-            :disabled="busy || Boolean(editor.editingKey)"
-            placeholder="department"
-            maxlength="64"
-            required
-          />
-        </label>
-        <label class="field">
-          <span>{{ t('platform.attributeLabel') }}</span>
-          <input v-model="editor.label" data-testid="attribute-label" :disabled="busy" maxlength="80" required />
-        </label>
-        <label class="field">
-          <span>{{ t('platform.attributeType') }}</span>
-          <select v-model="editor.type" data-testid="attribute-type" :disabled="busy">
-            <option v-for="option in typeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </label>
-        <label v-if="editor.type === 'enum'" class="field wide">
-          <span>{{ t('platform.attributeOptions') }}</span>
-          <input v-model="editor.optionsText" data-testid="attribute-options" :disabled="busy" placeholder="alpha, beta, ga" required />
-        </label>
-        <div class="field-submit">
+      <form class="attribute-editor-form" data-testid="attribute-form" @submit.prevent="saveAttribute">
+        <div class="admin-settings-grid">
+          <label class="field">
+            <span>{{ t('platform.attributeKey') }}</span>
+            <input
+              v-model="editor.key"
+              data-testid="attribute-key"
+              :disabled="busy || Boolean(editor.editingKey)"
+              placeholder="department"
+              maxlength="64"
+              required
+            />
+          </label>
+          <label class="field">
+            <span>{{ t('platform.attributeLabel') }}</span>
+            <input v-model="editor.label" data-testid="attribute-label" :disabled="busy" maxlength="80" required />
+          </label>
+          <label class="field">
+            <span>{{ t('platform.attributeType') }}</span>
+            <select v-model="editor.type" data-testid="attribute-type" :disabled="busy">
+              <option v-for="option in typeOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+          </label>
+          <label v-if="editor.type === 'enum'" class="field wide">
+            <span>{{ t('platform.attributeOptions') }}</span>
+            <input v-model="editor.optionsText" data-testid="attribute-options" :disabled="busy" placeholder="alpha, beta, ga" required />
+          </label>
+        </div>
+        <div class="admin-section-actions">
           <button
             class="button"
             data-testid="save-attribute"
@@ -191,7 +193,7 @@ onMounted(() => { void load(); });
           <span>{{ t('platform.attributeKey') }}</span>
           <span>{{ t('platform.attributeLabel') }}</span>
           <span>{{ t('platform.attributeType') }}</span>
-          <span>{{ t('platform.colActions') }}</span>
+          <span class="col-right">{{ t('platform.colActions') }}</span>
         </div>
         <div v-for="attr in attributes" :key="attr.key" class="admin-table-row" :data-testid="`attribute-row-${attr.key}`">
           <code :data-label="t('platform.attributeKey')">{{ attr.key }}</code>
@@ -215,14 +217,19 @@ onMounted(() => { void load(); });
 </template>
 
 <style scoped>
-.field-submit {
-  align-items: end;
-  display: flex;
+.attribute-editor-form {
+  display: grid;
+  gap: 14px;
 }
 
 .attr-table .admin-table-head,
 .attr-table .admin-table-row {
   grid-template-columns: minmax(130px, 0.9fr) minmax(150px, 1fr) minmax(150px, 1.2fr) 96px;
+  min-width: 560px;
+}
+
+.col-right {
+  text-align: right;
 }
 
 .attr-options {
@@ -230,8 +237,9 @@ onMounted(() => { void load(); });
   margin-left: 4px;
 }
 
-.row-actions {
-  display: flex;
-  gap: 6px;
+@media (max-width: 767px) {
+  .attr-table .admin-table-row {
+    min-width: 0;
+  }
 }
 </style>

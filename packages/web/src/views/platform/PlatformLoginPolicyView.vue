@@ -245,9 +245,16 @@ onMounted(() => { void load(); });
   padding-left: 18px;
 }
 
-.theme-row,
-.revoke-row {
+.theme-row {
   align-items: end;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(200px, 320px) auto;
+  justify-content: start;
+}
+
+.revoke-row {
+  align-items: center;
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(200px, 320px) auto;

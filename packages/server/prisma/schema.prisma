@@ -422,6 +422,7 @@ model ApiToken {
 }
 
 model AppConfig {
+  registrationPolicy Json @default("{}")
   id                Int     @id @default(1)
   allowRegistration Boolean @default(false)
   defaultRole       String  @default("user")
@@ -710,4 +711,24 @@ model McpGrant {
   createdAt    DateTime  @default(now())
 
   @@index([userId, expiresAt])
+}
+
+model RegistrationCode {
+  addressHash String   @id
+  digest      String
+  sentAt      DateTime
+  expiresAt   DateTime
+  attempts    Int      @default(0)
+
+  @@index([expiresAt])
+}
+
+model RegistrationInvite {
+  id        Int       @id @default(autoincrement())
+  digest    String    @unique
+  email     String?
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
 }

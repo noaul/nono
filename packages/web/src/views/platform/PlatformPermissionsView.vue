@@ -167,8 +167,8 @@ onMounted(() => { void load(); });
       <div class="admin-table mobile-card-table matrix-table">
         <div class="admin-table-head">
           <span>{{ t('platform.colUser') }}</span>
-          <span v-for="perm in PLATFORM_PERMISSION_ITEMS" :key="perm.key">{{ t(perm.labelKey) }}</span>
-          <span>{{ t('platform.colActions') }}</span>
+          <span v-for="perm in PLATFORM_PERMISSION_ITEMS" :key="perm.key" class="col-center">{{ t(perm.labelKey) }}</span>
+          <span class="col-right">{{ t('platform.colActions') }}</span>
         </div>
         <div v-for="admin in adminUsers" :key="admin.id" class="admin-table-row" :data-testid="`admin-matrix-row-${admin.id}`">
           <div :data-label="t('platform.colUser')">
@@ -184,7 +184,7 @@ onMounted(() => { void load(); });
               @change="toggleAdminPerm(admin.id, perm.key)"
             />
           </label>
-          <div :data-label="t('platform.colActions')">
+          <div class="row-actions" :data-label="t('platform.colActions')">
             <button
               v-if="auth.isPlatformOwner && !admin.isOwner"
               class="button secondary compact"
@@ -235,12 +235,21 @@ onMounted(() => { void load(); });
 
 .matrix-table .admin-table-head,
 .matrix-table .admin-table-row {
-  grid-template-columns: minmax(170px, 1.4fr) repeat(3, minmax(90px, 0.7fr)) 100px;
+  grid-template-columns: minmax(180px, 1.4fr) repeat(3, minmax(96px, 0.7fr)) 104px;
+  min-width: 640px;
+}
+
+.col-center {
+  text-align: center;
+}
+
+.col-right {
+  text-align: right;
 }
 
 .matrix-check {
   align-items: center;
-  display: inline-flex;
+  display: flex;
   justify-content: center;
 }
 
@@ -266,7 +275,9 @@ onMounted(() => { void load(); });
 }
 
 .inspect-select {
-  max-width: 240px;
+  height: var(--ui-control-h-sm);
+  max-width: 260px;
+  min-height: var(--ui-control-h-sm);
 }
 
 .effective-grid {
@@ -276,6 +287,7 @@ onMounted(() => { void load(); });
 }
 
 .effective-card {
+  align-content: start;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
@@ -314,6 +326,17 @@ onMounted(() => { void load(); });
 .effective-limit {
   color: var(--ui-text);
   font-size: 16px;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .matrix-table .admin-table-row {
+    min-width: 0;
+  }
+
+  .matrix-check {
+    justify-content: flex-start;
+  }
 }
 </style>

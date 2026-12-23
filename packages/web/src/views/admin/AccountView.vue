@@ -473,8 +473,8 @@ onMounted(() => {
             <Plus :size="17" /> {{ isCreatingToken ? t('common.saving') : t('tokens.create') }}
           </button>
         </form>
-        <div class="token-list">
-          <EmptyState v-if="!tokens.length" :title="t('tokens.emptyTitle')" :description="t('tokens.emptyBody')" />
+        <EmptyState v-if="!tokens.length" :title="t('tokens.emptyTitle')" :description="t('tokens.emptyBody')" />
+        <div v-else class="token-list">
           <article v-for="token in tokens" :key="token.id" class="token-row">
             <span class="security-row-icon"><KeyRound :size="17" /></span>
             <div class="security-row-main">
@@ -669,27 +669,28 @@ onMounted(() => {
   align-items: end;
   display: grid;
   gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: minmax(160px, 1.35fr) repeat(3, minmax(120px, 1fr)) auto;
 }
 
 .token-create-button {
-  min-height: 40px;
+  min-height: var(--ui-control-h);
 }
 
 .token-list {
-  border-top: 1px solid var(--admin-border);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
   display: grid;
-  margin-top: 14px;
-  padding-top: 6px;
+  overflow: hidden;
 }
 
 .token-row {
   align-items: center;
+  background: var(--admin-surface-elevated);
   display: grid;
-  gap: 10px;
+  gap: 12px;
   grid-template-columns: 36px minmax(0, 1fr) auto;
-  min-height: 54px;
-  padding: 7px 0;
+  min-height: 58px;
+  padding: 9px 11px;
 }
 
 .token-row + .token-row {
@@ -750,6 +751,17 @@ onMounted(() => {
   overflow-wrap: anywhere;
   padding: 13px;
   user-select: all;
+}
+
+@media (max-width: 960px) {
+  .token-create-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .token-create-button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }
 
 @media (max-width: 640px) {

@@ -1,3 +1,5 @@
+import { assertProof, readPolicy } from './registration-policy.js';
+import { consumeRegistration, prismaRegistrationStore } from './registration-store.js';
 import { assertLoginMethod, assertOwnerLogin, effectiveLoginMethods, ownerLoginAvailability, registrationIsOpen } from './login-policy.service.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { createPrismaClient } from './prisma-client.js';
@@ -30,6 +32,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
   }
 
   return {
+    registration: prismaRegistrationStore(prisma),
     async getConfig() {
       return (await prisma.appConfig.upsert({
         where: { id: 1 },
@@ -237,14 +240,17 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     async findUserByEmail(email) {
       return (await prisma.user.findUnique({ where: { email } })) as any;
     },
-    async createUser(input, registration) {
+    async createUser(input, registration, proof) {
       return prisma.$transaction(async (transaction) => {
         await lockUserManagement(transaction);
         if (registration) {
+          await transaction.$queryRaw`SELECT "id" FROM "AppConfig" WHERE "id" = 1 FOR UPDATE`;
           const config = await transaction.appConfig.findUnique({ where: { id: 1 } });
-          if (!registrationIsOpen(config)) {
+          if (!config || !registrationIsOpen(config)) {
             throw Object.assign(new Error('Registration is closed'), { statusCode: 403 });
           }
+          assertProof(readPolicy(config), proof);
+          if (proof) await consumeRegistration(transaction, input.email, proof);
         }
         const slug = input.username;
         const existingUser = await transaction.user.findFirst({ where: { OR: [
@@ -261,6 +267,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
             displayName: input.displayName,
             passwordHash: input.passwordHash,
             role: registration ? 'user' : input.role || 'user',
+            emailVerifiedAt: registration && proof?.digest ? new Date() : null,
             isOwner: !registration && Boolean(input.isOwner),
             llmProvider: input.llmProvider || null,
             llmApiKey: input.llmApiKey || null,
@@ -274,7 +281,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
       });
     },
     async updateUser(id, input, actorId) {
-      if (actorId === undefined && input.role === undefined && input.status === undefined &&
+      if (actorId === undefined && input.email === undefined && input.role === undefined && input.status === undefined &&
         input.isOwner === undefined && input.id === undefined) {
         return (await prisma.user.update({ where: { id }, data: prune(input) as any })) as any;
       }
@@ -284,7 +291,8 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         if (actorId !== undefined) assertUserManagement(await managementUser(transaction, actorId), current, input);
         const activeAdmins = await transaction.user.count({ where: { role: 'admin', status: 'active' } });
         assertAdminSurvives(current, input, activeAdmins);
-        const updated = await transaction.user.update({ where: { id }, data: prune(input) as any });
+        const reset = input.email && input.email.toLowerCase() !== current.email.toLowerCase();
+        const updated = await transaction.user.update({ where: { id }, data: prune(reset ? { ...input, emailVerifiedAt: null } : input) as any });
         if (input.status === 'disabled') {
           await transaction.authSession.deleteMany({ where: { userId: id } });
           await transaction.apiToken.deleteMany({ where: { userId: id } });

@@ -433,78 +433,80 @@ onUnmounted(() => {
       :mode="resolvedMode"
       :tuning="sceneTuning"
     />
-    <div v-if="showSpaceSwitcher && currentSpace" ref="spaceMenuRef" class="public-space-corner" data-testid="public-space-switcher">
-      <button
-        class="portal-corner-link public-space-trigger"
-        data-testid="public-space-trigger"
-        type="button"
-        aria-haspopup="menu"
-        :aria-expanded="spaceMenuOpen"
-        @click="spaceMenuOpen = !spaceMenuOpen"
-      >
-        <Layers3 :size="16" />
-        <span>{{ currentSpace.name }}</span>
-        <ChevronDown :size="14" />
-      </button>
-      <div v-if="spaceMenuOpen" class="public-space-menu" data-testid="public-space-menu" role="menu">
-        <RouterLink
-          v-for="item in availableSpaces"
-          :key="item.id"
-          class="public-space-option"
-          :class="{ 'is-active': item.id === currentSpace.id }"
-          :data-testid="`public-space-option-${item.slug}`"
-          :to="item.path"
-          role="menuitem"
-          @click="spaceMenuOpen = false"
+    <div class="public-top-bar">
+      <div v-if="showSpaceSwitcher && currentSpace" ref="spaceMenuRef" class="public-space-corner" data-testid="public-space-switcher">
+        <button
+          class="portal-corner-link public-space-trigger"
+          data-testid="public-space-trigger"
+          type="button"
+          aria-haspopup="menu"
+          :aria-expanded="spaceMenuOpen"
+          @click="spaceMenuOpen = !spaceMenuOpen"
         >
-          <span>{{ item.name }}</span>
-          <small>/{{ item.slug }}</small>
-          <Check v-if="item.id === currentSpace.id" :size="14" />
-        </RouterLink>
-        <div class="public-space-menu-actions">
-          <button class="public-space-action" data-testid="public-space-copy-link" type="button" @click="void copyCurrentSpaceLink()">
-            <Copy :size="14" /> {{ t('spaces.copyLink') }}
-          </button>
-          <button
-            v-if="canEditAppearance"
-            class="public-space-action"
-            data-testid="public-space-make-default"
-            type="button"
-            @click="void setCurrentSpaceDefault()"
+          <Layers3 :size="16" />
+          <span>{{ currentSpace.name }}</span>
+          <ChevronDown :size="14" />
+        </button>
+        <div v-if="spaceMenuOpen" class="public-space-menu" data-testid="public-space-menu" role="menu">
+          <RouterLink
+            v-for="item in availableSpaces"
+            :key="item.id"
+            class="public-space-option"
+            :class="{ 'is-active': item.id === currentSpace.id }"
+            :data-testid="`public-space-option-${item.slug}`"
+            :to="item.path"
+            role="menuitem"
+            @click="spaceMenuOpen = false"
           >
-            <Star :size="14" /> {{ t('spaces.makeDefault') }}
-          </button>
-          <a v-if="canEditAppearance" class="public-space-action" data-testid="public-space-manage" href="/dashboard/spaces">
-            <Settings :size="14" /> {{ t('spaces.manageSpaces') }}
-          </a>
+            <span>{{ item.name }}</span>
+            <small>/{{ item.slug }}</small>
+            <Check v-if="item.id === currentSpace.id" :size="14" />
+          </RouterLink>
+          <div class="public-space-menu-actions">
+            <button class="public-space-action" data-testid="public-space-copy-link" type="button" @click="void copyCurrentSpaceLink()">
+              <Copy :size="14" /> {{ t('spaces.copyLink') }}
+            </button>
+            <button
+              v-if="canEditAppearance"
+              class="public-space-action"
+              data-testid="public-space-make-default"
+              type="button"
+              @click="void setCurrentSpaceDefault()"
+            >
+              <Star :size="14" /> {{ t('spaces.makeDefault') }}
+            </button>
+            <a v-if="canEditAppearance" class="public-space-action" data-testid="public-space-manage" href="/dashboard/spaces">
+              <Settings :size="14" /> {{ t('spaces.manageSpaces') }}
+            </a>
+          </div>
+          <p v-if="spaceMenuNotice" class="public-space-notice" role="status">{{ spaceMenuNotice }}</p>
         </div>
-        <p v-if="spaceMenuNotice" class="public-space-notice" role="status">{{ spaceMenuNotice }}</p>
       </div>
-    </div>
 
-    <div class="public-corner-actions">
-      <button
-        v-if="canEditAppearance"
-        class="portal-corner-link"
-        data-testid="portal-corner-link"
-        type="button"
-        :aria-label="t('appearance.openLabel')"
-        :aria-expanded="appearanceOpen"
-        @click="appearanceOpen = true"
-      >
-        <Settings :size="17" />
-        <span>{{ t('appearance.entry') }}</span>
-      </button>
-      <a
-        v-else
-        class="portal-corner-link"
-        data-testid="portal-corner-link"
-        :href="appearanceEntryHref"
-        :aria-label="appearanceEntryLabel"
-      >
-        <LogIn :size="17" />
-        <span>{{ appearanceEntryLabel }}</span>
-      </a>
+      <div class="public-corner-actions">
+        <button
+          v-if="canEditAppearance"
+          class="portal-corner-link"
+          data-testid="portal-corner-link"
+          type="button"
+          :aria-label="t('appearance.openLabel')"
+          :aria-expanded="appearanceOpen"
+          @click="appearanceOpen = true"
+        >
+          <Settings :size="17" />
+          <span>{{ t('appearance.entry') }}</span>
+        </button>
+        <a
+          v-else
+          class="portal-corner-link"
+          data-testid="portal-corner-link"
+          :href="appearanceEntryHref"
+          :aria-label="appearanceEntryLabel"
+        >
+          <LogIn :size="17" />
+          <span>{{ appearanceEntryLabel }}</span>
+        </a>
+      </div>
     </div>
 
     <div class="nav-content">

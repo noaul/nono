@@ -35,6 +35,8 @@ export interface AuthUser {
 }
 
 export interface AppServices {
+  registrationMail?: (to: string, code: string) => Promise<void>;
+  turnstileFetch?: typeof fetch;
   prisma: PrismaClient;
   repo: Repository;
   sessionSecret: string;

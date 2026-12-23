@@ -136,26 +136,33 @@ onBeforeUnmount(() => {
 
 .notification-bell-button {
   align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: var(--ui-shadow-sm);
   color: var(--admin-text);
   cursor: pointer;
   display: inline-flex;
-  height: 32px;
+  height: var(--ui-icon-btn);
   justify-content: center;
   padding: 0;
   position: relative;
-  width: 32px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease);
+  width: var(--ui-icon-btn);
 }
 
 .notification-bell-button:hover,
-.notification-bell-button:focus-visible { background: var(--admin-surface-sunken); color: var(--admin-text); outline: none; }
+.notification-bell-button:focus-visible {
+  background: var(--admin-surface-sunken);
+  border-color: var(--ui-border-strong);
+  color: var(--admin-text);
+  outline: none;
+}
 
 .notification-badge {
   align-items: center;
   background: var(--admin-danger);
-  border: 2px solid var(--admin-border);
+  border: 2px solid var(--ui-surface);
   border-radius: 999px;
   color: var(--admin-surface-elevated);
   display: inline-flex;
@@ -166,8 +173,8 @@ onBeforeUnmount(() => {
   min-width: 17px;
   padding: 0 3px;
   position: absolute;
-  right: -4px;
-  top: -4px;
+  right: -5px;
+  top: -5px;
 }
 
 .notification-popover {

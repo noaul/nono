@@ -273,9 +273,19 @@ watch(html, () => {
 </template>
 
 <style scoped>
+.bookmark-transfer-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+
+.bookmark-transfer-panel > .admin-card-head {
+  margin-bottom: 0;
+}
+
 .native-file-input {
   cursor: pointer;
-  padding: 8px;
+  padding: 6px 8px;
 }
 
 .native-file-input::file-selector-button {
@@ -287,7 +297,7 @@ watch(html, () => {
   font: inherit;
   font-weight: 600;
   margin-right: 12px;
-  min-height: 34px;
+  min-height: 30px;
   padding: 0 12px;
 }
 
@@ -296,24 +306,52 @@ watch(html, () => {
   gap: 3px;
 }
 
+.import-preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+
+.import-preview-panel > .import-preview-head {
+  margin-bottom: 0;
+}
+
 .button.compact {
-  min-height: 34px;
+  min-height: 32px;
   padding: 0 10px;
 }
 
 .import-scope-note {
-  background: rgba(245, 158, 11, 0.08);
-  border-top: 1px solid rgba(245, 158, 11, 0.2);
+  background: var(--ui-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 26%, transparent);
+  border-radius: var(--ui-radius-sm);
   color: var(--admin-status-warn);
   font-size: 13px;
   margin: 0;
-  padding: 10px 16px;
+  padding: 10px 14px;
 }
 
 .preview-row {
+  align-items: center;
   cursor: pointer;
-  grid-template-columns: 24px 1fr 1.6fr 1fr;
-  padding-left: calc(16px + var(--import-depth, 0) * 18px);
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 20px minmax(140px, 1fr) minmax(180px, 1.6fr) minmax(110px, 0.9fr);
+  padding-left: calc(14px + var(--import-depth, 0) * 18px);
+}
+
+.preview-row > strong,
+.preview-row > span,
+.preview-row > small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-row > small {
+  color: var(--ui-text-muted);
+  text-align: right;
 }
 
 .preview-row input {
@@ -334,12 +372,13 @@ watch(html, () => {
 
 @media (max-width: 720px) {
   .preview-row {
-    grid-template-columns: 24px minmax(0, 1fr);
+    grid-template-columns: 20px minmax(0, 1fr);
   }
 
   .preview-row > span,
   .preview-row > small {
     grid-column: 2;
+    text-align: left;
   }
 }
 </style>

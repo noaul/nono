@@ -264,12 +264,14 @@ onMounted(() => { void load(); });
 }
 
 .policy-subgrid {
+  align-items: start;
   display: grid;
   gap: 10px;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 
 .quota-field {
+  align-content: start;
   display: grid;
   gap: 6px;
 }

@@ -186,12 +186,14 @@ onMounted(() => { void load(); });
 }
 
 .plan-fields {
+  align-items: start;
   display: grid;
   gap: 10px;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
 .quota-field {
+  align-content: start;
   display: grid;
   gap: 6px;
 }
@@ -205,5 +207,16 @@ onMounted(() => { void load(); });
 .vip-table .admin-table-head,
 .vip-table .admin-table-row {
   grid-template-columns: minmax(180px, 1.3fr) 110px minmax(160px, 1fr);
+  min-width: 480px;
+}
+
+.vip-table .admin-table-row > :last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .vip-table .admin-table-row {
+    min-width: 0;
+  }
 }
 </style>

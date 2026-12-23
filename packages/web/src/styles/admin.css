@@ -347,7 +347,9 @@
    surface; inside the admin topbar they take the admin's solid one. */
 .admin-color-mode,
 .admin-language {
+  --color-mode-blur: none;
   --color-mode-border: var(--ui-border);
+  --color-mode-height: var(--ui-icon-btn);
   --color-mode-hover: var(--ui-surface-sunken);
   --color-mode-popover: var(--ui-surface-raised);
   --color-mode-popover-text: var(--ui-text);
@@ -494,6 +496,12 @@
   margin: 0;
 }
 
+.admin-section-head h2 svg,
+.admin-section-head h3 svg,
+.admin-card-head h2 svg {
+  flex: 0 0 auto;
+}
+
 .admin-card-head h2,
 .admin-card.admin-section > .admin-section-head h2 {
   font-size: 15px;
@@ -606,8 +614,11 @@
 }
 
 .switch-row strong {
+  align-items: center;
   color: var(--ui-text);
+  display: inline-flex;
   font-size: 13px;
+  gap: 6px;
 }
 
 .switch-row small {
@@ -839,6 +850,7 @@
   transition: background-color var(--ui-dur-fast) var(--ui-ease);
 }
 
+.admin-table-row:last-child,
 .sortable-list > .admin-table-row:last-child {
   border-bottom: 0;
 }
@@ -919,6 +931,37 @@
   gap: var(--ui-space-3);
   min-width: 0;
   padding: var(--ui-space-2) var(--ui-space-3);
+}
+
+.duplicate-group {
+  align-items: stretch;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+.duplicate-group + .duplicate-group {
+  margin-top: var(--ui-space-2);
+}
+
+.duplicate-group > strong {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.duplicate-list li {
+  align-items: center;
+  border-top: 1px solid var(--ui-border);
+  display: flex;
+  font-size: 12.5px;
+  gap: var(--ui-space-3);
+  justify-content: space-between;
+  padding-top: var(--ui-space-1);
+}
+
+.duplicate-list small {
+  color: var(--ui-text-muted);
+  flex: 0 0 auto;
+  font-size: 11.5px;
 }
 
 /* ==========================================================================
@@ -1852,7 +1895,7 @@
 
 .admin-state-banner,
 .notice {
-  align-items: flex-start;
+  align-items: center;
   background: var(--ui-info-soft);
   border: 1px solid color-mix(in srgb, var(--ui-info) 25%, transparent);
   border-radius: var(--ui-radius-sm);
@@ -1860,13 +1903,44 @@
   display: flex;
   font-size: 13px;
   gap: var(--ui-space-2);
+  line-height: 1.45;
+  margin: 0;
   padding: var(--ui-space-2) var(--ui-space-3);
 }
 
+.admin-state-banner > svg {
+  color: var(--ui-info);
+  flex: 0 0 auto;
+}
+
+.admin-state-banner--success {
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 26%, transparent);
+}
+
+.admin-state-banner--success > svg {
+  color: var(--ui-success);
+}
+
+.admin-state-banner--warning {
+  background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 28%, transparent);
+}
+
+.admin-state-banner--warning > svg {
+  color: var(--ui-warning);
+}
+
+.admin-state-banner--error,
 .admin-state-banner.error,
 .notice.error {
   background: var(--ui-danger-soft);
-  border-color: color-mix(in srgb, var(--ui-danger) 25%, transparent);
+  border-color: color-mix(in srgb, var(--ui-danger) 28%, transparent);
+  color: var(--ui-danger);
+}
+
+.admin-state-banner--error > svg {
+  color: var(--ui-danger);
 }
 
 .notice strong {

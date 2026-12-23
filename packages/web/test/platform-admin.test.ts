@@ -194,6 +194,54 @@ describe('registration and login flows', () => {
     expect(router.currentRoute.value.path).toBe('/login');
     openWrapper.unmount();
   });
+
+  it('supports invite-only and email verification controls on RegisterView', async () => {
+    const auth = useAuthStore();
+    auth.loaded = true;
+    auth.registrationOpen = true;
+    auth.registration = { inviteOnly: true, verifyEmail: true };
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/register', component: RegisterView },
+        { path: '/login', component: { template: '<main>Login</main>' } },
+      ],
+    });
+    await router.push('/register');
+    await router.isReady();
+
+    apiRequest
+      .mockResolvedValueOnce({ expiresIn: 600, retryAfter: 60 })
+      .mockResolvedValueOnce({ user: { id: 10, username: 'bob_01', email: 'bob@example.test', displayName: 'Bob', role: 'user' } });
+
+    const wrapper = mount(RegisterView, { global: { plugins: [router] } });
+    await wrapper.get('[data-testid="register-username"]').setValue('bob_01');
+    await wrapper.get('[data-testid="register-email"]').setValue('bob@example.test');
+    await wrapper.get('[data-testid="register-password"]').setValue('StrongPass2026');
+    await wrapper.get('[data-testid="register-invite"]').setValue('INVITE-XYZ');
+
+    await wrapper.get('[data-testid="send-email-code"]').trigger('click');
+    await flushPromises();
+    expect(apiRequest).toHaveBeenNthCalledWith(1, '/api/auth/email-code', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'bob@example.test', inviteCode: 'INVITE-XYZ' }),
+    });
+
+    await wrapper.get('[data-testid="register-code"]').setValue('123456');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(apiRequest).toHaveBeenNthCalledWith(2, '/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: 'bob_01',
+        email: 'bob@example.test',
+        password: 'StrongPass2026',
+        inviteCode: 'INVITE-XYZ',
+        emailCode: '123456',
+      }),
+    });
+    wrapper.unmount();
+  });
 });
 
 describe('dual-console routing and role guards', () => {
@@ -478,5 +526,88 @@ describe('platform administration views', () => {
     await flushPromises();
     expect(apiRequest).toHaveBeenCalledWith('/api/admin/users/2/revoke-sessions', { method: 'POST' });
     loginWrapper.unmount();
+  });
+
+  it('PlatformRegistrationView configures protection policy and manages registration invites', async () => {
+    const auth = useAuthStore();
+    auth.user = ownerUser;
+    auth.setupRequired = false;
+    const invites = [
+      { id: 1, email: null, createdAt: '2026-12-23T00:00:00.000Z', expiresAt: '2099-12-30T00:00:00.000Z', usedAt: null, revokedAt: null },
+    ];
+    apiRequest.mockImplementation(async (url: string, options?: { method?: string; body?: string }) => {
+      if (url === '/api/admin/config' && !options?.method) {
+        return {
+          allowRegistration: true,
+          registrationPolicy: {
+            inviteOnly: false,
+            verifyEmail: false,
+            turnstile: false,
+            smtpConfigured: false,
+            relayConfigured: true,
+            relayFrom: 'noreply@example.test',
+            widgetConfigured: false,
+          },
+          settings: { theme: 'auto' },
+        };
+      }
+      if (url === '/api/admin/config' && options?.method === 'PUT') {
+        const body = JSON.parse(options.body || '{}');
+        return {
+          allowRegistration: body.allowRegistration,
+          registrationPolicy: {
+            ...body.registrationPolicy,
+            smtpConfigured: false,
+            relayConfigured: true,
+            relayFrom: 'noreply@example.test',
+            widgetConfigured: false,
+          },
+          settings: { theme: 'auto' },
+        };
+      }
+      if (url === '/api/admin/registration-invites' && !options?.method) return invites;
+      if (url === '/api/admin/registration-invites' && options?.method === 'POST') {
+        const body = JSON.parse(options.body || '{}');
+        return {
+          id: 2,
+          email: body.email ?? null,
+          createdAt: '2026-12-23T01:00:00.000Z',
+          expiresAt: '2099-12-30T01:00:00.000Z',
+          usedAt: null,
+          revokedAt: null,
+          code: 'NEW-INVITE-CODE-123',
+        };
+      }
+      if (url === '/api/admin/registration-invites/1' && options?.method === 'DELETE') return { ok: true };
+      throw new Error(`Unexpected request: ${url}`);
+    });
+
+    const wrapper = mount(PlatformRegistrationView);
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="mail-delivery-panel"]').text()).toContain('noreply@example.test');
+
+    await wrapper.get('[data-testid="policy-invite-only"]').setValue(true);
+    await wrapper.get('[data-testid="policy-verify-email"]').setValue(true);
+    await wrapper.get('[data-testid="registration-form"]').trigger('submit');
+    await flushPromises();
+
+    const putCall = apiRequest.mock.calls.find(([url, opts]) => url === '/api/admin/config' && opts?.method === 'PUT');
+    expect(putCall).toBeTruthy();
+    expect(JSON.parse(putCall![1].body)).toEqual({
+      allowRegistration: true,
+      registrationPolicy: { inviteOnly: true, verifyEmail: true, turnstile: false },
+    });
+
+    await wrapper.get('[data-testid="invite-email-input"]').setValue('friend@example.test');
+    await wrapper.get('[data-testid="create-invite-form"]').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="created-invite-code"]').text()).toBe('NEW-INVITE-CODE-123');
+
+    await wrapper.get('[data-testid="revoke-invite-1"]').trigger('click');
+    useConfirm().accept();
+    await flushPromises();
+    expect(apiRequest).toHaveBeenCalledWith('/api/admin/registration-invites/1', { method: 'DELETE' });
+    wrapper.unmount();
   });
 });

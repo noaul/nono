@@ -119,8 +119,8 @@ onBeforeUnmount(() => {
 
 .language-trigger {
   align-items: center;
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: var(--color-mode-blur, blur(18px));
+  backdrop-filter: var(--color-mode-blur, blur(18px));
   background: var(--color-mode-surface, rgba(255, 255, 255, 0.34));
   border: 1px solid var(--color-mode-border, rgba(255, 255, 255, 0.3));
   border-radius: 8px;
@@ -128,9 +128,9 @@ onBeforeUnmount(() => {
   color: inherit;
   display: inline-flex;
   gap: 5px;
-  height: 42px;
+  height: var(--color-mode-height, 42px);
   justify-content: center;
-  padding: 0 11px;
+  padding: 0 10px;
   transition: background-color 0.24s ease, border-color 0.24s ease, transform 0.24s ease;
 }
 

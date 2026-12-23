@@ -5,7 +5,7 @@ import ColorModeControl from '@/components/ColorModeControl.vue';
 import LanguageControl from '@/components/LanguageControl.vue';
 
 const route = useRoute();
-const adminPaths = ['/admin', '/dashboard', '/login', '/register', '/setup'];
+const adminPaths = ['/admin', '/dashboard', '/login', '/register', '/setup', '/oauth/consent'];
 const isAdminRoute = computed(() => (
   route.path === '/admin'
   || route.path.startsWith('/admin/')
@@ -13,7 +13,7 @@ const isAdminRoute = computed(() => (
   || route.path.startsWith('/dashboard/')
 ));
 const showStandaloneModeControl = computed(
-  () => ['/login', '/register', '/setup', '/privacy'].includes(route.path) || route.path.startsWith('/s/'),
+  () => ['/login', '/register', '/setup', '/privacy', '/oauth/consent'].includes(route.path) || route.path.startsWith('/s/'),
 );
 
 watch(
@@ -51,7 +51,9 @@ watch(
 
 <style>
 .standalone-color-mode {
+  --color-mode-blur: none;
   --color-mode-border: var(--ui-border);
+  --color-mode-height: var(--ui-icon-btn);
   --color-mode-hover: var(--ui-surface-sunken);
   --color-mode-popover: var(--ui-surface-raised);
   --color-mode-popover-text: var(--ui-text);

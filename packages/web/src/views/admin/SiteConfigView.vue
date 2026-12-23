@@ -312,8 +312,13 @@ function setDefaultSearchEngine(id: string) {
   border-radius: 8px;
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(120px, 0.7fr) 72px minmax(260px, 1.6fr) auto auto 36px;
+  grid-template-columns: minmax(120px, 0.7fr) 72px minmax(260px, 1.6fr) auto auto var(--ui-control-h);
   padding: 12px;
+}
+
+.search-engine-row > .icon-button {
+  height: var(--ui-control-h);
+  width: var(--ui-control-h);
 }
 
 .search-engine-row .field {
@@ -448,7 +453,7 @@ function setDefaultSearchEngine(id: string) {
   }
 
   .search-engine-row {
-    grid-template-columns: minmax(0, 1fr) 72px auto auto 36px;
+    grid-template-columns: minmax(0, 1fr) 72px auto auto var(--ui-control-h);
   }
 
   .engine-template-field {
@@ -468,7 +473,7 @@ function setDefaultSearchEngine(id: string) {
 
   .search-engine-row {
     align-items: stretch;
-    grid-template-columns: minmax(0, 1fr) 64px 36px;
+    grid-template-columns: minmax(0, 1fr) 64px var(--ui-control-h);
   }
 
   .engine-template-field {

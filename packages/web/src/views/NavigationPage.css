@@ -321,14 +321,6 @@
   margin: 2px 10px 4px;
 }
 
-.public-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  justify-content: center;
-  margin-top: 12px;
-}
-
 @media (max-width: 720px) {
   .public-space-corner {
     left: 12px;
@@ -786,13 +778,21 @@ h1 {
 .public-empty-state {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
   justify-content: center;
 }
 
 .public-empty-state p {
   margin: 0;
+}
+
+.public-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 4px;
 }
 
 .external-search-cta {
@@ -907,14 +907,31 @@ h1 {
     width: fit-content;
   }
 
-  .public-corner-actions {
-    justify-content: center;
+  .public-top-bar {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
     margin: 0 auto 18px;
+    padding: 0 calc(var(--public-page-padding-x, 32px) * 0.5);
+    position: relative;
+    width: 100%;
+    z-index: 30;
+  }
+
+  .public-space-corner,
+  .public-corner-actions {
+    left: auto;
+    margin: 0;
     position: relative;
     right: auto;
     top: auto;
     width: fit-content;
     z-index: 30;
+  }
+
+  .public-corner-actions:only-child {
+    margin: 0 auto;
   }
 
   .portal-corner-link span {
