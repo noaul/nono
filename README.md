@@ -12,7 +12,9 @@ NoNo 是可以自托管的多用户书签导航和 NoDesk 工作台。站长在 
 | `/alice` | 用户 alice 的当前默认空间 |
 | `/alice/1`、`/alice/2`、`/alice/work` | 原始空间、自动编号的新空间和自定义短名空间 |
 | `/dashboard/spaces` | 创建、切换、重命名、设为默认、设置可见性和归档 |
-| `/dashboard/connections` | 查看和撤销 MCP 授权、管理扩展令牌和 AI 配置 |
+| `/dashboard/account#splash` | 集中设置各空间开屏和访问密码 |
+| `/dashboard/account#mcp` | 查看和撤销 MCP 授权、管理 AI 配置 |
+| `/dashboard/account#extension` | 创建和撤销浏览器插件令牌 |
 | `/admin` | 用户、用户组、属性、权限、会员方案、注册、登录和审计 |
 | `/mcp` | 远程书签 MCP，支持读取、收藏和整理 |
 

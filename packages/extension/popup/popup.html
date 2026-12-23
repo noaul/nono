@@ -60,9 +60,9 @@
           <span data-i18n="savedBadge">在图标上标记已收藏的网页</span>
         </label>
 
-        <div class="connection-note">
+        <div class="connection-note hidden">
           <span class="status-dot" aria-hidden="true"></span>
-          <p id="tokenStatus" data-i18n="tokenHint">填入后台创建的 API Token。</p>
+          <p id="tokenStatus" role="status"></p>
         </div>
         <p class="privacy-note" data-i18n="privacyHint">仅在你主动收藏时读取当前网页，并只发送到你配置的 NoNo 服务。</p>
       </section>
@@ -87,6 +87,7 @@
               </div>
             </div>
 
+            <label id="spaceField" class="hidden"><span data-i18n="space">空间</span><select id="spaceSelect"></select></label>
             <div class="destination field-grid">
               <label>NoTab<select id="categorySelect"></select></label>
               <label><span data-i18n="folder">文件夹</span><select id="folderSelect"></select></label>
@@ -132,7 +133,7 @@
           <a href="https://github.com/noaul/nono" target="_blank" rel="noreferrer">GitHub · noaul/nono</a>
         </div>
         <a class="issue-link" href="https://github.com/noaul/nono/issues" target="_blank" rel="noreferrer" data-i18n="feedback">反馈</a>
-        <span id="versionLabel" class="version-label">v0.4.1</span>
+        <span id="versionLabel" class="version-label">v0.7.0</span>
       </footer>
     </main>
     <script type="module" src="popup.js"></script>

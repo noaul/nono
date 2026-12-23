@@ -4,7 +4,7 @@ import { Check, Copy, Link2, Unplug } from '@lucide/vue';
 import { apiRequest } from '@/api/client';
 import { useI18n } from '@/composables/useI18n';
 
-type Connection = { id: string; client: string; spaceId: number; scopes: string[]; expiresAt: string };
+type Connection = { allSpaces?: boolean; id: string; client: string; spaceId: number; scopes: string[]; expiresAt: string };
 const { locale } = useI18n();
 const tr = (zh: string, en: string) => (locale.value === 'zh' ? zh : en);
 const address = ref(location.origin + '/mcp');
@@ -66,9 +66,6 @@ function scopeLabel(scope: string) {
     <header class="admin-section-head">
       <h3><Unplug :size="16" /> {{ tr('书签 MCP 连接', 'Bookmark MCP connections') }}</h3>
     </header>
-    <p class="mcp-description">
-      {{ tr('在支持远程 MCP 的应用中填写此地址，选择 OAuth 登录。每个连接只授权一个空间，切换网页空间不会改变授权。', 'Add this URL in a remote MCP client and choose OAuth. Each connection stays linked to one space.') }}
-    </p>
     <div class="mcp-endpoint-row">
       <code>{{ address }}</code>
       <button class="button secondary compact" type="button" @click="copy">
@@ -80,7 +77,7 @@ function scopeLabel(scope: string) {
       <article v-for="item in items" :key="item.id" class="mcp-item-row">
         <span class="mcp-item-icon"><Link2 :size="16" /></span>
         <div class="mcp-item-main">
-          <strong>{{ item.client }} · {{ spaces[item.spaceId] || '#' + item.spaceId }}</strong>
+          <strong>{{ item.client }} · {{ item.allSpaces ? tr('所有空间', 'All spaces') : spaces[item.spaceId] || '#' + item.spaceId }}</strong>
           <small>{{ item.scopes.map(scopeLabel).join(' · ') }}</small>
         </div>
         <button
@@ -99,12 +96,6 @@ function scopeLabel(scope: string) {
 </template>
 
 <style scoped>
-.mcp-description {
-  color: var(--ui-text-muted);
-  font-size: 12.5px;
-  line-height: 1.55;
-  margin: 0;
-}
 
 .mcp-endpoint-row {
   align-items: center;

@@ -10,9 +10,9 @@ import { assertQuota, type SpaceContext, type SpaceRecord } from '../space.servi
 import { BookmarkToolError, getFolderAccess, inGrantSpace, toolError } from './bookmark-access.js';
 import { folderVersion, moveItem, signMove, verifyMove } from './move-preview.js';
 
-type Grant = SpaceContext & { scopes: string[]; id: string };
+type Grant = SpaceContext & { allSpaces?: boolean; scopes: string[]; id: string };
 type Scope = 'bookmarks:read' | 'bookmarks:write' | 'bookmarks:organize';
-type ToolOperation<T> = (input: T) => Promise<Record<string, unknown>>;
+type ToolOperation<T> = (input: T, context: SpaceContext) => Promise<Record<string, unknown>>;
 
 const idSchema = z.number().int().positive().max(2_147_483_647);
 const tagsSchema = z.array(z.string().max(200)).max(100);
@@ -84,23 +84,36 @@ export function registerBookmarkTools(
   server: McpServer,
   services: AppServices,
   grant: Grant,
-  report?: (name: string, success: boolean) => void,
+  report?: (name: string, success: boolean, spaceId?: number) => void,
 ) {
-  const context: SpaceContext = { userId: grant.userId, spaceId: grant.spaceId };
   const scopes = new Set(grant.scopes);
-  const inSpace = <T>(work: (repo: Repository, space: SpaceRecord) => Promise<T>) => inGrantSpace(services, context, work);
+  const inSpace = <T>(context: SpaceContext, work: (repo: Repository, space: SpaceRecord) => Promise<T>) => inGrantSpace(services, context, work);
 
-  function tool<S extends z.ZodType>(
+  function tool<S extends z.ZodObject>(
     name: string, scope: Scope, description: string, inputSchema: S, operation: ToolOperation<z.output<S>>,
   ) {
     const fullName = `nono_${name}`;
     const readOnlyHint = scope === 'bookmarks:read' || name === 'find_duplicates';
     const destructiveHint = name === 'update_bookmark' || name === 'move_bookmarks';
-    const handler = async (input: z.output<S>) => {
+    const scoped = grant.allSpaces && name !== 'list_spaces';
+    const schema = scoped ? inputSchema.extend({
+      spaceId: idSchema.optional().describe('Target space from nono_list_spaces. Defaults to the current default space.'),
+    }) : inputSchema;
+    const handler = async (args: Record<string, unknown>) => {
+      const { spaceId, ...input } = args;
+      const context: SpaceContext = { userId: grant.userId, spaceId: grant.spaceId };
       let success = false;
       try {
         if (!scopes.has(scope)) throw new BookmarkToolError('SCOPE_REQUIRED', `This tool requires ${scope}.`);
-        const result = await operation(input);
+        if (grant.allSpaces) {
+          const target = await services.repo.getSpace(typeof spaceId === 'number'
+            ? { userId: grant.userId, spaceId } : grant.userId);
+          if (!target || target.archivedAt || target.userId !== grant.userId) {
+            throw new BookmarkToolError('SPACE_NOT_FOUND', 'The space is unavailable.');
+          }
+          context.spaceId = target.id;
+        }
+        const result = await operation(input as z.output<S>, context);
         const data = { spaceId: context.spaceId, ...result };
         success = !Array.isArray(result.results) || result.results.every((item: { status: string }) => item.status !== 'failed');
         return { content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data };
@@ -108,22 +121,30 @@ export function registerBookmarkTools(
         const data = { spaceId: context.spaceId, error: toolError(error) };
         return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(data) }], structuredContent: data };
       } finally {
-        report?.(fullName, success);
+        if (grant.allSpaces) report?.(fullName, success, context.spaceId);
+        else report?.(fullName, success);
       }
     };
     server.registerTool(fullName, {
-      inputSchema: inputSchema as z.ZodType,
+      inputSchema: schema as z.ZodType,
       description,
       annotations: {
         readOnlyHint,
         ...(readOnlyHint ? {} : { destructiveHint, idempotentHint: true }),
         openWorldHint: false,
       },
-    }, (input) => handler(input as z.output<S>));
+    }, (input) => handler(input as Record<string, unknown>));
   }
 
-  tool('get_quota', 'bookmarks:read', 'Show bookmark, folder, and batch capacity for the authorized space.', z.strictObject({}), () =>
-    inSpace(async (repo) => {
+  if (grant.allSpaces) {
+    tool('list_spaces', 'bookmarks:read', 'List available spaces. Pass an id as spaceId on other tools.', z.strictObject({}), async () => ({
+      items: (await services.repo.listSpaces(grant.userId)).filter(space => !space.archivedAt)
+        .map(({ id, name, slug, isDefault }) => ({ id, name, slug, isDefault })),
+    }));
+  }
+
+  tool('get_quota', 'bookmarks:read', 'Show bookmark, folder, and batch capacity for the authorized space.', z.strictObject({}), (_, context) =>
+    inSpace(context, async (repo) => {
       const [{ user, policy }, folders, links] = await Promise.all([
         accountPolicy(repo, context), repo.listFolders(context), repo.listLinks(context),
       ]);
@@ -135,14 +156,14 @@ export function registerBookmarkTools(
       };
     }));
 
-  tool('list_folders', 'bookmarks:read', 'List visible folder IDs and full paths. Use IDs when names are ambiguous.', z.strictObject(pagination), (input) =>
-    inSpace(async (repo, space) => {
+  tool('list_folders', 'bookmarks:read', 'List visible folder IDs and full paths. Use IDs when names are ambiguous.', z.strictObject(pagination), (input, context) =>
+    inSpace(context, async (repo, space) => {
       const { folders, access } = await getFolderAccess(repo, space);
       return page(folders.filter((row) => access.visible(row.id)), input, access.folderView);
     }));
 
-  tool('list_tags', 'bookmarks:read', 'List tags on bookmarks in visible folders.', z.strictObject(pagination), (input) =>
-    inSpace(async (repo, space) => {
+  tool('list_tags', 'bookmarks:read', 'List tags on bookmarks in visible folders.', z.strictObject(pagination), (input, context) =>
+    inSpace(context, async (repo, space) => {
       const { access } = await getFolderAccess(repo, space);
       const counts = new Map<string, number>();
       for (const link of await repo.listLinks(context)) {
@@ -156,8 +177,8 @@ export function registerBookmarkTools(
     }));
 
   tool('list_bookmarks', 'bookmarks:read', 'Browse bookmarks, optionally filtering by a folder and its descendants or an exact tag.',
-    z.strictObject({ ...pagination, ...filters }), (input) =>
-      inSpace(async (repo, space) => {
+    z.strictObject({ ...pagination, ...filters }), (input, context) =>
+      inSpace(context, async (repo, space) => {
         const { access } = await getFolderAccess(repo, space);
         const visible = new Set(access.matching(input.folderId));
         const links = input.tag !== undefined ? await repo.listLinksWithTag(context, input.tag) : await repo.listLinks(context);
@@ -165,8 +186,8 @@ export function registerBookmarkTools(
       }));
 
   tool('search_bookmarks', 'bookmarks:read', 'Search bookmark titles, URLs and descriptions, including Chinese text.',
-    z.strictObject({ ...pagination, ...filters, query: z.string().trim().min(1).max(200) }), (input) =>
-      inSpace(async (repo, space) => {
+    z.strictObject({ ...pagination, ...filters, query: z.string().trim().min(1).max(200) }), (input, context) =>
+      inSpace(context, async (repo, space) => {
         const { access } = await getFolderAccess(repo, space);
         const folderIds = access.matching(input.folderId);
         const limit = (input.offset ?? 0) + (input.limit ?? 25) + 1;
@@ -175,8 +196,8 @@ export function registerBookmarkTools(
       }));
 
   tool('lookup_bookmark', 'bookmarks:read', 'Look for an exact normalized URL in visible folders.',
-    z.strictObject({ ...pagination, ...filters, url: z.string() }), (input) =>
-      inSpace(async (repo, space) => {
+    z.strictObject({ ...pagination, ...filters, url: z.string() }), (input, context) =>
+      inSpace(context, async (repo, space) => {
         const url = urlForTool(input.url);
         const { access } = await getFolderAccess(repo, space);
         const visible = new Set(access.matching(input.folderId));
@@ -185,9 +206,9 @@ export function registerBookmarkTools(
         return page(links.filter((link) => link.url === url && visible.has(link.folderId)), input, access.bookmarkView);
       }));
 
-  async function saveBookmark(input: BookmarkInput) {
+  async function saveBookmark(input: BookmarkInput, context: SpaceContext) {
     const url = urlForTool(input.url);
-    return inSpace(async (repo, space) => {
+    return inSpace(context, async (repo, space) => {
       const { folders, access } = await getFolderAccess(repo, space, true);
       const folderId = input.folderId ?? folders.find((folder) => folder.isInbox)?.id;
       if (folderId !== undefined) access.writable(folderId);
@@ -218,14 +239,14 @@ export function registerBookmarkTools(
   tool('create_bookmark', 'bookmarks:write', 'Save a bookmark to a private folder. Without a folder ID, use the private inbox.', bookmarkInput, saveBookmark);
 
   tool('batch_create_bookmarks', 'bookmarks:write', 'Save 1–10 bookmarks. Each item reports whether it was created, already exists, or failed.',
-    z.strictObject({ bookmarks: z.array(z.union([bookmarkInput, z.unknown()])).min(1).max(10) }), async ({ bookmarks }) => {
-      await inSpace((repo) => checkBatch(repo, context, bookmarks.length));
+    z.strictObject({ bookmarks: z.array(z.union([bookmarkInput, z.unknown()])).min(1).max(10) }), async ({ bookmarks }, context) => {
+      await inSpace(context, (repo) => checkBatch(repo, context, bookmarks.length));
       const results = [];
       for (const [index, input] of bookmarks.entries()) {
         try {
           const bookmark = bookmarkInput.safeParse(input);
           if (!bookmark.success) throw new BookmarkToolError('INVALID_BOOKMARK', 'Provide a URL and supported bookmark fields.');
-          results.push({ index, ...await saveBookmark(bookmark.data) });
+          results.push({ index, ...await saveBookmark(bookmark.data, context) });
         } catch (error) {
           results.push({ index, status: 'failed', error: toolError(error) });
         }
@@ -234,8 +255,8 @@ export function registerBookmarkTools(
     });
 
   tool('create_folder', 'bookmarks:organize', 'Create a private folder. Use a parent folder ID to place it under an existing folder.',
-    z.strictObject({ name: z.string().trim().min(1).max(120), parentId: idSchema.optional() }), (input) =>
-      inSpace(async (repo, space) => {
+    z.strictObject({ name: z.string().trim().min(1).max(120), parentId: idSchema.optional() }), (input, context) =>
+      inSpace(context, async (repo, space) => {
         const { folders, access } = await getFolderAccess(repo, space, true);
         const parentId = input.parentId ?? null;
         if (parentId !== null) access.writable(parentId);
@@ -257,8 +278,8 @@ export function registerBookmarkTools(
       name: z.string().trim().min(1).max(240).optional(),
       description: z.string().max(2000).nullable().optional(),
       tags: tagsSchema.optional(),
-    }), (input) =>
-      inSpace(async (repo, space) => {
+    }), (input, context) =>
+      inSpace(context, async (repo, space) => {
         const { access } = await getFolderAccess(repo, space, true);
         const link = knownBookmark(input.bookmarkId, await repo.getLinksByIds(context, [input.bookmarkId]), access.visible);
         access.writable(link.folderId);
@@ -275,13 +296,13 @@ export function registerBookmarkTools(
 
   tool('move_bookmarks', 'bookmarks:organize',
     'Preview the impact of moving bookmarks, then commit with the returned token after the user confirms. Both source and destination must be private and unshared.',
-    moveInput, (args) => {
+    moveInput, (args, context) => {
       const parsed = moveAction.safeParse(args);
       if (!parsed.success) throw new BookmarkToolError('INVALID_MOVE_ACTION', 'A preview needs bookmark IDs and a destination. A commit needs only its preview token.');
       const input = parsed.data;
-      return inSpace(async (repo, space) => {
+      return inSpace(context, async (repo, space) => {
         const { access } = await getFolderAccess(repo, space, true);
-        const token = input.action === 'commit' ? verifyMove(services.sessionSecret, grant, input.previewToken) : null;
+        const token = input.action === 'commit' ? verifyMove(services.sessionSecret, { ...context, id: grant.id }, input.previewToken) : null;
         const targetFolderId = input.action === 'preview' ? input.targetFolderId : token!.targetFolderId;
         const ids = input.action === 'preview' ? [...new Set(input.bookmarkIds)] : token!.items.map((item) => item.id);
         await checkBatch(repo, context, ids.length);
@@ -296,7 +317,7 @@ export function registerBookmarkTools(
 
         if (!token) {
           const items = snapshots.map((item, index) => ({ ...item, sortOrder: createSortOrder(index) }));
-          const preview = signMove(services.sessionSecret, grant, { targetFolderId, target: targetVersion, items });
+          const preview = signMove(services.sessionSecret, { ...context, id: grant.id }, { targetFolderId, target: targetVersion, items });
           return {
             ...preview,
             targetFolder: access.folderView(target),
@@ -324,8 +345,8 @@ export function registerBookmarkTools(
     });
 
   tool('find_duplicates', 'bookmarks:organize', 'List groups of visible bookmarks with the same normalized URL. Each group includes its count and up to 10 examples.',
-    z.strictObject(pagination), (input) =>
-      inSpace(async (repo, space) => {
+    z.strictObject(pagination), (input, context) =>
+      inSpace(context, async (repo, space) => {
         const { access } = await getFolderAccess(repo, space);
         const byUrl = new Map<string, LinkRecord[]>();
         for (const link of await repo.listLinks(context)) {

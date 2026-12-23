@@ -33,11 +33,13 @@ describe('one-click quick save', () => {
 
   it('marks a new bookmark as saved', async () => {
     const chrome = fakeChrome();
+    chrome.local.spaceId = 8;
     const fetch = vi.fn(async () => jsonResponse(200, { code: 0, data: { id: 1, name: 'Article' }, message: '' }));
 
     const outcome = await quickSave(tab, chrome, fetch, () => 1000);
 
     expect(outcome.status).toBe('saved');
+    expect(fetch.mock.calls[0][1].headers['x-space-id']).toBe('8');
     expect(fetch).toHaveBeenCalledWith('https://nono.example/api/admin/links', expect.objectContaining({ method: 'POST' }));
     expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ text: 'OK', tabId: 9 });
     expect(chrome.local[LAST_QUICK_SAVE_KEY]).toMatchObject({ status: 'saved', url: tab.url, at: 1000 });

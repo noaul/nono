@@ -77,7 +77,6 @@ function reasoningLabel(value: string) {
   <div id="llm" class="admin-page-stack llm-settings">
     <AdminStateBanner v-if="message" :message="message" tone="success" />
     <AdminStateBanner v-if="error" :message="error" tone="error" />
-    <AdminStateBanner v-if="loaded" :message="t('llm.keyNotice', { state: hasKey ? t('llm.keyConfigured') : t('llm.keyMissing') })" tone="info" />
 
     <button v-if="!loaded" class="button secondary" data-testid="retry-llm-load" type="button" :disabled="isLoading" @click="load">{{ isLoading ? t('common.loading') : t('common.retry') }}</button>
     <form id="llm-settings-form" class="admin-section" @submit.prevent="save">
@@ -93,10 +92,9 @@ function reasoningLabel(value: string) {
         <div class="field"><label>{{ t('llm.model') }}</label><input v-model="form.model" /></div>
         <div class="field wide">
           <label>{{ t('llm.baseUrl') }}</label>
-          <input v-model="form.baseUrl" data-testid="llm-base-url" type="url" :placeholder="t('llm.baseUrlPlaceholder')" />
-          <small>{{ t('llm.baseUrlHint') }}</small>
+          <input v-model="form.baseUrl" data-testid="llm-base-url" type="url" placeholder="https://api.openai.com/v1" />
         </div>
-        <div class="field"><label>{{ t('llm.apiKey') }}</label><input v-model="form.apiKey" type="password" :placeholder="t('llm.apiKeyPlaceholder')" /></div>
+        <div class="field"><label>{{ t('llm.apiKey') }}</label><input v-model="form.apiKey" type="password" :placeholder="hasKey ? '••••••••' : 'API Key'" /></div>
         <div class="field">
           <label>{{ t('llm.effort') }}</label>
           <select v-model="form.reasoningEffort" data-testid="llm-reasoning-effort">
@@ -105,7 +103,6 @@ function reasoningLabel(value: string) {
             <option value="medium">{{ t('llm.effortMedium') }}</option>
             <option value="high">{{ t('llm.effortHigh') }}</option>
           </select>
-          <small>{{ t('llm.effortHint') }}</small>
         </div>
       </div>
     </form>
@@ -114,6 +111,9 @@ function reasoningLabel(value: string) {
 </template>
 
 <style scoped>
+@media (min-width: 721px) {
+  .admin-settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .admin-section-actions {
   align-items: center;
   display: flex;

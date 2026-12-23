@@ -894,7 +894,6 @@ onBeforeUnmount(() => {
         <h2><Bookmark :size="18" /> {{ t('spaces.emptySpaceTitle') }}</h2>
         <RouterLink class="button secondary compact" to="/dashboard/notabs#new-notab"><Plus :size="15" /> {{ t('notabs.addNotab') }}</RouterLink>
       </div>
-      <p class="row-subtitle" data-testid="first-link-inbox">{{ t('spaces.firstBookmarkHint') }}</p>
       <form class="first-bookmark" @submit.prevent="save">
         <label class="field">
           <span>{{ t('links.name') }}</span>
@@ -1006,7 +1005,6 @@ onBeforeUnmount(() => {
                 v-model="folderEditor.visibility"
                 data-testid="folder-editor-visibility"
                 :disabled="!isCreatingFolder && Boolean(activeFolder?.isInbox)"
-                :title="t('folders.visibilityHint')"
               >
                 <option value="inherited">{{ t('folders.visibilityInherited') }}</option>
                 <option value="public">{{ t('folders.visibilityPublic') }}</option>
@@ -1021,7 +1019,6 @@ onBeforeUnmount(() => {
               <span>{{ t('folders.tagline') }}</span>
               <input v-model="folderEditor.passwordHint" data-testid="folder-editor-hint" maxlength="30" />
             </label>
-            <p class="folder-editor-visibility-note">{{ t('folders.visibilityHint') }}</p>
             <label class="folder-editor-field folder-editor-description">
               <span>{{ t('folders.aiPrompt') }}</span>
               <textarea v-model="folderEditor.description" data-testid="folder-editor-description" maxlength="400" :placeholder="t('folders.aiPromptPlaceholder')" />
@@ -1645,12 +1642,6 @@ onBeforeUnmount(() => {
   grid-column: 1 / -1;
 }
 
-.folder-editor-visibility-note {
-  color: var(--admin-text-muted);
-  font-size: 12px;
-  grid-column: 1 / -1;
-  margin: -4px 0 0;
-}
 
 .folder-editor-description textarea {
   min-height: 68px;

@@ -795,16 +795,16 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     async listTokens(userId) {
       return (await prisma.apiToken.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } })) as any;
     },
-    async createToken(scope, name, expiresAt, scopes = []) {
+    async createToken(scope, name, expiresAt, scopes = [], allSpaces = false) {
       const token = generateApiToken();
       const record = await inSpace(scope, (tx, context) => tx.apiToken.create({
-        data: { ...context, name, tokenHash: hashApiToken(token), tokenPrefix: token.slice(0, 10), expiresAt, scopes },
+        data: { ...context, allSpaces, name, tokenHash: hashApiToken(token), tokenPrefix: token.slice(0, 10), expiresAt, scopes },
       }));
       return { ...record, token };
     },
     async findToken(token) {
       return (await prisma.apiToken.findFirst({
-        where: { tokenHash: hashApiToken(token), user: { status: 'active' }, space: { archivedAt: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+        where: { tokenHash: hashApiToken(token), user: { status: 'active' }, AND: [{ OR: [{ allSpaces: true }, { space: { archivedAt: null } }] }], OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
         include: { user: true },
       })) as any;
     },

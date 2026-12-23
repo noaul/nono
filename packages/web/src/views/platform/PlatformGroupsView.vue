@@ -205,7 +205,6 @@ onMounted(() => { void load(); });
               :max="hardLimits[quota.key]"
               :disabled="busy"
             />
-            <small>{{ t('platform.hardLimitHint', { limit: hardLimits[quota.key] }) }}</small>
           </div>
         </div>
 

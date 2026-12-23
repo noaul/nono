@@ -5,7 +5,7 @@ import { resolveUser } from '../plugins/auth.js';
 import { createNavigationAccessToken, verifyNavigationAccessToken, verifyPassword } from '../utils/crypto.js';
 import type { FolderRecord, LinkRecord, SiteRecord } from '../services/repository.js';
 import { spaceContext, visibleFolders, type SpaceRecord } from '../services/space.service.js';
-import { spaceSite } from '../services/space-site.service.js';
+import { spaceSite, splashEnabled } from '../services/space-site.service.js';
 import { computeAccess } from '../services/access-policy.service.js';
 import { currentSessionId } from '../services/session.service.js';
 import { BING_BACKGROUND, backgroundLocation, dailyBingImageUrl } from '../utils/background.js';
@@ -92,7 +92,7 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
     if (!access.unlocked) {
       return sendOk(reply, { site: publicSite(site), space: summary, spaces: [], folders: [], access });
     }
-    const folders = await navigationFolders(services, space, owner);
+    const folders = await navigationFolders(services, space, owner, access);
     const links = await services.repo.listLinks(context);
     const spaces = (await services.repo.listSpaces(space.userId))
       .filter((item) => !item.archivedAt && (owner || item.listed && item.visibility !== 'private'))
@@ -119,7 +119,7 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
     // Links behind a folder password answer exactly like missing ones, so their ids cannot be probed.
     const context = spaceContext(space);
     const link = await services.repo.getLink(context, numericParam(request));
-    const folders = await navigationFolders(services, space, owner);
+    const folders = await navigationFolders(services, space, owner, access);
     if (!link || !folders.some((folder) => folder.id === link.folderId) || folderLocks(folders).has(link.folderId)) {
       throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     }
@@ -146,10 +146,16 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
         httpOnly: true,
         sameSite: 'lax',
         secure: process.env.NODE_ENV === 'production',
-        maxAge: 60 * 60 * 12,
       },
     );
     return sendOk(reply, { unlocked: true });
+  });
+
+  app.post('/api/navigation/:username/lock', async (request, reply) => {
+    const { space } = await findNavigation(request, services);
+    reply.clearCookie(navigationCookie(space), { path: '/' });
+    if (space.ordinal === 1) reply.clearCookie(NAVIGATION_ACCESS_COOKIE, { path: '/' });
+    return sendOk(reply, { locked: true });
   });
 
   app.get('/api/v1/allsiteandlinks/:username', async (request, reply) => {
@@ -170,7 +176,7 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
         message: '',
       });
     }
-    const folders = await navigationFolders(services, space, owner);
+    const folders = await navigationFolders(services, space, owner, access);
     const linksByFolder = groupLinksByFolder(await services.repo.listLinks(context));
     const lockedBy = folderLocks(folders);
     return reply.send({
@@ -193,7 +199,7 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
     const { site, space, owner } = await findNavigation(request, services);
     const access = navigationAccess(request, site, space, owner, services);
     if (!access.unlocked) throw Object.assign(new Error('Navigation access required'), { statusCode: 403 });
-    const folders = await navigationFolders(services, space, owner);
+    const folders = await navigationFolders(services, space, owner, access);
     const folderId = numericParam(request);
     const folder = folders.find((item) => item.id === folderId);
     if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
@@ -260,9 +266,9 @@ function navigationNotFound() {
   return Object.assign(new Error('Navigation not found'), { statusCode: 404 });
 }
 
-async function navigationFolders(services: AppServices, space: SpaceRecord, owner: boolean) {
+async function navigationFolders(services: AppServices, space: SpaceRecord, owner: boolean, access: ReturnType<typeof navigationAccess>) {
   const folders = await services.repo.listFolders(spaceContext(space));
-  return owner ? folders : visibleFolders(folders, space.visibility);
+  return owner ? folders : visibleFolders(folders, space.visibility, access.required && access.unlocked);
 }
 
 function publicSite(site: SiteRecord) {
@@ -277,6 +283,7 @@ function publicSite(site: SiteRecord) {
     fontColor: site.fontColor,
     searchUrlTemplate: site.searchUrlTemplate,
     localSearchFirst: site.localSearchFirst,
+    splashEnabled: splashEnabled(site),
     settings: publicSettings(site.settings),
     createdAt: site.createdAt,
     updatedAt: site.updatedAt,

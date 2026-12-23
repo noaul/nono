@@ -405,6 +405,7 @@ model TrashItem {
 }
 
 model ApiToken {
+  allSpaces    Boolean   @default(false)
   id          Int       @id @default(autoincrement())
   userId      Int
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -694,6 +695,7 @@ model NoStarVectorSearchConfig {
 }
 
 model McpGrant {
+  allSpaces    Boolean   @default(false)
   id           String    @id
   userId       Int
   spaceId      Int

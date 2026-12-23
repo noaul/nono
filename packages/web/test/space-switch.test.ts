@@ -159,7 +159,7 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     wrapper.unmount();
   });
 
-  it('AccountView binds newly created extension tokens to the chosen space via X-Space-Id', async () => {
+  it('AccountView creates an all-spaces extension token without changing the workspace', async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/admin/spaces') return json(initialSpaces);
       if (url === '/api/admin/account') return json({ llmProvider: 'openai', llmModel: 'gpt-4o-mini', hasLlmApiKey: false });
@@ -179,14 +179,14 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     const wrapper = mount(AccountView);
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Personal');
     await wrapper.get('[data-testid="token-name"]').setValue('Work Ext');
-    await wrapper.get('[data-testid="token-space"]').setValue('20');
+    expect(wrapper.find('[data-testid="token-space"]').exists()).toBe(false);
     await wrapper.get('[data-testid="create-api-token"]').trigger('click');
     await flushPromises();
 
     const createCall = fetchMock.mock.calls.find(([url, init]) => url === '/api/admin/tokens' && init?.method === 'POST');
-    expect((createCall?.[1]?.headers as Record<string, string>)['x-space-id']).toBe('20');
+    expect((createCall?.[1]?.headers as Record<string, string>)['x-space-id']).toBeUndefined();
+    expect(JSON.parse(String(createCall?.[1]?.body)).allSpaces).toBe(true);
     expect(wrapper.get('[data-testid="created-api-token-modal"]').text()).toContain('nono_work_secret');
     wrapper.unmount();
   });

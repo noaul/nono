@@ -84,7 +84,7 @@ export function preferredFolderId(groups, lastFolderId) {
 
 export function buildQuickSavePayload(pageInfo, fields) {
   return {
-    folderId: Number(fields.folderId),
+    ...(fields.folderId === 'inbox' ? {} : { folderId: Number(fields.folderId) }),
     name: String(fields.name || pageInfo.title || new URL(pageInfo.url).hostname).trim(),
     nameMode: fields.nameMode === 'manual' ? 'manual' : 'auto',
     url: pageInfo.url,

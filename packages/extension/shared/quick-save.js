@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { normalizeServerUrl, serverOriginPattern } from './popup-workflow.js';
-import { CONNECTION_KEYS, LAST_QUICK_SAVE_KEY, sameConnection } from './settings-draft.js';
+import { CONNECTION_KEYS, LAST_QUICK_SAVE_KEY, sameConnection, spaceHeaders } from './settings-draft.js';
 
 // The last one-click result, so the popup can explain a "!" badge the next time it opens.
 export { LAST_QUICK_SAVE_KEY };
@@ -36,7 +36,7 @@ export async function quickSave(tab, chromeApi, fetchImpl = fetch, now = () => D
 
   let outcome;
   try {
-    const link = await postBookmark(fetchImpl, serverUrl, token, {
+    const link = await postBookmark(fetchImpl, serverUrl, token, connection, {
       folderId: Number(lastFolderId),
       name: tab.title || new URL(tab.url).hostname,
       nameMode: 'auto',
@@ -71,14 +71,14 @@ export function recentQuickSave(record, now = Date.now(), url = null) {
   return age >= 0 && age <= REPLAY_WINDOW_MS ? record : null;
 }
 
-async function postBookmark(fetchImpl, serverUrl, token, body) {
+async function postBookmark(fetchImpl, serverUrl, token, connection, body) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
     const response = await fetchImpl(`${normalizeServerUrl(serverUrl)}/api/admin/links`, {
       method: 'POST',
       signal: controller.signal,
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: { ...spaceHeaders(connection), authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
     const payload = await response.json().catch(() => null);

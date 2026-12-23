@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Save,
   Shield,
-  ShieldCheck,
   Ticket,
   Trash2,
   UserPlus,
@@ -353,7 +352,6 @@ onMounted(() => { void load(); });
             <input v-model="allowRegistration" data-testid="allow-registration" type="checkbox" :disabled="busy || !auth.isPlatformOwner" />
             <span>
               <strong>{{ t('users.allowRegistration') }}</strong>
-              <small>{{ t('users.registrationHint') }}</small>
             </span>
           </label>
 
@@ -367,7 +365,6 @@ onMounted(() => { void load(); });
             />
             <span>
               <strong>{{ t('signup.inviteOnlyLabel') }}</strong>
-              <small>{{ t('signup.inviteOnlyHint') }}</small>
             </span>
           </label>
 
@@ -381,7 +378,6 @@ onMounted(() => { void load(); });
             />
             <span>
               <strong>{{ t('signup.verifyEmailLabel') }}</strong>
-              <small>{{ t('signup.verifyEmailHint') }}</small>
             </span>
           </label>
 
@@ -395,7 +391,6 @@ onMounted(() => { void load(); });
             />
             <span>
               <strong>{{ t('signup.turnstileLabel') }}</strong>
-              <small>{{ t('signup.turnstileHint') }}</small>
             </span>
           </label>
         </div>
@@ -467,7 +462,6 @@ onMounted(() => { void load(); });
                 />
               </label>
             </div>
-            <small class="policy-hint">{{ t('signup.smtpHint') }}</small>
           </div>
         </div>
 
@@ -522,7 +516,6 @@ onMounted(() => { void load(); });
                 />
               </label>
             </div>
-            <small class="policy-hint">{{ t('signup.turnstileConfigHint') }}</small>
           </div>
         </div>
 
@@ -622,17 +615,6 @@ onMounted(() => { void load(); });
       </div>
     </section>
 
-    <section class="admin-card admin-section">
-      <header class="admin-section-head">
-        <h2><ShieldCheck :size="18" /> {{ t('platform.registrationRulesTitle') }}</h2>
-      </header>
-      <ul class="policy-rules-list">
-        <li>{{ t('platform.registrationRuleAddress') }}</li>
-        <li>{{ t('platform.registrationRuleRole') }}</li>
-        <li>{{ t('signup.ruleVerification') }}</li>
-        <li>{{ t('platform.registrationRuleRate') }}</li>
-      </ul>
-    </section>
   </div>
 </template>
 
@@ -746,11 +728,6 @@ onMounted(() => { void load(); });
   padding-top: 12px;
 }
 
-.policy-hint {
-  color: var(--ui-text-subtle);
-  font-size: 12px;
-  line-height: 1.45;
-}
 
 .invite-create-form {
   align-items: end;
@@ -821,14 +798,6 @@ onMounted(() => { void load(); });
   font-variant-numeric: tabular-nums;
 }
 
-.policy-rules-list {
-  color: var(--ui-text-muted);
-  display: grid;
-  font-size: 13px;
-  gap: 8px;
-  margin: 0;
-  padding-left: 18px;
-}
 
 @media (max-width: 767px) {
   .policy-switch-grid,

@@ -96,7 +96,7 @@ try {
     await fs.copyFile(schema, legacySchema);
     await fs.cp(path.dirname(schema) + '/migrations', path.join(path.dirname(legacySchema), 'migrations'), {
       recursive: true,
-      filter: (source) => !/2026122300[23]000_/.test(source),
+      filter: (source) => !/2026122300[235]000_/.test(source),
     });
     migrate(legacySchema);
     await prisma.$executeRawUnsafe(`
@@ -379,6 +379,22 @@ try {
       assert.ok(await prisma.link.findUnique({ where: { id: work.id } }));
 
       const select = (id: number, payload: Record<string, unknown>) => app.inject({ method: 'PATCH', url: `/api/admin/spaces/${id}`, headers, payload });
+      // The original Site and subsequent JSON appearances have independent guest controls.
+      const putSite = (payload: object) => app.inject({ method: 'PUT', url: '/api/admin/site', headers: scoped, payload });
+      assert.equal((await putSite({ splashEnabled: true, guestAccessEnabled: true, guestAccessPassword: 'TestOnlyGuest' })).statusCode, 200);
+      assert.equal((await select(second.id, { visibility: 'public' })).statusCode, 200);
+      const settings = (await app.inject({ url: '/api/admin/spaces/access', headers })).json().data.items;
+      assert.equal(settings.find(s => s.id === second.id).guestAccessEnabled, true);
+      assert.equal(settings.find(s => s.id === first.id).guestAccessEnabled, false);
+      const guest = await app.inject({ method: 'POST', url: '/api/navigation/owner/unlock?space=2', payload: { password: 'TestOnlyGuest' } });
+      assert.equal(guest.json().data.unlocked, true);
+      const guestCookie = guest.cookies.map(c => c.name + '=' + c.value).join('; ');
+      const guestNav = await app.inject({ url: '/api/navigation/owner?space=2', headers: { cookie: guestCookie } });
+      assert.equal(guestNav.json().data.folders[0].links[0].id, work.id);
+      assert.equal((await select(second.id, { visibility: 'private' })).statusCode, 200);
+      const extension = await app.inject({ method: 'POST', url: '/api/admin/tokens', headers, payload: { name: 'Extension', allSpaces: true } });
+      const multi = { ...scoped, cookie: '', authorization: 'Bearer ' + extension.json().data.token };
+      assert.equal((await app.inject({ url: '/api/admin/links', headers: multi })).json().data[0].id, work.id);
       assert.equal((await select(second.id, { makeDefault: true })).statusCode, 200);
       assert.equal((await app.inject({ url: '/api/navigation/admin' })).json().data.space.id, first.id);
       assert.equal((await app.inject({ url: '/api/navigation/owner', headers })).json().data.space.id, second.id);
@@ -392,8 +408,16 @@ try {
       assert.equal((await app.inject({ method: 'POST', url: `/api/admin/trash/${trashItem.id}/restore`, headers })).statusCode, 404);
       assert.equal((await create({ url: 'https://space.example/replacement' })).statusCode, 200);
       assert.equal((await app.inject({ method: 'POST', url: `/api/admin/trash/${trashItem.id}/restore`, headers: scoped })).statusCode, 409);
+      for (const allSpaces of [true, false]) {
+        await prisma.mcpGrant.create({ data: {
+          id: 'archive-' + allSpaces, userId: owner.id, spaceId: second.id, allSpaces,
+          clientId: 'test', redirectUri: 'https://example.test/', resource: 'https://example.test/mcp',
+          scopes: ['bookmarks:read'], challenge: 'test', expiresAt: new Date(Date.now() + 60000),
+        } });
+      }
       assert.equal((await select(second.id, { archived: true })).statusCode, 200);
       assert.equal((await create(duplicate)).statusCode, 404);
+      assert.deepEqual((await prisma.mcpGrant.findMany({ where: { spaceId: second.id } })).map(g => g.id), ['archive-true']);
       console.log('PASS PostgreSQL space ownership constraints, atomic quota/deduplication, search/tag isolation and fixed default/home/token bindings');
     }
 

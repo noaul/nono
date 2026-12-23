@@ -42,10 +42,10 @@ export function grantStore({ prisma, repo }: AppServices) {
   };
 }
 
-export async function entitled({ repo }: AppServices, grant: Pick<Grant, 'userId' | 'spaceId' | 'scopes'>) {
+export async function entitled({ repo }: AppServices, grant: Pick<Grant, 'userId' | 'spaceId' | 'scopes' | 'allSpaces'>) {
   const user = await repo.findUserById(grant.userId);
   if (!user || user.status === 'disabled') return null;
-  const space = await repo.getSpace({ userId: user.id, spaceId: grant.spaceId });
+  const space = await repo.getSpace(grant.allSpaces ? user.id : { userId: user.id, spaceId: grant.spaceId });
   if (!space || space.archivedAt || space.userId !== user.id) return null;
   const { permissions } = computeAccess(user, await repo.getAccessPolicy());
   if (!permissions['mcp:access'].allowed || !permissions['bookmarks:read'].allowed ||

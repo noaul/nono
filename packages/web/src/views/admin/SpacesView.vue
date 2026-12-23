@@ -152,7 +152,7 @@ onMounted(() => {
           <label class="field">
             <span>{{ t('spaces.slugLabel') }}</span>
             <input v-model="createForm.slug" data-testid="new-space-slug" required :placeholder="t('spaces.slugPlaceholder')" maxlength="40" spellcheck="false" :disabled="busy" />
-            <small class="space-hint">{{ slugInvalid || !createForm.slug.trim() ? t('spaces.slugHint') : spaceAddressPreview }}</small>
+            <small v-if="createForm.slug.trim()" class="space-hint">{{ slugInvalid ? t('spaces.slugHint') : spaceAddressPreview }}</small>
           </label>
         </div>
         <div class="admin-section-actions">

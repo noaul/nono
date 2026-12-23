@@ -166,7 +166,7 @@ defineExpose({
       ref="inputRef"
       :value="modelValue"
       :type="mode === 'password' ? 'password' : 'search'"
-      :autocomplete="mode === 'password' ? 'current-password' : 'off'"
+      autocomplete="off"
       :placeholder="placeholder || (mode === 'password' ? t('search.passwordPlaceholder') : t('search.placeholder'))"
       :aria-label="mode === 'password' ? t('search.passwordAria') : t('search.searchAria')"
       @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)"

@@ -240,7 +240,7 @@ test('adds the first bookmark to the chosen empty space and exports only that sp
   await page.goto('/dashboard/spaces');
   await page.getByTestId('manage-content-20').click();
   await expect(page).toHaveURL(/\/dashboard\/links$/);
-  await expect(page.getByTestId('first-link-inbox')).toBeVisible();
+  await expect(page.getByTestId('empty-space-bookmarks')).toBeVisible();
   await page.getByTestId('new-link-name').fill(link.name);
   await page.getByTestId('new-link-url').fill(link.url);
   await page.getByTestId('save-new-link').click();

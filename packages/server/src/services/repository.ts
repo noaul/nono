@@ -218,6 +218,7 @@ export interface LinkHealthUpdate {
 }
 
 export interface ApiTokenRecord {
+  allSpaces?: boolean;
   id: number;
   userId: number;
   spaceId?: number;
@@ -483,7 +484,7 @@ export interface Repository {
   recordFolderShareView(id: number): Promise<void>;
   deleteFolderShare(scope: SpaceScope, id: number): Promise<boolean>;
   listTokens(userId: number): Promise<ApiTokenRecord[]>;
-  createToken(scope: SpaceScope, name: string, expiresAt?: Date | null, scopes?: string[]): Promise<CreatedApiTokenRecord>;
+  createToken(scope: SpaceScope, name: string, expiresAt?: Date | null, scopes?: string[], allSpaces?: boolean): Promise<CreatedApiTokenRecord>;
   findToken(token: string): Promise<(ApiTokenRecord & { user: UserRecord }) | null>;
   /** Records a use of the token; callers throttle, so this always writes. */
   touchToken(id: number): Promise<void>;
@@ -926,7 +927,7 @@ export class MemoryRepository implements Repository {
 
   private insertFolder(input: Omit<FolderRecord, 'id' | 'createdAt' | 'updatedAt'>) {
     const now = new Date();
-    const folder = { ...input, id: this.nextFolderId++, createdAt: now, updatedAt: now };
+    const folder = { ...input, visibility: input.visibility ?? 'inherited', id: this.nextFolderId++, createdAt: now, updatedAt: now };
     this.folders.push(folder);
     return folder;
   }
@@ -1337,11 +1338,12 @@ export class MemoryRepository implements Repository {
     return this.tokens.filter((token) => token.userId === userId);
   }
 
-  async createToken(scope: SpaceScope, name: string, expiresAt?: Date | null, scopes: string[] = []) {
+  async createToken(scope: SpaceScope, name: string, expiresAt?: Date | null, scopes: string[] = [], allSpaces = false) {
     const context = this.activeSpace(scope);
     const token = generateApiToken();
     const record = {
       id: nextId(this.tokens),
+      allSpaces,
       ...spaceContext(context),
       tokenHash: hashApiToken(token),
       tokenPrefix: token.slice(0, 10),
@@ -1357,7 +1359,7 @@ export class MemoryRepository implements Repository {
   async findToken(token: string) {
     const tokenHash = hashApiToken(token);
     const record = this.tokens.find((item) => item.tokenHash === tokenHash && (!item.expiresAt || item.expiresAt > new Date()));
-    if (!record || !this.spaces.some((space) => this.belongsToSpace(record, space) && !space.archivedAt)) return null;
+    if (!record || (!record.allSpaces && !this.spaces.some((space) => this.belongsToSpace(record, space) && !space.archivedAt))) return null;
     const user = await this.findUserById(record.userId);
     return user && user.status !== 'disabled' ? { ...record, user } : null;
   }

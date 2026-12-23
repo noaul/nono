@@ -163,7 +163,7 @@ describe('space isolation', () => {
     const hiddenChild = await makeFolder(ownerCookie, work.id, { name: 'Hidden child', visibility: 'public', parentId: privateFolder });
     await save(ownerCookie, work.id, { folderId: publicFolder, name: 'Public bookmark' });
     const hiddenLink = await save(ownerCookie, work.id, { folderId: hiddenChild, url: 'https://hidden.example/' });
-    await save(ownerCookie, work.id, { folderId: inherited, url: 'https://inherited.example/' });
+    const inheritedLink = await save(ownerCookie, work.id, { folderId: inherited, url: 'https://inherited.example/' });
     await save(ownerCookie, work.id, { url: 'https://inbox.example/' });
 
     await patch(ownerCookie, work.id, { visibility: 'public', listed: true });
@@ -191,8 +191,68 @@ describe('space isolation', () => {
     expect(permitted.json().data.unlocked).toBe(true);
     const accessCookie = cookie(permitted);
     expect((await app.inject({ url: '/api/navigation/nono?space=work', headers: headers(accessCookie) })).json().data.access.unlocked).toBe(true);
+    const opened = await app.inject({ url: '/api/navigation/nono?space=work', headers: headers(accessCookie) });
+    expect(opened.body).toContain('https://inherited.example/');
+    expect(opened.body).not.toContain('https://inbox.example/');
+    expect(opened.body).not.toContain('https://hidden.example/');
+    expect((await app.inject({ method: 'POST', url: '/api/navigation/nono/links/' + inheritedLink.id + '/click?space=work', headers: headers(accessCookie) })).statusCode).toBe(204);
+    expect(permitted.cookies[0].maxAge).toBeUndefined();
+    const locked = await app.inject({ method: 'POST', url: '/api/navigation/nono/lock?space=work', headers: headers(accessCookie) });
+    expect(locked.cookies.map(c => c.name)).toEqual([permitted.cookies[0].name]);
+    expect(locked.cookies[0].value).toBe('');
     expect((await app.inject({ url: '/api/navigation/admin', headers: headers(accessCookie) })).json().data.access.unlocked).toBe(false);
     expect((await app.inject({ url: '/api/navigation/nono/background?space=work' })).statusCode).toBe(404);
+  });
+
+  it('keeps splash preferences independent and preserves the original password and folder locks', async () => {
+    const initial = (await repo.getSpace(ownerId))!;
+    const work = await makeSpace(ownerCookie, 'Work', 'work');
+    const put = (id: number, payload: object) => app.inject({ method: 'PUT', url: '/api/admin/site', headers: headers(ownerCookie, id), payload });
+    const get = (url: string, session = '') => app.inject({ url, headers: headers(session) });
+    await patch(ownerCookie, initial.id, { visibility: 'public' });
+    await patch(ownerCookie, work.id, { visibility: 'public' });
+    const root = await makeFolder(ownerCookie, initial.id, { name: 'Root', visibility: 'inherited' });
+    const protectedId = await makeFolder(ownerCookie, initial.id, { name: 'Locked', parentId: root, password: 'inner-only' });
+    await save(ownerCookie, initial.id, { folderId: protectedId });
+    await save(ownerCookie, initial.id, { folderId: root, url: 'https://home.example/' });
+    expect((await put(initial.id, { guestAccessEnabled: true })).statusCode).toBe(400);
+    expect((await put(initial.id, { guestAccessEnabled: true, guestAccessPassword: password })).json().data.splashEnabled).toBe(true);
+    expect((await put(work.id, { splashEnabled: false, guestAccessEnabled: true, guestAccessPassword: password })).statusCode).toBe(400);
+    expect((await put(work.id, { splashEnabled: true, guestAccessEnabled: false })).statusCode).toBe(200);
+    const settings = await get('/api/admin/spaces/access', ownerCookie);
+    expect(settings.json().data.items).toMatchObject([
+      { id: initial.id, splashEnabled: true, guestAccessEnabled: true, guestAccessPasswordSet: true },
+      { id: work.id, splashEnabled: true, guestAccessEnabled: false, guestAccessPasswordSet: false },
+    ]);
+    expect(settings.body).not.toContain('Hash');
+    expect((await get('/api/navigation/admin')).json().data.folders).toEqual([]);
+    expect((await get('/api/navigation/nono?space=work')).json().data).toMatchObject({ site: { splashEnabled: true }, access: { required: false, unlocked: true } });
+    const access = cookie(await app.inject({ method: 'POST', url: '/api/navigation/admin/unlock', payload: { password } }));
+    for (const url of ['/api/navigation/admin', '/api/navigation/nono', '/api/v1/allsiteandlinks/nono']) {
+      const nav = await get(url, access);
+      expect(nav.body).toContain('https://home.example/');
+      expect(nav.body).not.toContain(exampleUrl);
+    }
+    expect((await put(initial.id, { splashEnabled: false, guestAccessEnabled: false })).json().data.guestAccessPasswordSet).toBe(true);
+    expect((await get('/api/navigation/admin', access)).json().data.folders).toEqual([]);
+    await put(initial.id, { splashEnabled: true, guestAccessEnabled: true, guestAccessPassword: 'new-password' });
+    expect((await get('/api/navigation/admin', access)).json().data.access.unlocked).toBe(false);
+  });
+
+  it('allows a new extension token to target active spaces of its account only', async () => {
+    const work = await makeSpace(ownerCookie, 'Work');
+    const initial = (await repo.getSpace(ownerId))!;
+    const created = await app.inject({ method: 'POST', url: '/api/admin/tokens', headers: headers(ownerCookie), payload: { name: 'Extension', allSpaces: true } });
+    const authorization = 'Bearer ' + created.json().data.token;
+    const current = async () => (await app.inject({ url: '/api/admin/tokens/current', headers: { authorization } })).json().data;
+    expect((await current()).spaces.map((s: { id: number }) => s.id)).toEqual([initial.id, work.id]);
+    const write = (id: number) => app.inject({ method: 'POST', url: '/api/admin/links', headers: { authorization, 'x-space-id': String(id) }, payload: { url: exampleUrl } });
+    expect((await write(work.id)).statusCode).toBe(200);
+    expect(await repo.listLinks({ userId: ownerId, spaceId: initial.id })).toHaveLength(0);
+    expect((await write((await repo.getSpace(aliceId))!.id)).statusCode).toBe(404);
+    await patch(ownerCookie, work.id, { archived: true });
+    expect((await current()).spaces).toHaveLength(1);
+    expect((await write(work.id)).statusCode).toBe(404);
   });
 
   it('enforces capacity on writes and restores while allowing duplicate retries and cleanup', async () => {

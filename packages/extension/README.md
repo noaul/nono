@@ -2,12 +2,12 @@
 
 NoNo Smart Bookmark 是 [NoNo](https://github.com/noaul/nono) 的 Chrome Manifest V3 扩展。它把用户主动选择的当前网页保存到自托管 NoNo，并提供分类、重复处理和 AI 整理能力。
 
-当前版本：`0.6.0`
+当前版本：`0.7.0`
 
 ## 功能
 
 - 读取当前网页标题、URL、描述、Open Graph 信息和最多 500 个字符的正文摘要。
-- 按 `NoTab -> 文件夹` 选择收藏位置，并记住最近使用的文件夹。
+- 按 `空间 → NoTab → 文件夹` 选择收藏位置，并记住最近使用的文件夹。
 - 右键点击网页中的链接，选择“收藏这条链接到 NoNo（上次文件夹）”。此操作只提交目标网址和目标主机名，不读取来源页的标题、正文或选中文字。
 - 自动压缩冗长网页标题，也可在保存前手动修改名称和描述。
 - 检测重复 URL，可更新已有收藏或明确选择另存一份。
@@ -16,6 +16,7 @@ NoNo Smart Bookmark 是 [NoNo](https://github.com/noaul/nono) 的 Chrome Manifes
 - 中英文界面、连接测试、Token 到期提示、空文件夹和请求超时状态。
 - 弹窗内提供 GitHub 仓库、Issue 反馈入口和当前插件版本。
 - `0.3.1` 将弹窗压缩为 600px 内完整显示的单页布局，并增加圆角裁切与白色半透明磨砂外层。
+- `0.7.0` 支持同一账号的所有可用空间，首次收藏可直接存入空空间的收件箱。旧令牌仍绑定原空间，请在「浏览器插件」中新建令牌。
 - `0.6.0` 随 NoNo 下线稍后阅读，移除保存弹窗中的“加入稍后阅读”选项。
   同版修复：弹窗保存后的 `OK` / `✓` 角标只标在当前标签页，不再留在所有标签页上，并让后台重新查询该网址的收藏状态；切换标签页时迟到的查询结果不会再标到已跳转的页面上，关闭“已收藏角标”、打开 NoNo 自身页面或查询失败时会撤下旧的 `✓`；Chrome 应用商店等无法注入脚本的页面也能按网址和标题保存。
 
@@ -41,11 +42,11 @@ https://your-nono-domain.example/privacy
 
 ## 配置
 
-1. 在 NoNo 书签后台选择目标空间，创建一个专用于插件的 API Token。插件会显示该 Token 绑定的空间编号，收藏只写入该空间。
+1. 在「账户设置 → 浏览器插件」创建专用 API Token，可访问本人所有未归档空间。
 2. 打开插件设置，填写 NoNo 服务地址。
 3. 公网地址必须使用 HTTPS；本地开发可使用 `http://localhost`、`http://127.0.0.1` 或 `http://[::1]`。
 4. 填写 Token，点击“测试连接”或“保存并开始”。
-5. Chrome 会请求访问该 NoNo 服务来源。可保存另一个空间的 Token 切换空间，切换后扩展会清理上次使用的文件夹、收藏结果与角标。
+5. Chrome 会请求访问该 NoNo 服务来源。在收藏弹窗选择目标空间，切换后扩展会清理上次使用的文件夹、收藏结果与角标。
 
 Token 保存在 `chrome.storage.local`。停用设备或卸载插件前，建议在 NoNo 后台撤销对应 Token。
 
@@ -70,8 +71,8 @@ npm run package:extension
 
 ```text
 packages/extension/dist/
-packages/extension/artifacts/nono-quick-bookmark-chrome-v0.6.0/
-packages/extension/artifacts/nono-quick-bookmark-chrome-v0.6.0.zip
+packages/extension/artifacts/nono-quick-bookmark-chrome-v0.7.0/
+packages/extension/artifacts/nono-quick-bookmark-chrome-v0.7.0.zip
 ```
 
 在 `chrome://extensions/` 开启开发者模式，选择“加载已解压的扩展程序”，然后加载 `packages/extension/dist`。

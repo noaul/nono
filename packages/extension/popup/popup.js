@@ -12,7 +12,7 @@ import {
 } from '../shared/popup-workflow.js';
 import { LOCALE_STORAGE_KEY, getLocale, isLocale, localeFromUiLanguage, setLocale, t } from '../shared/i18n.js';
 import { LAST_QUICK_SAVE_KEY, recentQuickSave } from '../shared/quick-save.js';
-import { activateConnection, CONNECTION_DRAFT_KEY, CONNECTION_KEYS, connectionDraft, persistConnectionDraft, sameConnection } from '../shared/settings-draft.js';
+import { activateConnection, CONNECTION_DRAFT_KEY, CONNECTION_KEYS, connectionDraft, persistConnectionDraft, sameConnection, spaceHeaders } from '../shared/settings-draft.js';
 import { SAVED_BADGE_KEY, SAVED_LOOKUP_STALE_MESSAGE } from '../shared/saved-badge.js';
 
 const languageSelect = document.querySelector('#languageSelect');
@@ -42,6 +42,8 @@ const toggleDetailsButton = document.querySelector('#toggleDetails');
 const versionLabel = document.querySelector('#versionLabel');
 const savedBadgeInput = document.querySelector('#savedBadge');
 
+const spaceSelect = document.querySelector('#spaceSelect');
+let spaces = [];
 let config = {};
 let pageInfo = null;
 let pageTabId = null;
@@ -60,6 +62,7 @@ saveButton.addEventListener('click', saveBookmark);
 duplicateActionButton.addEventListener('click', updateDuplicateBookmark);
 analyzeButton.addEventListener('click', analyzeBookmark);
 toggleDetailsButton.addEventListener('click', toggleDetails);
+spaceSelect.addEventListener('change', changeSpace);
 categorySelect.addEventListener('change', () => renderFolderOptions());
 languageSelect?.addEventListener('change', () => changeLanguage(languageSelect.value));
 serverUrlInput.addEventListener('input', scheduleDraftSave);
@@ -136,6 +139,7 @@ async function init() {
         const draft = config[CONNECTION_DRAFT_KEY];
         config = await activateConnection(chrome.storage.local, config, { ...config, spaceId: verified.spaceId }, draft);
       }
+      spaces = verified.spaces;
       renderBoundSpace();
       await prepareQuickSave();
       await showLastQuickSave();
@@ -186,6 +190,7 @@ async function saveSettings() {
 
     const previous = config;
     config = await activateConnection(chrome.storage.local, previous, { ...candidate, spaceId: verified.spaceId });
+    spaces = verified.spaces;
     renderBoundSpace();
     if (!sameConnection(previous, config)) clearBookmarkCache();
     if (previousPattern && previousPattern !== nextPattern) {
@@ -222,19 +227,47 @@ async function testConnection(connection = config) {
       request('/api/auth/session', undefined, 'GET', connection),
       request('/api/admin/tokens/current', undefined, 'GET', connection),
     ]);
-    const spaceId = Number.isSafeInteger(token.spaceId) && token.spaceId > 0 ? token.spaceId : null;
-    const spaceLabel = spaceId ? ` · ${t('boundSpace', { id: spaceId })}` : '';
+    const options = token.allSpaces && Array.isArray(token.spaces) ? token.spaces : [];
+    const previous = config.serverUrl === connection.serverUrl && config.token === connection.token ? config.spaceId : null;
+    const spaceId = options.find(item => item.id === previous)?.id ?? options.find(item => item.isDefault)?.id ??
+      (Number.isSafeInteger(token.spaceId) && token.spaceId > 0 ? token.spaceId : null);
+    const spaceLabel = options.length ? ' · ' + t('allSpaces') : spaceId ? ` · ${t('boundSpace', { id: spaceId })}` : '';
     setTokenStatus(`${session.user?.displayName || session.user?.username || t('connected')} · ${tokenExpiryText(token)}${spaceLabel}`, 'success');
-    return { spaceId };
+    return { spaceId, spaces: options };
   } catch (error) {
     setTokenStatus(error.message || t('connectFailed'), 'error');
     return null;
   }
 }
 
+async function changeSpace() {
+  const spaceId = Number(spaceSelect.value);
+  if (!spaces.some(item => item.id === spaceId) || spaceId === config.spaceId) return;
+  spaceSelect.disabled = true;
+  clearBookmarkCache();
+  try {
+    config = await activateConnection(chrome.storage.local, config, { ...config, spaceId }, config[CONNECTION_DRAFT_KEY]);
+    renderBoundSpace();
+    await refreshFoldersFromButton();
+  } catch (error) {
+    renderBoundSpace();
+    setStatus(error.message || t('refreshFailed'), 'error');
+  } finally {
+    spaceSelect.disabled = false;
+  }
+}
+
 function renderBoundSpace() {
+  document.querySelector('#spaceField').classList.toggle('hidden', !spaces.length);
+  spaceSelect.replaceChildren(...spaces.map(space => {
+    const option = document.createElement('option');
+    option.value = String(space.id);
+    option.textContent = space.isDefault ? space.name : space.name + ' (/' + space.slug + ')';
+    return option;
+  }));
+  spaceSelect.value = String(config.spaceId);
   boundSpaceEl.textContent = config.spaceId ? t('boundSpace', { id: config.spaceId }) : '';
-  boundSpaceEl.classList.toggle('hidden', !config.spaceId);
+  boundSpaceEl.classList.toggle('hidden', !config.spaceId || spaces.length > 0);
 }
 
 function clearBookmarkCache() {
@@ -283,6 +316,10 @@ async function refreshFolders() {
     if (!sameConnection(connection, config)) return;
     links = linkList;
     folderGroups = buildFolderGroups(folderList);
+    if (!folderList.length && spaces.length) {
+      const inbox = { id: 'inbox', name: t('inbox') };
+      folderGroups = [{ category: inbox, folders: [inbox] }];
+    }
     renderCategoryOptions();
   } catch (error) {
     if (!sameConnection(connection, config)) return;
@@ -334,7 +371,7 @@ async function saveBookmark() {
     const payload = buildQuickSavePayload(pageInfo, { folderId, name: nameInput.value, nameMode, description: descriptionInput.value, allowDuplicate: Boolean(duplicateLink) });
     const { existing, ...saved } = await request('/api/admin/links', payload, 'POST', connection);
     if (!sameConnection(connection, config)) return;
-    await rememberFolder(folderId, connection);
+    await rememberFolder(folderId === 'inbox' ? String(saved.folderId) : folderId, connection);
     if (!sameConnection(connection, config)) return;
     if (!links.some((link) => String(link.id) === String(saved.id))) links = [saved, ...links];
     duplicateLink = existing ? saved : findDuplicateLink(links, pageInfo.url);
@@ -550,6 +587,7 @@ async function request(path, body, method = 'POST', connection = config) {
       method,
       signal: controller.signal,
       headers: {
+        ...spaceHeaders(connection),
         authorization: `Bearer ${connection.token}`,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },

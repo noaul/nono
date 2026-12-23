@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { normalizeServerUrl, serverOriginPattern } from './popup-workflow.js';
-import { CONNECTION_KEYS, sameConnection } from './settings-draft.js';
+import { CONNECTION_KEYS, sameConnection, spaceHeaders } from './settings-draft.js';
 
 /** Opt-in: when on, the active tab's URL is looked up on the user's NoNo server. */
 export const SAVED_BADGE_KEY = 'savedBadge';
@@ -40,7 +40,7 @@ export async function refreshSavedBadge(tab, chromeApi, cache, fetchImpl = fetch
   let entry = cache.get(tab.url);
   if (!entry || !sameConnection(settings, entry.connection) || now() - entry.at > CACHE_TTL_MS) {
     try {
-      entry = { link: await lookup(fetchImpl, serverUrl, settings.token, tab.url), at: now(), connection: settings };
+      entry = { link: await lookup(fetchImpl, serverUrl, settings.token, tab.url, settings), at: now(), connection: settings };
     } catch {
       // Lookups overlap as the user switches tabs; a slow answer must not touch a tab that moved on.
       const current = await chromeApi.storage.local.get(keys);
@@ -84,7 +84,7 @@ async function isStillOn(tab, chromeApi) {
   return current?.url === tab.url;
 }
 
-async function lookup(fetchImpl, serverUrl, token, url) {
+async function lookup(fetchImpl, serverUrl, token, url, connection) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -92,7 +92,7 @@ async function lookup(fetchImpl, serverUrl, token, url) {
     const response = await fetchImpl(`${serverUrl}/api/admin/links/lookup`, {
       method: 'POST',
       signal: controller.signal,
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: { ...spaceHeaders(connection), authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ url }),
     });
     const payload = await response.json().catch(() => null);

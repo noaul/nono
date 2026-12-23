@@ -1,14 +1,14 @@
 # 连接书签 MCP
 
-远程入口为 `https://你的域名/mcp`。服务使用 Streamable HTTP，支持 OAuth 授权码、S256 PKCE、单空间授权和立即撤销。客户端应发出 POST 并接受 `application/json` 与 `text/event-stream`。服务采用无状态 JSON 响应。GET 连接未授权时返回 401，授权后返回 405。
+远程入口为 `https://你的域名/mcp`。服务使用 Streamable HTTP，支持 OAuth 授权码、S256 PKCE、账号内多空间授权和立即撤销。客户端应发出 POST 并接受 `application/json` 与 `text/event-stream`。服务采用无状态 JSON 响应。GET 连接未授权时返回 401，授权后返回 405。
 
 ## ChatGPT 网页
 
 1. 在支持自定义应用的账号中启用开发者模式，按所在工作区的应用策略创建远程 MCP 应用。填写服务地址并选择 OAuth。
 2. 服务支持 ChatGPT 官方回调的动态注册，或使用预配置的公共客户端 ID `chatgpt` 和固定回调 `https://chatgpt.com/connector_platform_oauth_redirect`。动态注册只接受单个官方回调及 `none` 客户端认证。
-3. 登录 NoNo，检查当前用户名和申请方，选定空间。读取为必选，收藏与整理分别勾选。初次可只允许读取。
+3. 登录 NoNo，检查当前用户名和申请方。新连接覆盖本人所有未归档空间，包括之后新增的空间。读取为必选，收藏与整理分别勾选。初次可只允许读取。
 4. 试用“查看当前空间的文件夹和容量”。允许写入后可让助手把三个网址存到收件箱，先给出移动预览，确认后再移动。
-5. 在 `/dashboard/connections` 查看并撤销授权。更换目标空间请新建授权。在网页切换空间不会转移现有连接。
+5. 在 `/dashboard/connections` 查看并撤销授权。旧单空间连接保留原权限，重新授权后才能访问所有空间。
 
 [OpenAI 授权指南](https://developers.openai.com/apps-sdk/build/auth/) 介绍了回调形式和客户端要求。企业工作区可能需要管理员开通。
 
@@ -20,7 +20,7 @@ Google Connected Apps 的可用性取决于账号、地区与平台审核。部�
 
 ## 手机和扩展
 
-Android 客户端可接收系统分享的网页地址。先登录，再在分享面板里选择目标空间和文件夹。小米手机若未显示分享目标，检查系统分享列表和应用安装状态。Chrome 扩展在 `/dashboard/account#access` 创建独立、可过期且绑定空间的令牌，配置相同的 HTTPS 服务源。换空间时换令牌。
+Android 客户端可接收系统分享的网页地址。先登录，再在分享面板里选择目标空间和文件夹。小米手机若未显示分享目标，检查系统分享列表和应用安装状态。Chrome 扩展在 `/dashboard/account#extension` 创建独立、可过期的令牌，配置相同的 HTTPS 服务源。在插件中选择目标空间。
 
 若 ChatGPT 或 Gemini 网页没有添加自定义应用的入口，可用桌面 Chrome 扩展。先通过弹窗将一个书签保存到目标文件夹，再右键点击回复中的网址，选择“收藏这条链接到 NoNo（上次文件夹）”。该操作只保存所点链接，不提取对话内容。切换连接后需重新选择文件夹。
 
@@ -28,8 +28,8 @@ Android 客户端可接收系统分享的网页地址。先登录，再在分享
 
 | 权限 | 工具 |
 | --- | --- |
-| `bookmarks:read` | `nono_get_quota`、`nono_list_folders`、`nono_list_tags`、`nono_list_bookmarks`、`nono_search_bookmarks`、`nono_lookup_bookmark` |
+| `bookmarks:read` | `nono_list_spaces`、`nono_get_quota`、`nono_list_folders`、`nono_list_tags`、`nono_list_bookmarks`、`nono_search_bookmarks`、`nono_lookup_bookmark` |
 | `bookmarks:write` | `nono_create_bookmark`、`nono_batch_create_bookmarks` |
 | `bookmarks:organize` | `nono_create_folder`、`nono_update_bookmark`、`nono_move_bookmarks`、`nono_find_duplicates` |
 
-新收藏默认进入私密收件箱。批量新增最多十条，重复网址返回已存在。整理操作需要私密且未分享的目标，移动先预览再提交。授权包含普通私密书签，密码保护的文件夹及其子目录不可见。访问令牌有效 15 分钟，刷新有效期为 30 天。禁用账户、关闭 MCP 权限、归档空间或撤销连接会使后续访问失败。
+新授权可调用 `nono_list_spaces` 获取可用空间，再使用 `spaceId` 指定其他工具的目标。省略时使用当前默认空间。新收藏默认进入私密收件箱。批量新增最多十条，重复网址返回已存在。整理操作需要私密且未分享的目标，移动先预览再提交。授权包含普通私密书签，密码保护的文件夹及其子目录不可见。访问令牌有效 15 分钟，刷新有效期为 30 天。禁用账户、关闭 MCP 权限、撤销连接会使后续访问失败。归档空间不可访问。

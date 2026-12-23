@@ -92,7 +92,7 @@ describe('AccountView security controls', () => {
     const wrapper = mount(AccountView);
     await settle();
 
-    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '访问与集成']);
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '开屏密码', 'MCP', '浏览器插件']);
     expect(wrapper.find('[data-testid="registration-form"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="account-profile-summary"]').text()).toContain('/alice');
     expect(wrapper.get('[data-testid="account-profile-summary"]').text()).toContain('VIP');
@@ -138,8 +138,8 @@ describe('AccountView security controls', () => {
     const wrapper = mount(AccountView);
     await settle();
 
-    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '访问与集成']);
-    expect(wrapper.get('[data-testid="admin-tab-access"]').attributes('aria-selected')).toBe('true');
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '开屏密码', 'MCP', '浏览器插件']);
+    expect(wrapper.get('[data-testid="admin-tab-extension"]').attributes('aria-selected')).toBe('true');
     expect(wrapper.get<HTMLElement>('[data-testid="account-access-card"]').element.style.display).toBe('');
     expect(wrapper.get<HTMLElement>('[data-testid="account-security-card"]').element.style.display).toBe('none');
 
@@ -152,7 +152,7 @@ describe('AccountView security controls', () => {
     const wrapper = mount(AccountView);
     await settle();
 
-    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '访问与集成']);
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '开屏密码', 'MCP', '浏览器插件']);
     expect(wrapper.get<HTMLElement>('[data-testid="account-security-card"]').element.style.display).toBe('');
   });
 
@@ -207,7 +207,7 @@ describe('AccountView security controls', () => {
     expect(wrapper.text()).toContain('Chrome on Windows');
   });
 
-  it('configures the guest homepage password beside the login password', async () => {
+  it('edits all splash settings from one tab', async () => {
     apiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
       if (url === '/api/admin/account') return { llmProvider: 'openai', llmModel: 'saved-model', hasLlmApiKey: false };
       if (url === '/api/admin/account/security') return { passkeys: [], sessions: [] };
@@ -216,17 +216,26 @@ describe('AccountView security controls', () => {
       if (url === '/api/admin/site') return { guestAccessEnabled: false, guestAccessPasswordSet: false };
       throw new Error(`Unexpected request: ${url}`);
     });
+    const original = apiRequest.getMockImplementation()!;
+    apiRequest.mockImplementation(async (url, options) => url === '/api/admin/spaces/access' ? { items: [
+      { id: 1, name: 'Home', isDefault: true, splashEnabled: true, guestAccessEnabled: true, guestAccessPasswordSet: true },
+      { id: 20, name: 'Work', slug: 'work', splashEnabled: false, guestAccessEnabled: false },
+    ] } : original(url, options));
     const wrapper = mount(AccountView);
+    await wrapper.get('#splash-tab').trigger('click');
     await settle();
-
-    await wrapper.get('[data-testid="guest-access-password"]').setValue('nono');
-    await wrapper.get('[data-testid="guest-access-enabled"]').setValue(true);
-    await wrapper.get('.guest-access-section').trigger('submit');
+    const [home, work] = wrapper.findAll('.guest-access-section');
+    expect(home.get('input').element.checked).toBe(true);
+    expect(work.get('[data-testid="guest-access-enabled"]').attributes('disabled')).toBeDefined();
+    await work.get('[data-testid="splash-enabled"]').setValue(true);
+    await work.get('[data-testid="guest-access-enabled"]').setValue(true);
+    await work.get('[data-testid="guest-access-password"]').setValue('nono');
+    await work.trigger('submit');
     await settle();
-
     expect(apiRequest).toHaveBeenCalledWith('/api/admin/site', {
       method: 'PUT',
-      body: JSON.stringify({ guestAccessEnabled: true, guestAccessPassword: 'nono' }),
+      headers: { 'x-space-id': '20' },
+      body: JSON.stringify({ splashEnabled: true, guestAccessEnabled: true, guestAccessPassword: 'nono' }),
     });
   });
 

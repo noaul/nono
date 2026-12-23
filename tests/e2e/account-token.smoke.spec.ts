@@ -76,12 +76,12 @@ test('creates an API token from Account without desktop or mobile overflow', asy
   });
 
   await page.goto('/admin/account#api-tokens');
-  const accessTab = page.getByRole('tab', { name: '访问与集成', exact: true });
+  const accessTab = page.getByRole('tab', { name: '浏览器插件', exact: true });
   const securityTab = page.getByRole('tab', { name: '登录与安全', exact: true });
   await expect(accessTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('account-access-card')).toBeVisible();
   await expect(page.getByTestId('login-devices-section')).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'API Token', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'API Token · 所有空间', exact: true })).toBeVisible();
   await page.getByTestId('create-api-token').click();
   await expect(page.getByTestId('created-api-token-modal')).toContainText('nono_once_secret');
 
@@ -106,8 +106,8 @@ test('creates an API token from Account without desktop or mobile overflow', asy
   await expect(page.getByTestId('login-devices-section')).toBeVisible();
   await expect(page.getByTestId('login-devices-section')).toContainText('Chrome');
   await accessTab.click();
-  await expect(page).toHaveURL(/\/dashboard\/account#access$/);
+  await expect(page).toHaveURL(/\/dashboard\/account#extension$/);
   await expect(accessTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('heading', { name: 'API Token', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'API Token · 所有空间', exact: true })).toBeVisible();
   await expect(page.getByTestId('login-devices-section')).toBeHidden();
 });

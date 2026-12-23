@@ -347,7 +347,6 @@ onMounted(load);
         </div>
       </div>
 
-      <p class="notab-visibility-hint">{{ t('folders.visibilityHint') }}</p>
       <LoadingOverlay v-if="isInitialLoading" :label="t('notabs.loading')" />
       <div v-else class="admin-table notab-table mobile-card-table" :class="{ 'is-sorting': sortMode }">
         <div class="admin-table-head">
@@ -461,11 +460,6 @@ onMounted(load);
   text-align: right;
 }
 
-.notab-visibility-hint {
-  color: var(--admin-text-muted);
-  font-size: 12px;
-  margin: -4px 0 10px;
-}
 
 .notab-visibility-select {
   background: var(--admin-surface-elevated);

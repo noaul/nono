@@ -9,6 +9,7 @@ import { API_TOKEN_SCOPES, DEFAULT_API_TOKEN_SCOPES } from '../../utils/api-toke
 import { numericParam } from '../../utils/route-params.js';
 
 const tokenSchema = z.object({
+  allSpaces: z.boolean().default(false),
   name: z.string().trim().min(1).max(80),
   expiresAt: z.string().datetime().optional().nullable(),
   scopes: z.array(z.enum(API_TOKEN_SCOPES)).min(1).max(API_TOKEN_SCOPES.length).optional(),
@@ -40,10 +41,15 @@ export async function tokenRoutes(app: FastifyInstance, services: AppServices) {
     if (!bearer) throw Object.assign(new Error('Bearer token is required'), { statusCode: 401 });
     const record = await services.repo.findToken(bearer);
     if (!record) throw Object.assign(new Error('Token is invalid or expired'), { statusCode: 401 });
-    return sendOk(reply, {
+    const spaces = record.allSpaces
+      ? (await services.repo.listSpaces(record.userId)).filter(space => !space.archivedAt)
+        .map(({ id, name, slug, isDefault }) => ({ id, name, slug, isDefault }))
+      : undefined;
+    return sendOk(reply.header('cache-control', 'private, no-store'), {
       id: record.id,
       name: record.name,
-      spaceId: record.spaceId,
+      spaceId: spaces?.find(space => space.isDefault)?.id ?? record.spaceId,
+      ...(spaces ? { allSpaces: true, spaces } : {}),
       token: `${record.tokenPrefix}...`,
       scopes: record.scopes,
       expiresAt: record.expiresAt || null,
@@ -60,18 +66,19 @@ export async function tokenRoutes(app: FastifyInstance, services: AppServices) {
     assertFutureExpiry(expiresAt);
     const scopes = input.scopes || DEFAULT_API_TOKEN_SCOPES;
     const space = await selectedSpace(request, services, user);
-    const token = await services.repo.createToken({ userId: user.id, spaceId: space.id }, input.name, expiresAt, scopes);
+    const token = await services.repo.createToken({ userId: user.id, spaceId: space.id }, input.name, expiresAt, scopes, input.allSpaces);
     setAuditContext(request, {
       action: 'create',
       resourceType: 'token',
       resourceId: token.id,
       resourceLabel: token.name,
-      details: { after: { id: token.id, name: token.name, scopes: token.scopes, expiresAt: token.expiresAt || null, createdAt: token.createdAt } },
+      details: { after: { id: token.id, allSpaces: input.allSpaces, name: token.name, scopes: token.scopes, expiresAt: token.expiresAt || null, createdAt: token.createdAt } },
     });
     return sendOk(reply, {
       id: token.id,
       name: token.name,
       spaceId: token.spaceId,
+      ...(token.allSpaces ? { allSpaces: true } : {}),
       token: token.token,
       scopes: token.scopes,
       expiresAt: token.expiresAt || null,
@@ -145,6 +152,7 @@ function publicToken(token: ApiTokenRecord) {
     id: token.id,
     name: token.name,
     spaceId: token.spaceId,
+    ...(token.allSpaces ? { allSpaces: true } : {}),
     token: `${token.tokenPrefix}...`,
     scopes: token.scopes,
     expiresAt: token.expiresAt || null,

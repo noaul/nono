@@ -145,7 +145,6 @@ onMounted(() => { void load(); });
               :max="hardLimits[quota.key]"
               :disabled="!auth.isPlatformOwner || savingTier !== null"
             />
-            <small>{{ t('platform.hardLimitHint', { limit: hardLimits[quota.key] }) }}</small>
           </div>
         </div>
       </form>

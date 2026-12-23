@@ -87,7 +87,7 @@ export const router = createRouter({
         { path: '/dashboard/trash', component: TrashView, meta: { titleKey: 'admin.titleTrash', spaceScoped: true } },
         { path: '/dashboard/notifications', component: NotificationsView, meta: { titleKey: 'admin.titleNotifications' } },
         { path: '/dashboard/account', component: AccountView, meta: { titleKey: 'admin.titleAccount', hashTabs: true } },
-        { path: '/dashboard/connections', redirect: '/dashboard/account#access' },
+        { path: '/dashboard/connections', redirect: '/dashboard/account#mcp' },
         { path: '/dashboard/llm', redirect: '/dashboard/account#llm' },
         { path: '/dashboard/tokens', redirect: '/dashboard/account#api-tokens' },
       ],

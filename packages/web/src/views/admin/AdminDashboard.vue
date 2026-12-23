@@ -656,7 +656,6 @@ onMounted(() => {
             <span class="dashboard-primary-icon"><component :is="shortcut.icon" :size="19" /></span>
             <span class="dashboard-action-copy">
               <strong>{{ t(shortcut.labelKey) }}</strong>
-              <small>{{ t(shortcut.detailKey) }}</small>
             </span>
             <ArrowRight :size="15" />
           </RouterLink>
@@ -673,7 +672,6 @@ onMounted(() => {
               <span class="dashboard-tool-icon"><component :is="shortcut.icon" :size="17" /></span>
               <span class="dashboard-action-copy">
                 <strong>{{ t(shortcut.labelKey) }}</strong>
-                <small>{{ t(shortcut.detailKey) }}</small>
               </span>
               <ArrowRight :size="15" />
             </RouterLink>
@@ -689,7 +687,6 @@ onMounted(() => {
               <span class="dashboard-tool-icon"><component :is="shortcut.icon" :size="17" /></span>
               <span class="dashboard-action-copy">
                 <strong>{{ t(shortcut.labelKey) }}</strong>
-                <small>{{ t(shortcut.detailKey) }}</small>
               </span>
               <ExternalLink :size="15" />
             </a>

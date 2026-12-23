@@ -45,10 +45,49 @@ describe('popup save', () => {
 
     const post = fetch.mock.calls.find(([url, init]) => url.endsWith('/api/admin/links') && init.method === 'POST');
     expect(JSON.parse(post[1].body)).toMatchObject({ url: storeTab.url, folderId: 1 });
-    expect(post[1].headers).not.toHaveProperty('X-Space-Id');
+    expect(post[1].headers['x-space-id']).toBe('7');
     expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ text: 'OK', tabId: 5 });
     expect(chrome.action.setBadgeText.mock.calls.every(([details]) => details.tabId === 5)).toBe(true);
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: SAVED_LOOKUP_STALE_MESSAGE, url: storeTab.url });
+  });
+
+  it('selects a destination, clears stale duplicates and saves to a new empty space', async () => {
+    document.documentElement.innerHTML = await readFile(path.resolve('popup/popup.html'), 'utf8');
+    const tab = { id: 5, url: 'https://page.example/a', title: 'Article' };
+    const stored = { serverUrl: 'https://nono.example', token: 'fixture', spaceId: 1, lastFolderId: '11' };
+    const chrome = {
+      runtime: { getManifest: () => ({ version: '0.7.0' }), sendMessage: vi.fn(async () => undefined) },
+      storage: { local: { get: async () => ({ ...stored }), set: async values => Object.assign(stored, values), remove: async () => {} } },
+      permissions: { contains: async () => true },
+      tabs: { query: async () => [tab], sendMessage: async () => ({ title: tab.title }) },
+      action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
+      i18n: { getUILanguage: () => 'en' },
+    };
+    const fetch = vi.fn(async (url, init) => {
+      const home = init.headers['x-space-id'] === '1';
+      if (url.endsWith('/api/auth/session')) return ok({ user: { username: 'fixture' } });
+      if (url.endsWith('/api/admin/tokens/current')) return ok({ spaceId: 1, allSpaces: true,
+        spaces: [{ id: 1, name: 'Home', isDefault: true }, { id: 2, name: 'Work', slug: 'work' }] });
+      if (url.endsWith('/api/admin/folders')) return ok(home ? [{ id: 11, name: 'Reading' }] : []);
+      if (init.method === 'POST') return ok({ id: 22, folderId: 32, url: tab.url, name: 'Saved' });
+      return ok(home ? [{ id: 9, name: 'Previous', url: tab.url }] : []);
+    });
+    vi.stubGlobal('chrome', chrome);
+    vi.stubGlobal('fetch', fetch);
+    await import('../popup/popup.js');
+    await vi.waitFor(() => expect(document.querySelector('#duplicateMessage').textContent).toContain('Previous'));
+    const picker = document.querySelector('#spaceSelect');
+    expect(picker.options).toHaveLength(2);
+    picker.value = '2';
+    picker.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(document.querySelector('#folderSelect').value).toBe('inbox'));
+    expect(document.querySelector('#duplicateMessage').textContent).toBe('');
+    expect(stored.lastFolderId).toBeNull();
+    document.querySelector('#saveBookmark').click();
+    await vi.waitFor(() => expect(stored.lastFolderId).toBe('32'));
+    const post = fetch.mock.calls.find(([, init]) => init.method === 'POST');
+    expect(post[1].headers['x-space-id']).toBe('2');
+    expect(JSON.parse(post[1].body)).not.toHaveProperty('folderId');
   });
 
   it('keeps the active connection while testing a new token and loads only the new space after saving', async () => {

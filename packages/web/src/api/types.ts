@@ -159,6 +159,7 @@ export interface Site {
   searchUrlTemplate: string;
   localSearchFirst: boolean;
   updatedAt?: string;
+  splashEnabled?: boolean;
   guestAccessEnabled?: boolean;
   guestAccessPasswordSet?: boolean;
   settings?: Record<string, unknown>;
@@ -335,6 +336,7 @@ export interface BookmarkExportSnapshot {
 }
 
 export interface ApiToken {
+  allSpaces?: boolean;
   id: number;
   name: string;
   spaceId?: number;

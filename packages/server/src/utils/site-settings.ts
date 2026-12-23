@@ -263,6 +263,7 @@ export const siteUpdateSchema = z.object({
   fontColor: z.string().trim().max(32).optional(),
   searchUrlTemplate: searchTemplateSchema.optional(),
   localSearchFirst: z.boolean().optional(),
+  splashEnabled: z.boolean().optional(),
   guestAccessEnabled: z.boolean().optional(),
   guestAccessPassword: z.string().min(4, 'Access password must contain at least 4 characters').max(72).optional(),
   settings: z.unknown().transform(normalizeSiteSettings).optional(),

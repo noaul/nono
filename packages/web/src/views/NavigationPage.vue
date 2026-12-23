@@ -3,7 +3,7 @@ import '@/styles/public.css';
 import { dashboardPath } from '@/utils/spaceAddress';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
-import { Activity, ArrowUpRight, Check, ChevronDown, Copy, FolderIcon, Layers3, Link2, LogIn, ServerCog, Settings, Star, Trash2, WalletCards } from '@lucide/vue';
+import { Activity, ArrowUpRight, Check, ChevronDown, Copy, FolderIcon, Layers3, Link2, LockKeyhole, LogIn, ServerCog, Settings, Star, Trash2, WalletCards } from '@lucide/vue';
 import FolderCard from '@/components/FolderCard.vue';
 import SearchBar from '@/components/SearchBar.vue';
 import { apiRequest, buildSearchUrl, jsonBody } from '@/api/client';
@@ -45,6 +45,9 @@ const appearanceOpen = ref(false);
 const appearanceDirty = ref(false);
 const appearancePreview = ref<Site | null>(null);
 const unlocking = ref(false);
+const accessError = ref('');
+const guestPassword = ref('');
+const entered = ref(false);
 const spaceMenuOpen = ref(false);
 const spaceMenuRef = ref<HTMLElement | null>(null);
 const spaceMenuNotice = ref('');
@@ -114,6 +117,8 @@ const {
 const visualSite = computed(() => appearancePreview.value || payload.value?.site || null);
 const accessLocked = computed(() => Boolean(payload.value?.access?.required && !payload.value.access.unlocked));
 const canEditAppearance = computed(() => auth.authenticated && auth.user?.id === payload.value?.site.userId);
+const showWelcome = computed(() => payload.value?.site.splashEnabled && !canEditAppearance.value &&
+  !payload.value.access?.required && !entered.value);
 const {
   resolvedMode,
   activeTheme,
@@ -241,26 +246,33 @@ function onSpaceMenuDocumentClick(event: MouseEvent) {
   }
 }
 
+async function submitGuestPassword() {
+  if (!guestPassword.value || unlocking.value) return;
+  const password = guestPassword.value;
+  guestPassword.value = '';
+  accessError.value = '';
+  unlocking.value = true;
+  try {
+    const opened = await navigation.unlock(username.value, password, spaceSlug.value);
+    if (!opened && accessLocked.value) accessError.value = t('account.wrongPassword');
+  } catch {
+    accessError.value = t('account.unlockFailed');
+  } finally {
+    unlocking.value = false;
+  }
+}
+
+async function lockNavigation() {
+  accessError.value = '';
+  try {
+    await navigation.lock(username.value, spaceSlug.value);
+  } catch {
+    accessError.value = t('account.lockFailed');
+  }
+}
+
 async function submitSearch() {
   const q = query.value.trim();
-  if (accessLocked.value) {
-    if (!q || unlocking.value) return;
-    unlocking.value = true;
-    try {
-      const unlocked = await navigation.unlock(username.value, q, spaceSlug.value);
-      if (unlocked) {
-        query.value = '';
-        debouncedQuery.value = '';
-        return;
-      }
-    } catch {
-      // The locked search box remains a normal web search when unlock is unavailable.
-    } finally {
-      unlocking.value = false;
-    }
-    window.location.href = buildSearchUrl(q, resolveSearchTemplate(payload.value?.site.searchUrlTemplate, searchEngineSettings.value));
-    return;
-  }
   if (!q) return;
   const liveQuery = q.toLocaleLowerCase();
   const hasLocalMatch = searchIndex.value.some((entry) => entry.text.includes(liveQuery));
@@ -377,6 +389,9 @@ onMounted(() => {
   window.addEventListener('resize', updateTabIndicator);
 });
 watch([username, spaceSlug], () => {
+  entered.value = false;
+  guestPassword.value = '';
+  accessError.value = '';
   query.value = '';
   debouncedQuery.value = '';
   selectedCategoryId.value = 'all';
@@ -393,7 +408,13 @@ watch(() => auth.user?.id, (nextId, prevId) => {
   if (nextId !== prevId) void load();
 });
 watch(accessLocked, async (locked) => {
+  guestPassword.value = '';
   if (!locked) return;
+  query.value = '';
+  debouncedQuery.value = '';
+  expandedFolder.value = null;
+  verifying.value = null;
+  selectedCategoryId.value = 'all';
   await nextTick();
   searchBarRef.value?.focus();
 }, { immediate: true });
@@ -429,7 +450,7 @@ onUnmounted(() => {
     v-if="payload"
     class="nav-page public-glass-page"
     @click.capture="guardAppearanceLink"
-    :class="{ 'appearance-editing': appearanceOpen, 'nav-bg-visible': activeBackgroundImage, 'nav-bg-loaded': loadedBackgroundImage && activeBackgroundImage, 'navigation-locked': accessLocked }"
+    :class="{ 'appearance-editing': appearanceOpen, 'nav-bg-visible': activeBackgroundImage, 'nav-bg-loaded': loadedBackgroundImage && activeBackgroundImage, 'navigation-locked': accessLocked || showWelcome }"
     :style="backgroundStyle"
     :data-color-mode="resolvedMode"
     :data-theme-tone="activeTheme?.tone"
@@ -495,6 +516,10 @@ onUnmounted(() => {
       </div>
 
       <div class="public-corner-actions">
+        <button v-if="payload.access?.required && !accessLocked && !canEditAppearance" class="portal-corner-link"
+          type="button" data-testid="lock-navigation" :aria-label="t('account.lock')" @click="lockNavigation">
+          <LockKeyhole :size="17" /><span>{{ t('account.lock') }}</span>
+        </button>
         <button
           v-if="canEditAppearance"
           class="portal-corner-link"
@@ -540,7 +565,13 @@ onUnmounted(() => {
         </component>
       </header>
 
+      <button v-if="showWelcome" class="portal-corner-link enter-space" type="button" data-testid="enter-space" @click="entered = true">
+        {{ t('account.enter') }} <ArrowUpRight :size="16" />
+      </button>
+      <SearchBar v-else-if="accessLocked" ref="searchBarRef" v-model="guestPassword" mode="password" :search-engines="searchEngineSettings"
+        :busy="unlocking" @submit="submitGuestPassword" />
       <SearchBar
+        v-else
         ref="searchBarRef"
         v-model="query"
         :search-engines="searchEngineSettings"
@@ -549,8 +580,9 @@ onUnmounted(() => {
         @engine-change="searchEngineTick++"
       />
 
+      <p v-if="accessError" role="alert" class="access-error">{{ accessError }}</p>
       <Transition name="navigation-reveal">
-        <section v-if="payload && payload.access?.unlocked !== false" class="navigation-reveal-content" :class="{ 'is-organizing': organizing }">
+        <section v-if="payload && !showWelcome && payload.access?.unlocked !== false" class="navigation-reveal-content" :class="{ 'is-organizing': organizing }">
           <p v-if="query.trim()" class="search-result-summary">
             {{ t('nav.localHits', { count: localMatchCount }) }}
           </p>
@@ -653,6 +685,9 @@ onUnmounted(() => {
               <a class="button" :href="dashboardPath('/dashboard/links', currentSpace?.id)">{{ t('spaces.openLinks') }}</a>
               <a class="button secondary" :href="dashboardPath('/dashboard/import', currentSpace?.id)">{{ t('spaces.openImport') }}</a>
             </div>
+          </div>
+          <div v-if="!query.trim() && !foldersWithLinks.length && !canEditAppearance" class="public-empty-state">
+            {{ t('account.noVisibleBookmarks') }}
           </div>
           <div v-if="query.trim() && !foldersWithLinks.length" class="public-empty-state">
             <p>{{ t('nav.noLocalHits') }}</p>

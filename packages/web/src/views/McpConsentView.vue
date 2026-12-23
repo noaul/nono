@@ -11,9 +11,7 @@ const router = useRouter();
 const { locale } = useI18n();
 const tr = (zh: string, en: string) => (locale.value === 'zh' ? zh : en);
 const params = Object.fromEntries(new URLSearchParams(location.search));
-const options = ref<{ id: number; name: string; archived: boolean; isDefault: boolean }[]>([]);
 const info = ref<{ client: string; scopes: string[]; username: string }>();
-const selected = ref(0);
 const allowed = ref(['bookmarks:read']);
 const busy = ref(false);
 const error = ref('');
@@ -32,21 +30,18 @@ onMounted(async () => {
       return;
     }
     info.value = await apiRequest('/api/mcp/consent' + location.search);
-    const list = await apiRequest<{ items: typeof options.value }>('/api/admin/spaces');
-    options.value = list.items.filter((s) => !s.archived);
-    selected.value = options.value.find((s) => s.isDefault)?.id || options.value[0]?.id || 0;
   } catch {
     error.value = tr('无法确认请求，请从应用重新发起授权。', 'Invalid request. Restart authorization in the client.');
   }
 });
 
 async function respond(approve: boolean) {
-  if (busy.value || !selected.value) return;
+  if (busy.value) return;
   busy.value = true;
   try {
     const { redirect } = await apiRequest<{ redirect: string }>('/api/mcp/consent', {
       method: 'POST',
-      body: jsonBody({ params, spaceId: selected.value, allowed: approve ? allowed.value : [] }),
+      body: jsonBody({ params, allSpaces: true, allowed: approve ? allowed.value : [] }),
     });
     location.replace(redirect);
   } catch {
@@ -69,13 +64,8 @@ async function respond(approve: boolean) {
 
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-      <template v-if="info && options.length">
-        <div class="field">
-          <label for="space">{{ tr('允许访问的空间', 'Space to share') }}</label>
-          <select id="space" v-model="selected">
-            <option v-for="space in options" :key="space.id" :value="space.id">{{ space.name }}</option>
-          </select>
-        </div>
+      <template v-if="info">
+        <strong>{{ tr('访问范围 · 所有空间', 'Access · All spaces') }}</strong>
 
         <div class="consent-permissions">
           <label v-for="scope in info.scopes" :key="scope" class="consent-permission">
@@ -86,7 +76,7 @@ async function respond(approve: boolean) {
 
         <p class="consent-note">
           <LockKeyhole :size="16" aria-hidden="true" />
-          <span>{{ tr('包含私密书签，不含加密文件夹。可随时在账户设置中撤销。', 'Includes private bookmarks. Password-protected folders are excluded. Revoke access in account settings.') }}</span>
+          <span>{{ tr('含私密书签，不含加密文件夹。', 'Includes private bookmarks. Password-protected folders are excluded.') }}</span>
         </p>
 
         <footer class="consent-actions">

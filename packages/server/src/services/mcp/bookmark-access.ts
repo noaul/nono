@@ -68,7 +68,7 @@ export async function inGrantSpace<T>(
   });
 }
 
-function folderAccess(space: SpaceRecord, folders: FolderRecord[], shares: FolderShareRecord[]) {
+function folderAccess(space: SpaceRecord, folders: FolderRecord[], shares: FolderShareRecord[], guestAccess: boolean) {
   const indexed = new Map(folders.map((row) => [row.id, row]));
   const shared = new Set(shares.filter((share) => !share.expiresAt || new Date(share.expiresAt).getTime() > Date.now()).map((share) => share.folderId));
   const unlocked = new Map<number, boolean>();
@@ -114,7 +114,7 @@ function folderAccess(space: SpaceRecord, folders: FolderRecord[], shares: Folde
     const folder = branches.at(-1)!;
     const privateBranch = branches.some((row) => row.visibility === 'private' || row.isInbox);
     const inPublicNavigation = !privateBranch && (space.visibility === 'legacy' ||
-      (space.visibility === 'public' && branches.every((row) => row.visibility === 'public')));
+      (space.visibility === 'public' && (guestAccess || branches.every((row) => row.visibility === 'public'))));
     if (folder.visibility === 'public' || inPublicNavigation || (!privateBranch && branches.some((row) => shared.has(row.id)))) {
       throw new BookmarkToolError('FOLDER_NOT_WRITABLE', 'Choose a folder that is private and unshared.');
     }
@@ -161,5 +161,7 @@ export async function getFolderAccess(repo: Repository, space: SpaceRecord, writ
   const context = { userId: space.userId, spaceId: space.id };
   const folders = await repo.listFolders(context);
   const shares = writes ? await repo.listFolderShares(context) : [];
-  return { folders, access: folderAccess(space, folders, shares) };
+  const guestAccess = writes && space.visibility === 'public' && Boolean(space.ordinal === 1
+    ? (await repo.getSite(space.userId))?.guestAccessEnabled : space.appearance.guestAccessEnabled);
+  return { folders, access: folderAccess(space, folders, shares, guestAccess) };
 }

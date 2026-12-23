@@ -2,15 +2,16 @@
 import { spaceLabel } from '@/utils/spaceAddress';
 import { computed, defineAsyncComponent, onMounted, reactive, ref, type Component } from 'vue';
 import { startRegistration } from '@simplewebauthn/browser';
-import { Check, Copy, Crown, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plug, Plus, Save, ShieldCheck, Trash2, X } from '@lucide/vue';
+import { Check, Copy, Crown, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plug, Puzzle, Plus, Save, ShieldCheck, Trash2, X } from '@lucide/vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
 import AdminTabs from '@/components/admin/AdminTabs.vue';
 import { useAuthStore } from '@/stores/auth';
 import { useSpacesStore } from '@/stores/spaces';
+import SpaceAccessSettings from '@/components/admin/SpaceAccessSettings.vue';
 import LlmSettings from '@/components/admin/LlmSettings.vue';
 import EmptyState from '@/components/admin/EmptyState.vue';
 import { apiRequest, jsonBody } from '@/api/client';
-import type { ApiToken, Site, Space, SpaceListPayload } from '@/api/types';
+import type { ApiToken } from '@/api/types';
 import { useConfirm } from '@/composables/useConfirm';
 import { useHashTabs } from '@/composables/useHashTabs';
 import { useI18n } from '@/composables/useI18n';
@@ -28,12 +29,13 @@ const McpConnections = mcpLoader ? defineAsyncComponent(mcpLoader as () => Promi
 
 const tabs = computed(() => [
   { id: 'security', label: t('account.groupSecurity'), icon: ShieldCheck },
-  { id: 'access', label: t('account.groupAccess'), icon: Plug },
+  { id: 'splash', label: t('account.splash'), icon: KeyRound },
+  { id: 'mcp', label: 'MCP', icon: Plug },
+  { id: 'extension', label: t('account.extension'), icon: Puzzle },
 ]);
-// #api-tokens and #llm are older deep links (dashboard shortcuts, /dashboard/tokens and /dashboard/llm redirects).
 const { active: activeTab, select: selectTab } = useHashTabs(
-  computed(() => tabs.value.map((tab) => tab.id) as ('security' | 'access')[]),
-  { 'api-tokens': 'access', llm: 'access' },
+  computed(() => tabs.value.map(tab => tab.id)),
+  { 'api-tokens': 'extension', llm: 'mcp', access: 'mcp' },
 );
 
 const membershipLabel = computed(() => {
@@ -67,7 +69,6 @@ interface SessionItem {
 }
 
 const form = reactive({ currentPassword: '', newPassword: '' });
-const guestAccess = reactive({ enabled: false, password: '', passwordSet: false });
 const message = ref('');
 const error = ref('');
 const passkeyName = ref('');
@@ -75,10 +76,8 @@ const passkeys = ref<PasskeyItem[]>([]);
 const sessions = ref<SessionItem[]>([]);
 const isLoadingSecurity = ref(true);
 const isAddingPasskey = ref(false);
-const isSavingGuestAccess = ref(false);
 const tokens = ref<ApiToken[]>([]);
-const tokenSpaces = ref<Space[]>([]);
-const tokenForm = reactive({ name: 'Chrome extension', scopeProfile: 'extension' as 'extension' | 'full', expiryDays: '', spaceId: 0 });
+const tokenForm = reactive({ name: 'Chrome extension', scopeProfile: 'extension' as 'extension' | 'full', expiryDays: '' });
 const isCreatingToken = ref(false);
 const createdToken = ref('');
 const tokenDialogOpen = ref(false);
@@ -94,27 +93,9 @@ useModalBehavior({
   initialFocus: () => tokenDialogClose.value,
 });
 
-const activeTokenSpaces = computed(() => tokenSpaces.value.filter((space) => !space.archived));
-
-function spaceNameById(spaceId: number | undefined) {
-  if (!spaceId) return '';
-  const match = tokenSpaces.value.find((space) => space.id === spaceId);
-  return match ? spaceLabel(match) : `#${spaceId}`;
-}
-
-async function loadTokenSpaces() {
-  try {
-    const result = await apiRequest<SpaceListPayload>('/api/admin/spaces');
-    tokenSpaces.value = Array.isArray(result?.items) ? result.items : [];
-    const active = activeTokenSpaces.value;
-    if (!tokenForm.spaceId && active.length) {
-      tokenForm.spaceId = active.find((space) => space.id === spacesStore.activeSpaceId)?.id
-        || active.find((space) => space.id === result?.defaultSpaceId)?.id
-        || active[0].id;
-    }
-  } catch {
-    tokenSpaces.value = spacesStore.items;
-  }
+function spaceNameById(spaceId: number) {
+  const match = spacesStore.items.find(space => space.id === spaceId);
+  return match ? spaceLabel(match) : '#' + spaceId;
 }
 
 async function loadTokens() {
@@ -137,8 +118,7 @@ async function createToken() {
       : null;
     const token = await apiRequest<ApiToken>('/api/admin/tokens', {
       method: 'POST',
-      ...(tokenForm.spaceId > 0 ? { headers: { 'x-space-id': String(tokenForm.spaceId) } } : {}),
-      body: jsonBody({ name: tokenForm.name.trim(), scopes, expiresAt }),
+      body: jsonBody({ name: tokenForm.name.trim(), scopes, expiresAt, allSpaces: true }),
     });
     createdToken.value = token.token;
     tokenCopied.value = false;
@@ -170,16 +150,6 @@ async function removeToken(token: ApiToken) {
     message.value = t('tokens.revoked');
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('tokens.revokeFailed');
-  }
-}
-
-async function loadGuestAccess() {
-  try {
-    const site = await apiRequest<Site>('/api/admin/site');
-    guestAccess.enabled = Boolean(site.guestAccessEnabled);
-    guestAccess.passwordSet = Boolean(site.guestAccessPasswordSet);
-  } catch (event) {
-    error.value = event instanceof Error ? event.message : t('account.guestLoadFailed');
   }
 }
 
@@ -272,34 +242,9 @@ async function save() {
   }
 }
 
-async function saveGuestAccess() {
-  error.value = '';
-  message.value = '';
-  isSavingGuestAccess.value = true;
-  try {
-    const site = await apiRequest<Site>('/api/admin/site', {
-      method: 'PUT',
-      body: jsonBody({
-        guestAccessEnabled: guestAccess.enabled,
-        ...(guestAccess.password ? { guestAccessPassword: guestAccess.password } : {}),
-      }),
-    });
-    guestAccess.enabled = Boolean(site.guestAccessEnabled);
-    guestAccess.passwordSet = Boolean(site.guestAccessPasswordSet);
-    guestAccess.password = '';
-    message.value = guestAccess.enabled ? t('account.guestOn') : t('account.guestOff');
-  } catch (event) {
-    error.value = event instanceof Error ? event.message : t('account.guestSaveFailed');
-  } finally {
-    isSavingGuestAccess.value = false;
-  }
-}
-
 onMounted(() => {
   void loadSecurity();
-  void loadGuestAccess();
   void loadTokens();
-  void loadTokenSpaces();
 });
 </script>
 
@@ -396,50 +341,19 @@ onMounted(() => {
       </section>
     </section>
 
-    <section v-show="activeTab === 'access'" id="access" class="admin-card admin-card-group" data-testid="account-access-card" role="tabpanel" aria-labelledby="access-tab">
-      <header class="admin-card-head">
-        <h2><Plug :size="18" /> {{ t('account.groupAccess') }}</h2>
-      </header>
+    <section v-if="activeTab === 'splash'" id="splash" class="admin-card admin-card-group" role="tabpanel" aria-labelledby="splash-tab">
+      <SpaceAccessSettings />
+    </section>
 
-      <form class="admin-section guest-access-section" @submit.prevent="saveGuestAccess">
-        <header class="admin-section-head">
-          <h3><KeyRound :size="16" /> {{ t('account.guestPassword') }}</h3>
-          <label class="guest-access-toggle">
-            <input v-model="guestAccess.enabled" data-testid="guest-access-enabled" type="checkbox" />
-            <span>{{ guestAccess.enabled ? t('account.enabled') : t('account.disabled') }}</span>
-          </label>
-        </header>
-        <div class="guest-access-fields">
-          <div class="field">
-            <label for="guest-access-password">{{ t('account.simplePassword') }}</label>
-            <input
-              id="guest-access-password"
-              v-model="guestAccess.password"
-              data-testid="guest-access-password"
-              type="password"
-              autocomplete="new-password"
-              minlength="4"
-              maxlength="72"
-              :placeholder="guestAccess.passwordSet ? t('account.keepCurrentPassword') : t('account.setMinPassword')"
-            />
-          </div>
-          <span class="password-state" :class="{ configured: guestAccess.passwordSet || guestAccess.password }">
-            {{ guestAccess.password || guestAccess.passwordSet ? t('account.passwordConfigured') : t('account.passwordNotConfigured') }}
-          </span>
-          <button
-            class="button"
-            data-testid="save-guest-access"
-            type="submit"
-            :disabled="isSavingGuestAccess || (guestAccess.enabled && !guestAccess.passwordSet && guestAccess.password.length < 4)"
-          >
-            <Save :size="17" /> {{ isSavingGuestAccess ? t('common.saving') : t('account.saveGuest') }}
-          </button>
-        </div>
-      </form>
+    <section v-show="activeTab === 'mcp'" id="mcp" class="admin-card admin-card-group" role="tabpanel" aria-labelledby="mcp-tab">
+      <McpConnections v-if="McpConnections" />
+      <LlmSettings />
+    </section>
 
+    <section v-show="activeTab === 'extension'" id="extension" class="admin-card admin-card-group" data-testid="account-access-card" role="tabpanel" aria-labelledby="extension-tab">
       <section id="api-tokens" class="admin-section token-section" data-testid="api-token-section">
         <header class="admin-section-head">
-          <h3><KeyRound :size="16" /> API Token</h3>
+          <h3><KeyRound :size="16" /> API Token · {{ t('account.allSpaces') }}</h3>
         </header>
         <form class="token-create-row" @submit.prevent="createToken">
           <div class="field">
@@ -451,14 +365,6 @@ onMounted(() => {
             <select id="token-scope" v-model="tokenForm.scopeProfile" data-testid="token-scope-profile">
               <option value="extension">{{ t('tokens.scopeExtension') }}</option>
               <option value="full">{{ t('tokens.scopeFull') }}</option>
-            </select>
-          </div>
-          <div v-if="activeTokenSpaces.length" class="field">
-            <label for="token-space">{{ t('spaces.tokenSpace') }}</label>
-            <select id="token-space" v-model.number="tokenForm.spaceId" data-testid="token-space">
-              <option v-for="space in activeTokenSpaces" :key="space.id" :value="space.id">
-                {{ spaceLabel(space) }}
-              </option>
             </select>
           </div>
           <div class="field">
@@ -474,22 +380,19 @@ onMounted(() => {
             <Plus :size="17" /> {{ isCreatingToken ? t('common.saving') : t('tokens.create') }}
           </button>
         </form>
-        <EmptyState v-if="!tokens.length" :title="t('tokens.emptyTitle')" :description="t('tokens.emptyBody')" />
+        <EmptyState v-if="!tokens.length" :title="t('tokens.emptyTitle')" description="" />
         <div v-else class="token-list">
           <article v-for="token in tokens" :key="token.id" class="token-row">
             <span class="security-row-icon"><KeyRound :size="17" /></span>
             <div class="security-row-main">
               <strong>{{ token.name }}</strong>
-              <small>{{ token.token }}<template v-if="token.spaceId"> · {{ spaceNameById(token.spaceId) }}</template> · {{ token.scopes.includes('*') ? t('tokens.scopeFull') : t('tokens.scopeExtension') }} · {{ token.expiresAt ? formatDate(token.expiresAt) : t('tokens.never') }} · <span data-testid="token-last-used">{{ token.lastUsedAt ? t('tokens.lastUsed', { date: formatDate(token.lastUsedAt) }) : t('tokens.neverUsed') }}</span></small>
+              <small>{{ token.token }}<template v-if="token.allSpaces"> · {{ t('account.allSpaces') }}</template><template v-else-if="token.spaceId"> · {{ spaceNameById(token.spaceId) }}</template> · {{ token.scopes.includes('*') ? t('tokens.scopeFull') : t('tokens.scopeExtension') }} · {{ token.expiresAt ? formatDate(token.expiresAt) : t('tokens.never') }} · <span data-testid="token-last-used">{{ token.lastUsedAt ? t('tokens.lastUsed', { date: formatDate(token.lastUsedAt) }) : t('tokens.neverUsed') }}</span></small>
             </div>
             <button class="icon-button danger" type="button" :title="t('tokens.revoke')" :aria-label="t('tokens.revoke')" @click="removeToken(token)"><Trash2 :size="16" /></button>
           </article>
         </div>
       </section>
 
-      <McpConnections v-if="McpConnections" />
-
-      <LlmSettings />
     </section>
 
     <div v-if="tokenDialogOpen" class="token-dialog-backdrop" role="presentation" @mousedown.self="closeTokenDialog">
@@ -625,52 +528,11 @@ onMounted(() => {
   padding: 8px 0 2px;
 }
 
-.guest-access-toggle {
-  align-items: center;
-  color: var(--admin-text-muted);
-  display: inline-flex;
-  font-size: 12px;
-  font-weight: 600;
-  gap: 8px;
-}
-
-.guest-access-toggle input {
-  accent-color: var(--admin-accent);
-  height: 17px;
-  width: 17px;
-}
-
-.guest-access-fields {
-  align-items: end;
-  display: grid;
-  gap: 12px;
-  grid-template-columns: minmax(220px, 1fr) auto auto;
-}
-
-.password-state {
-  align-items: center;
-  background: var(--admin-control-bg);
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-control);
-  color: var(--admin-text-muted);
-  display: inline-flex;
-  font-size: 12px;
-  font-weight: 600;
-  min-height: 40px;
-  padding: 0 12px;
-}
-
-.password-state.configured {
-  background: color-mix(in srgb, var(--admin-success) 10%, transparent);
-  border-color: color-mix(in srgb, var(--admin-success) 26%, transparent);
-  color: var(--admin-success);
-}
-
 .token-create-row {
   align-items: end;
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(160px, 1.35fr) repeat(3, minmax(120px, 1fr)) auto;
+  grid-template-columns: minmax(160px, 1.35fr) repeat(2, minmax(120px, 1fr)) auto;
 }
 
 .token-create-button {
@@ -770,14 +632,13 @@ onMounted(() => {
     grid-template-columns: 1fr;
   }
 
-  .security-add-row .button,
-  .guest-access-fields .button {
+  .security-add-row .button {
     width: 100%;
   }
 
-  .guest-access-fields {
-    grid-template-columns: 1fr;
-  }
+  :deep(.admin-tabs) { gap: 0; justify-content: space-between; }
+  :deep(.admin-tab) { font-size: 12px; padding-inline: 2px; }
+  :deep(.admin-tab svg) { display: none; }
 
   .token-create-row {
     grid-template-columns: 1fr;

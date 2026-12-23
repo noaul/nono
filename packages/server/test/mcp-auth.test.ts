@@ -21,8 +21,8 @@ const exchange = (data: Record<string, string>) => app.inject({ method: 'POST', 
 const rpc = (token: string, method: string, args = {}, extra = {}) => app.inject({ method: 'POST', url: '/mcp',
   headers: { authorization: 'Bearer ' + token, accept: 'application/json, text/event-stream', ...extra },
   payload: { jsonrpc: '2.0', id: 1, method, params: args } });
-async function code(allowed = [read]) {
-  const result = await app.inject({ method: 'POST', url: '/api/mcp/consent', headers: browser(), payload: { params, spaceId, allowed } });
+async function code(allowed = [read], allSpaces = false) {
+  const result = await app.inject({ method: 'POST', url: '/api/mcp/consent', headers: browser(), payload: { params, ...(allSpaces ? { allSpaces } : { spaceId }), allowed } });
   expect(result.statusCode, result.body).toBe(200);
   const url = new URL(result.json().data.redirect);
   expect(url.searchParams.get('iss')).toBe(origin);
@@ -61,6 +61,18 @@ describe('remote bookmark MCP', () => {
     expect((await exchange({ ...request, resource: 'https://evil.example/mcp' })).statusCode).toBe(400);
     const pair = await Promise.all([exchange(request), exchange(request)]);
     expect(pair.map(r => r.statusCode).sort()).toEqual([200, 400]);
+  });
+
+  it('authorizes all active spaces in one consent while keeping each operation scoped', async () => {
+    const { access_token: token } = (await exchange(await code([read, 'bookmarks:write'], true))).json();
+    const run = async (name: string, args = {}) => (await rpc(token, 'tools/call', { name: 'nono_' + name, arguments: args })).json().result;
+    const listed = (await run('list_spaces')).structuredContent.items;
+    expect(listed).toHaveLength(2);
+    const url = 'https://one.example/';
+    expect((await run('create_bookmark', { spaceId, url })).structuredContent).toMatchObject({ spaceId, status: 'created' });
+    expect((await run('list_bookmarks')).structuredContent.items).toEqual([]);
+    expect((await run('list_bookmarks', { spaceId })).structuredContent.items).toHaveLength(1);
+    expect((await run('list_bookmarks', { spaceId: 99999 })).isError).toBe(true);
   });
 
   it('uses the SDK over HTTP, binds the space, checks scopes, rotates tokens and revokes promptly', async () => {

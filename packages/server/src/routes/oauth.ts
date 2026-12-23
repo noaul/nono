@@ -87,7 +87,8 @@ export function oauthRoutes(app: FastifyInstance, services: AppServices, origin:
     setAuditContext(request, { action: 'authorize', resourceType: 'mcp', details: {} });
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
-    const { params, spaceId, allowed } = z.object({ params: authorization, spaceId: z.number().int().positive(),
+    const { params, spaceId: requestedSpace, allowed, allSpaces } = z.object({
+      params: authorization, allSpaces: z.boolean().default(false), spaceId: z.number().int().positive().optional(),
       allowed: z.array(z.enum(scopes)).max(3) }).parse(request.body);
     const valid = validate(params);
     if (!valid || allowed.some(s => !valid.requested.includes(s)) || (allowed.length && !allowed.includes('bookmarks:read'))) return error(reply);
@@ -96,14 +97,16 @@ export function oauthRoutes(app: FastifyInstance, services: AppServices, origin:
     url.searchParams.set('iss', origin);
     if (!allowed.length) url.searchParams.set('error', 'access_denied');
     else {
+      const spaceId = allSpaces ? (await services.repo.getSpace(user.id))?.id : requestedSpace;
+      if (!spaceId) return error(reply);
       const code = randomToken();
-      const grant = { id: randomUUID(), userId: user.id, spaceId, scopes: [...new Set(allowed)],
+      const grant = { id: randomUUID(), userId: user.id, spaceId, allSpaces, scopes: [...new Set(allowed)],
         clientId: params.client_id, redirectUri: params.redirect_uri, resource, challenge: params.code_challenge,
         codeHash: digest(code), accessHash: null, refreshHash: null, accessUntil: null, createdAt: new Date(),
         expiresAt: new Date(Date.now() + 120_000) };
       if (!await entitled(services, grant)) return sendError(reply, 403, 'MCP permission or space unavailable');
       await store.save(grant);
-      setAuditContext(request, { resourceId: grant.id, details: { spaceId, scopes: grant.scopes, client: valid.client } });
+      setAuditContext(request, { resourceId: grant.id, details: { spaceId, allSpaces, scopes: grant.scopes, client: valid.client } });
       url.searchParams.set('code', code);
     }
     return sendOk(reply, { redirect: url.href });
@@ -146,7 +149,7 @@ export function oauthRoutes(app: FastifyInstance, services: AppServices, origin:
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
     const items = (await store.list(user.id)).filter(row => row.accessHash).map(row => ({
-      id: row.id, client: chat(row.redirectUri) ? 'ChatGPT' : 'Gemini', spaceId: row.spaceId,
+      id: row.id, client: chat(row.redirectUri) ? 'ChatGPT' : 'Gemini', spaceId: row.spaceId, allSpaces: row.allSpaces,
       scopes: row.scopes, createdAt: row.createdAt, expiresAt: row.expiresAt,
     }));
     return sendOk(reply, { resource, items });

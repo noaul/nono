@@ -715,7 +715,7 @@ describe('NavigationPage public workflow', () => {
     });
   });
 
-  it('keeps the locked password entry indistinguishable from normal search', async () => {
+  it('keeps guest passwords out of web search and reveals content after verification', async () => {
     const locked = { ...navigationPayload(), folders: [], access: { required: true, unlocked: false } };
     const unlocked = { ...navigationPayload(), access: { required: true, unlocked: true } };
     apiRequest
@@ -726,9 +726,9 @@ describe('NavigationPage public workflow', () => {
     const wrapper = await mountNavigationPage();
     const input = wrapper.get('.search-bar input');
 
-    expect(input.attributes('type')).toBe('search');
-    expect(input.attributes('placeholder')).toBe('搜索站内链接，回车继续搜索...');
-    expect(wrapper.find('[data-testid="engine-trigger"]').exists()).toBe(true);
+    expect(input.attributes('type')).toBe('password');
+    expect(input.attributes('placeholder')).toBe('输入访问密码');
+    expect(wrapper.find('[data-testid="engine-trigger"]').exists()).toBe(false);
     expect(wrapper.find('.navigation-reveal-content').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('输入访问密码');
     expect(wrapper.text()).not.toContain('密码不正确');
@@ -744,6 +744,31 @@ describe('NavigationPage public workflow', () => {
       body: JSON.stringify({ password: 'nono' }),
     });
     expect(wrapper.find('.navigation-reveal-content').exists()).toBe(true);
+  });
+
+
+  it('waits for a click on a passwordless splash', async () => {
+    const payload = navigationPayload();
+    apiRequest.mockResolvedValueOnce({ ...payload, site: { ...payload.site, splashEnabled: true } });
+    const wrapper = await mountNavigationPage();
+    expect(wrapper.find('.navigation-reveal-content').exists()).toBe(false);
+    await wrapper.get('[data-testid="enter-space"]').trigger('click');
+    expect(wrapper.find('.navigation-reveal-content').exists()).toBe(true);
+  });
+
+  it('stays locked after a failed password or a rejected session cookie', async () => {
+    const locked = { ...navigationPayload(), folders: [], access: { required: true, unlocked: false } };
+    apiRequest.mockResolvedValueOnce(locked).mockResolvedValueOnce({ unlocked: false })
+      .mockResolvedValueOnce({ unlocked: true }).mockResolvedValueOnce(locked);
+    const wrapper = await mountNavigationPage();
+    for (let i = 0; i < 2; i++) {
+      await wrapper.get('.search-bar input').setValue('secret');
+      await wrapper.get('.search-bar').trigger('submit');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(wrapper.find('.navigation-reveal-content').exists()).toBe(false);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+      expect(wrapper.get<HTMLInputElement>('.search-bar input').element.value).toBe('');
+    }
   });
 
   it('switches notabs without enter and leave transitions on the folder grid', () => {

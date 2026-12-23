@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseSpaceId, requireBrowserSession } from '../../plugins/auth.js';
 import { setAuditContext } from '../../plugins/audit.js';
+import { spaceSite, splashEnabled } from '../../services/space-site.service.js';
 import { sendOk } from '../../plugins/responses.js';
 import type { SpaceRecord } from '../../services/space.service.js';
 import type { AppServices } from '../../types.js';
@@ -32,6 +33,21 @@ export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
       items: spaces.map(publicSpace),
       defaultSpaceId: spaces.find((space) => space.isDefault)?.id ?? null,
     });
+  });
+
+  app.get('/api/admin/spaces/access', async (request, reply) => {
+    const user = await requireBrowserSession(request, reply, services);
+    if (!user) return;
+    const active = (await services.repo.listSpaces(user.id)).filter(space => !space.archivedAt);
+    // Only the original space needs a Site query. Other spaces already include their own settings.
+    const items = await Promise.all(active.map(async space => {
+      const site = await spaceSite(services.repo, space, user.username);
+      return {
+        ...publicSpace(space), splashEnabled: splashEnabled(site),
+        guestAccessEnabled: Boolean(site.guestAccessEnabled), guestAccessPasswordSet: Boolean(site.guestAccessPasswordHash),
+      };
+    }));
+    return sendOk(reply.header('cache-control', 'private, no-store'), { items });
   });
 
   app.post('/api/admin/spaces', async (request, reply) => {

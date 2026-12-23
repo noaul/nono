@@ -172,7 +172,6 @@ function fieldKind(key: AppearanceKey) {
       </div>
     </header>
 
-    <p class="editor-hint">{{ t('appearance.editor.livePreview') }}</p>
     <label class="advanced-toggle">
       <input v-model="showAdvanced" type="checkbox" data-testid="appearance-advanced" />
       {{ t('appearance.editor.advanced') }}
@@ -215,9 +214,6 @@ function fieldKind(key: AppearanceKey) {
         </header>
 
         <div v-show="openGroups[group] || searching" class="group-body">
-          <small v-if="group === 'background' && !searching" class="group-note">
-            {{ t(hasBackgroundImage ? 'appearance.editor.backgroundHint' : 'appearance.editor.backgroundMissing') }}
-          </small>
 
           <div class="control-grid">
             <template v-for="key in visibleKeys(group)" :key="key">
@@ -398,9 +394,7 @@ function fieldKind(key: AppearanceKey) {
   color: var(--nono-accent);
 }
 
-.editor-hint,
-.editor-empty,
-.group-note {
+.editor-empty {
   color: var(--ae-subtle);
   font-size: 11px;
   margin: 0;

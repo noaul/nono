@@ -2,6 +2,11 @@ export const CONNECTION_DRAFT_KEY = 'connectionDraft';
 export const LAST_QUICK_SAVE_KEY = 'lastQuickSave';
 export const CONNECTION_KEYS = ['serverUrl', 'token', 'spaceId', 'connectionRevision'];
 
+export function spaceHeaders(connection) {
+  return Number.isSafeInteger(connection.spaceId) && connection.spaceId > 0
+    ? { 'x-space-id': String(connection.spaceId) } : {};
+}
+
 export function connectionDraft(serverUrl, token) {
   return {
     serverUrl: String(serverUrl || '').trim(),

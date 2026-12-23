@@ -34,7 +34,8 @@ export async function mcpRoutes(app: FastifyInstance, services: AppServices) {
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     let tool = 'unknown';
     let ok = false;
-    registerBookmarkTools(server, services, grant, (name, success) => { tool = name; ok = success; });
+    let spaceId = grant.spaceId;
+    registerBookmarkTools(server, services, grant, (name, success, target) => { tool = name; ok = success; spaceId = target ?? grant.spaceId; });
     try {
       await server.connect(transport);
       const headers = new Headers();
@@ -51,7 +52,7 @@ export async function mcpRoutes(app: FastifyInstance, services: AppServices) {
         await services.auditLogService.record({
           actorUserId: user.id, actorUsername: user.username, actorRole: user.role, resourceType: 'mcp',
           resourceId: grant.id, action: tool, result: ok ? 'success' : 'failure', statusCode: ok ? 200 : 400,
-          details: { spaceId: grant.spaceId },
+          details: { spaceId },
         }).catch(() => request.log.error('MCP audit unavailable'));
       }
     }

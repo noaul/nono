@@ -61,6 +61,7 @@ describe('saved-page badge', () => {
     const fetch = vi.fn(() => new Promise(resolve => { finish = resolve; }));
     const oldLookup = refreshSavedBadge(tab, chrome, cache, fetch);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(fetch.mock.calls[0][1].headers['x-space-id']).toBe('2');
     settings.token = 'new-fixture';
     settings.spaceId = 6;
     await refreshSavedBadge(tab, chrome, cache, respond(notSaved));

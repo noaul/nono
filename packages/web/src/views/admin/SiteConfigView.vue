@@ -156,7 +156,7 @@ function setDefaultSearchEngine(id: string) {
           <div class="field wide"><label>{{ t('site.legacyTemplate') }}</label><input v-model="form.searchUrlTemplate" /></div>
           <label class="switch-row wide">
             <input v-model="form.localSearchFirst" type="checkbox" />
-            <span><strong>{{ t('site.localFirst') }}</strong><small>{{ t('site.localFirstHint') }}</small></span>
+            <span><strong>{{ t('site.localFirst') }}</strong></span>
           </label>
         </div>
       </section>
@@ -249,7 +249,7 @@ function setDefaultSearchEngine(id: string) {
             </div>
             <label class="switch-row wide">
               <input v-model="portal.openInNewTab" type="checkbox" />
-              <span><strong>{{ t('site.portalNewTab') }}</strong><small>{{ t('site.portalNewTabHint') }}</small></span>
+              <span><strong>{{ t('site.portalNewTab') }}</strong></span>
             </label>
           </div>
 
@@ -260,7 +260,7 @@ function setDefaultSearchEngine(id: string) {
               <Image v-else :size="28" />
             </div>
             <strong>{{ form.name || 'NoNo' }}</strong>
-            <small>{{ portal.url || t('site.portalUrlHint') }}</small>
+            <small v-if="portal.url">{{ portal.url }}</small>
           </div>
         </div>
       </section>

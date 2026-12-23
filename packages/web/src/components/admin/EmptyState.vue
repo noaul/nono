@@ -16,7 +16,7 @@ defineProps<{
       <path d="M41 43l4 4" stroke="currentColor" opacity="0.5" stroke-width="1.5" stroke-linecap="round" />
     </svg>
     <h3>{{ title }}</h3>
-    <p>{{ description }}</p>
+    <p v-if="description">{{ description }}</p>
     <div v-if="$slots.action" class="admin-empty-action">
       <slot name="action" />
     </div>

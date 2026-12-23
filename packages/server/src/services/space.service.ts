@@ -71,10 +71,11 @@ export function assertQuota(user: UserRecord, policy: AccessPolicy, key: 'spaces
 }
 
 /** Only folders with a visible path to the root are eligible for a public navigation page. */
-export function visibleFolders(folders: FolderRecord[], visibility: SpaceVisibility) {
+export function visibleFolders(folders: FolderRecord[], visibility: SpaceVisibility, passwordVerified = false) {
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
   const allowed = (folder: FolderRecord) => !folder.isInbox && folder.visibility !== 'private' &&
-    (visibility === 'legacy' || folder.visibility === 'public');
+    (visibility === 'legacy' || folder.visibility === 'public' ||
+      (visibility === 'public' && passwordVerified && folder.visibility === 'inherited'));
   return folders.filter((folder) => {
     const seen = new Set<number>();
     for (let current = folder; ; ) {

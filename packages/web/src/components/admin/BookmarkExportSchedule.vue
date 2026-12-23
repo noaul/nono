@@ -80,7 +80,7 @@ onMounted(load);
       <div class="admin-settings-grid">
         <label class="switch-row wide">
           <input v-model="form.enabled" data-testid="bookmark-export-enabled" type="checkbox" />
-          <span><strong>{{ t('exportSchedule.enable') }}</strong><small>{{ t('exportSchedule.enableHint') }}</small></span>
+          <span><strong>{{ t('exportSchedule.enable') }}</strong></span>
         </label>
         <div class="field">
           <label for="export-cadence">{{ t('exportSchedule.cadence') }}</label>

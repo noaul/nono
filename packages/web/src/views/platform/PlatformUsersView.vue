@@ -683,7 +683,6 @@ onMounted(() => { void loadUsers(); });
           <label v-if="detailDraft.membership === 'vip'" class="field">
             <span>{{ t('platform.vipExpiresAt') }}</span>
             <input v-model="detailDraft.vipExpiresAtLocal" data-testid="detail-vip-expires" type="datetime-local" :disabled="!isOwner || busy" />
-            <small class="cell-sub">{{ t('platform.vipPermanentHint') }}</small>
           </label>
         </div>
 

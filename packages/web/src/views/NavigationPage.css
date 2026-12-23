@@ -173,6 +173,9 @@
   min-height: 0;
 }
 
+.enter-space { justify-self: center; }
+.access-error { color: var(--public-page-text); margin: 0; text-align: center; }
+
 .navigation-reveal-content {
   display: grid;
   gap: 28px;

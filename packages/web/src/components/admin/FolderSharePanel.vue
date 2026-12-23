@@ -102,7 +102,6 @@ onMounted(load);
         </button>
       </div>
     </header>
-    <p class="folder-share-hint">{{ t('shares.hint') }}</p>
     <p v-if="!loading && !shares.length" class="folder-share-empty">{{ t('shares.empty') }}</p>
     <div v-else class="folder-share-list">
       <article v-for="share in shares" :key="share.id" class="folder-share-row" :class="{ expired: share.expired }" :data-testid="`share-${share.id}`">
@@ -159,7 +158,6 @@ onMounted(load);
   width: auto;
 }
 
-.folder-share-hint,
 .folder-share-empty {
   color: var(--ui-text-muted);
   font-size: 12px;

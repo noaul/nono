@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { Fingerprint, KeyRound, LogOut, Save, ShieldCheck } from '@lucide/vue';
+import { Fingerprint, KeyRound, LogOut, Save } from '@lucide/vue';
 import { apiRequest, jsonBody } from '@/api/client';
 import type { AdminConfig, LoginPolicyPayload, ManagedUser } from '@/api/types';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
@@ -178,19 +178,9 @@ onMounted(() => { void load(); });
           </span>
         </label>
       </div>
-      <small class="guard-hint">{{ t('platform.loginMethodsGuardHint') }}</small>
     </section>
 
     <section class="admin-card admin-section">
-      <header class="admin-section-head">
-        <h2><ShieldCheck :size="18" /> {{ t('platform.loginPolicySummaryTitle') }}</h2>
-      </header>
-      <ul class="policy-list">
-        <li>{{ t('platform.loginPolicyPasswordRule') }}</li>
-        <li>{{ t('platform.loginPolicySessionRule') }}</li>
-        <li>{{ t('platform.registrationRuleRate') }}</li>
-      </ul>
-
       <form v-if="loaded" class="theme-row" @submit.prevent="saveTheme">
         <label class="field">
           <span>{{ t('platform.defaultThemeLabel') }}</span>
@@ -231,19 +221,7 @@ onMounted(() => { void load(); });
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
-.guard-hint {
-  color: var(--ui-text-subtle);
-  font-size: 11.5px;
-}
 
-.policy-list {
-  color: var(--ui-text-muted);
-  display: grid;
-  font-size: 13px;
-  gap: 7px;
-  margin: 0;
-  padding-left: 18px;
-}
 
 .theme-row {
   align-items: end;

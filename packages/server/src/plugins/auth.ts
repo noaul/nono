@@ -10,7 +10,7 @@ import { hasApiTokenScope, requiredApiTokenScope } from '../utils/api-token-scop
 
 const authRecord = Symbol('nono.auth-record');
 const tokenSpace = Symbol('nono.token-space');
-type AuthRequest = FastifyRequest & { [authRecord]?: UserRecord; [tokenSpace]?: number };
+type AuthRequest = FastifyRequest & { [authRecord]?: UserRecord; [tokenSpace]?: number | null };
 
 export async function resolveUser(request: FastifyRequest, services: AppServices): Promise<AuthUser | null> {
   const bearer = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -18,7 +18,7 @@ export async function resolveUser(request: FastifyRequest, services: AppServices
     const record = await services.repo.findToken(bearer);
     if (record && record.user.status !== 'disabled') {
       (request as any).authTokenScopes = record.scopes;
-      (request as AuthRequest)[tokenSpace] = record.spaceId;
+      (request as AuthRequest)[tokenSpace] = record.allSpaces ? null : record.spaceId;
       if (!record.lastUsedAt || record.lastUsedAt.getTime() < Date.now() - 5 * 60 * 1000) {
         await services.repo.touchToken(record.id);
       }
@@ -70,7 +70,7 @@ export async function selectedSpace(request: FastifyRequest, services: AppServic
   const header = request.headers['x-space-id'];
   const supplied = header === undefined ? undefined : parseSpaceId(header);
   const bound = (request as AuthRequest)[tokenSpace];
-  if (isBearerRequest(request) && (bound === undefined || supplied !== undefined && bound !== supplied)) {
+  if (isBearerRequest(request) && (bound === undefined || bound !== null && supplied !== undefined && bound !== supplied)) {
     throw spaceNotFound();
   }
   const spaceId = bound ?? supplied;

@@ -18,3 +18,8 @@ export async function spaceSite(repo: Repository, space: SpaceRecord, username: 
     updatedAt: space.updatedAt,
   };
 }
+
+// Sites with a password predate the optional welcome screen.
+export function splashEnabled(site: SiteRecord) {
+  return Boolean(site.guestAccessEnabled || site.settings?.guestSplashEnabled === true);
+}

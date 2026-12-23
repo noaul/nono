@@ -74,12 +74,21 @@ export const useNavigationStore = defineStore('navigation', {
     },
     async unlock(username: string, password: string, spaceSlug = '') {
       const suffix = buildNavigationQuery('', spaceSlug);
+      const seq = loadSeq;
       const result = await apiRequest<{ unlocked: boolean }>(`/api/navigation/${encodeURIComponent(username)}/unlock${suffix}`, {
         method: 'POST',
         body: JSON.stringify({ password }),
       });
-      if (result.unlocked) await this.load(username, '', true, spaceSlug);
-      return result.unlocked;
+      if (!result.unlocked || seq !== loadSeq) return false;
+      const next = await this.load(username, '', true, spaceSlug);
+      return this.activeKey === username + '::' + spaceSlug && next?.access.unlocked === true;
+    },
+    async lock(username: string, spaceSlug = '') {
+      const seq = loadSeq;
+      const suffix = buildNavigationQuery('', spaceSlug);
+      await apiRequest('/api/navigation/' + encodeURIComponent(username) + '/lock' + suffix, { method: 'POST' });
+      if (seq !== loadSeq || !this.payload) return;
+      this.payload = { ...this.payload, spaces: [], folders: [], access: { required: true, unlocked: false } };
     },
   },
 });
