@@ -19,7 +19,8 @@ describe('bookmark-only extension', () => {
     });
     await import('../background.js');
     await installed();
-    expect([...menus.keys()]).toEqual(['nono-quick-save', 'nono-open-save']);
+    expect([...menus.keys()]).toEqual(['nono-quick-save', 'nono-open-save', 'nono-save-link']);
+    expect(menus.get('nono-save-link')).toMatchObject({ contexts: ['link'], targetUrlPatterns: ['https://*/*', 'http://*/*'] });
   });
 
   it('renders bookmark capture and AI assist without a clipping mode', async () => {

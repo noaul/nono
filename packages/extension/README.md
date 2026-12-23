@@ -8,6 +8,7 @@ NoNo Smart Bookmark 是 [NoNo](https://github.com/noaul/nono) 的 Chrome Manifes
 
 - 读取当前网页标题、URL、描述、Open Graph 信息和最多 500 个字符的正文摘要。
 - 按 `NoTab -> 文件夹` 选择收藏位置，并记住最近使用的文件夹。
+- 右键点击网页中的链接，选择“收藏这条链接到 NoNo（上次文件夹）”。此操作只提交目标网址和目标主机名，不读取来源页的标题、正文或选中文字。
 - 自动压缩冗长网页标题，也可在保存前手动修改名称和描述。
 - 检测重复 URL，可更新已有收藏或明确选择另存一份。
 - 调用用户在 NoNo 中配置的模型进行标题、描述和文件夹建议。
@@ -27,7 +28,7 @@ NoNo Smart Bookmark 是 [NoNo](https://github.com/noaul/nono) 的 Chrome Manifes
 | `activeTab` | 仅在用户主动操作后访问当前标签页。 |
 | `scripting` | 按需注入扩展包内的本地提取脚本；不再向所有网页常驻注入。 |
 | `storage` | 在 Chrome 本地保存 NoNo 地址、API Token、界面语言和最近文件夹。 |
-| `contextMenus` | 提供“保存到上次文件夹”和“打开快速收藏”右键菜单。 |
+| `contextMenus` | 提供收藏当前页、收藏链接和选择文件夹的右键菜单。 |
 | 可选主机权限 | 用户保存配置时，仅授权所填写的 NoNo 服务来源；切换服务后移除旧来源权限。 |
 
 插件只向用户配置的 NoNo 服务发送收藏所需信息。只有用户主动点击“AI 整理”时，NoNo 服务才可能把相关网页信息转发给用户自行配置的模型服务商。

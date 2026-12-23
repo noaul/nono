@@ -23,7 +23,14 @@ export async function quickSave(tab, chromeApi, fetchImpl = fetch, now = () => D
   const connection = await chromeApi.storage.local.get(keys);
   const { serverUrl, token, lastFolderId } = connection;
   if (!serverUrl || !token || !lastFolderId || !await chromeApi.permissions.contains({ origins: [serverOriginPattern(serverUrl)] })) {
-    await chromeApi.action.openPopup();
+    if (tab.isLink) {
+      // Opening the regular popup here would offer to save the source page instead.
+      chromeApi.action.setBadgeBackgroundColor({ color: BADGES.error.color, tabId: tab.id });
+      chromeApi.action.setBadgeText({ text: BADGES.error.text, tabId: tab.id });
+      chromeApi.action.setTitle({ title: t('linkSetupRequired'), tabId: tab.id });
+    } else {
+      await chromeApi.action.openPopup();
+    }
     return null;
   }
 

@@ -97,10 +97,10 @@ describe('popup save', () => {
 });
 
 describe('background saved badge', () => {
-  async function loadBackground({ tabs = [] } = {}) {
+  async function loadBackground({ tabs = [], lastFolderId } = {}) {
     const listeners = {};
     const on = (name) => ({ addListener: (fn) => { listeners[name] = fn; } });
-    const stored = { serverUrl: 'https://nono.example', token: 'nono_token', [SAVED_BADGE_KEY]: true };
+    const stored = { serverUrl: 'https://nono.example', token: 'nono_token', [SAVED_BADGE_KEY]: true, lastFolderId };
     const badges = new Map(tabs.map((tab) => [tab.id, tab.badge]));
     const chrome = {
       runtime: { onInstalled: on('installed'), onStartup: on('startup'), onMessage: on('message') },
@@ -123,6 +123,27 @@ describe('background saved badge', () => {
     await import('../background.js');
     return { listeners, chrome, fetch, badges };
   }
+
+  it('saves only the clicked URL without accessing the conversation or injecting scripts', async () => {
+    const { listeners, fetch } = await loadBackground({ lastFolderId: '12' });
+    const linkUrl = 'https://docs.example.org/article?q=1#notes';
+    const tab = { id: 7, get url() { throw Error('read conversation URL'); }, get title() { throw Error('read conversation title'); } };
+    await listeners.menu({ menuItemId: 'nono-save-link', linkUrl, selectionText: 'private' }, tab);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [endpoint, init] = fetch.mock.calls[0];
+    expect(endpoint).toBe('https://nono.example/api/admin/links');
+    expect(JSON.parse(init.body)).toEqual({ name: 'docs.example.org', nameMode: 'auto', folderId: 12, url: linkUrl, description: '' });
+  });
+
+  it('never falls back to saving the current page for invalid links or missing setup', async () => {
+    const tab = { id: 7, url: 'https://chatgpt.com/c/private' };
+    const { listeners, fetch, badges } = await loadBackground();
+    for (const linkUrl of [undefined, 'javascript:alert(1)', 'https://user:pass@example.com/', 'not a URL', 'https://docs.example.org/']) {
+      await listeners.menu({ menuItemId: 'nono-save-link', linkUrl }, tab);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(badges.get(7)).toBe('!');
+  });
 
   it('looks a page up again once the popup has saved it', async () => {
     const tab = { id: 3, url: 'https://example.com/a', active: true };

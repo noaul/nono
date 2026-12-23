@@ -81,6 +81,8 @@ const zh = {
   requestFailed: '请求失败',
   requestTimedOut: '请求超时，请检查服务是否可访问。',
   quickSaveMenu: '保存到 NoNo（上次文件夹）',
+  saveLinkMenu: '收藏这条链接到 NoNo（上次文件夹）',
+  linkSetupRequired: '链接未保存。请先连接 NoNo 并用弹窗保存一次书签，设置默认文件夹。',
   pickFolderMenu: '选择文件夹后保存到 NoNo',
   bookmarkFailed: '收藏失败',
 };
@@ -164,6 +166,8 @@ const en = {
   requestFailed: 'Request failed',
   requestTimedOut: 'The request timed out. Check that the service is reachable.',
   quickSaveMenu: 'Save to NoNo (last folder)',
+  saveLinkMenu: 'Save this link to NoNo (last folder)',
+  linkSetupRequired: 'Link not saved. Connect to NoNo and save a bookmark in the popup to set the folder first.',
   pickFolderMenu: 'Choose a folder, then save to NoNo',
   bookmarkFailed: 'Could not save the bookmark',
 };

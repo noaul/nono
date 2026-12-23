@@ -5,6 +5,7 @@ import { CONNECTION_KEYS } from './shared/settings-draft.js';
 
 const QUICK_SAVE_MENU_ID = 'nono-quick-save';
 const OPEN_MENU_ID = 'nono-open-save';
+const SAVE_LINK_MENU_ID = 'nono-save-link';
 const lookupCache = createLookupCache();
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -41,6 +42,14 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === SAVE_LINK_MENU_ID) {
+    if (!tab || !URL.canParse(info.linkUrl)) return;
+    const target = new URL(info.linkUrl);
+    if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password) return;
+    // The source page may be a private conversation. Only pass the target and badge tab ID.
+    await quickSave({ id: tab.id, url: target.href, isLink: true });
+    return;
+  }
   if (info.menuItemId === OPEN_MENU_ID) {
     await chrome.action.openPopup();
     return;
@@ -60,6 +69,10 @@ async function createContextMenus() {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({ id: QUICK_SAVE_MENU_ID, title: t('quickSaveMenu'), contexts: ['page'] });
   chrome.contextMenus.create({ id: OPEN_MENU_ID, title: t('pickFolderMenu'), contexts: ['page'] });
+  chrome.contextMenus.create({
+    id: SAVE_LINK_MENU_ID, title: t('saveLinkMenu'), contexts: ['link'],
+    targetUrlPatterns: ['https://*/*', 'http://*/*'],
+  });
 }
 
 async function syncContextMenus() {
