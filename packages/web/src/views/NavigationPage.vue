@@ -91,6 +91,7 @@ const availableSpaces = computed(() => payload.value?.spaces || []);
 const showSpaceSwitcher = computed(() => Boolean(currentSpace.value && (canEditAppearance.value || availableSpaces.value.length > 1)));
 const fixedSpacePath = computed(() => {
   if (!currentSpace.value) return route.path || '/';
+  if (currentSpace.value.path) return currentSpace.value.path;
   const match = availableSpaces.value.find((item) => item.id === currentSpace.value?.id);
   if (match?.path) return match.path;
   const owner = auth.user && auth.user.id === payload.value?.site.userId
@@ -207,9 +208,11 @@ function selectCategory(id: string) {
 async function load() {
   const requested = route.fullPath;
   const result = await navigation.load(username.value, '', false, spaceSlug.value).catch(() => undefined);
-  // Resolve old numbered bookmarks first. Only shorten a URL for the actual default space.
-  if (route.fullPath === requested && spaceSlug.value && result?.space?.isDefault && result.space.slug === spaceSlug.value) {
-    await router.replace({ path: '/' + encodeURIComponent(username.value), query: route.query, hash: route.hash });
+  // Only replace a bookmarked address after resolving the requested space.
+  if (route.fullPath !== requested || !spaceSlug.value || result?.space?.slug !== spaceSlug.value) return;
+  const path = result.space.path ?? (result.space.isDefault ? '/' + encodeURIComponent(username.value) : undefined);
+  if (path && path !== route.path && path.startsWith('/') && !path.startsWith('//')) {
+    await router.replace({ path, query: route.query, hash: route.hash });
   }
 }
 

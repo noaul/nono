@@ -121,6 +121,31 @@ test('isolates space selection across two tabs and switches between /dashboard a
   expect(await tabA.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
+test('owner links resolve to the short path on the dashboard, on reload and from old bookmarks', async ({ page }) => {
+  await installSpaceMocks(page);
+  const items = spacesPayload.items.map(item => ({ ...item, shortPath: '/' + item.slug }));
+  await page.route('**/api/admin/spaces', route => route.fulfill({
+    json: { code: 0, data: { ...spacesPayload, items } },
+  }));
+  const work = { ...items[1], path: '/work' };
+  await page.route(/\/api\/navigation\/(?:alice\?space=work|work)$/, route => route.fulfill({
+    json: { code: 0, data: {
+      site: { id: 20, userId: ownerUser.id, name: 'Work', slug: 'alice', settings: {} },
+      space: work, spaces: [{ ...items[0], path: '/' }, work], folders: [],
+      access: { required: false, unlocked: true },
+    } },
+  }));
+  await page.goto('/dashboard/spaces');
+  await expect(page.getByTestId('space-row-20').locator('a').first()).toHaveAttribute('href', '/work');
+  await page.goto('/alice/work?view=all#links');
+  await expect(page).toHaveURL(/\/work\?view=all#links$/);
+  await expect(page.getByTestId('public-space-trigger')).toContainText('Work');
+  await page.reload();
+  await expect(page.getByTestId('public-space-trigger')).toContainText('Work');
+  await page.getByTestId('public-space-trigger').click();
+  await expect(page.getByTestId('public-space-option-work')).toHaveAttribute('href', '/work');
+});
+
 test('redirects regular users from /admin to /dashboard and switches public spaces by URL', async ({ page }) => {
   await installSpaceMocks(page, regularUser);
   await page.route(/\/api\/navigation\/bob(?:\?.*)?$/, (route) => {

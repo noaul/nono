@@ -241,7 +241,7 @@ function normalizeSearchEngineId(value: string) {
 
 const reservedSlugs = new Set([
   'admin', 'dashboard', 'api', 'register', 'login', 'setup', 'privacy', 's', 'mobile',
-  'mcp', 'oauth', 'nodesk', 'nostar', 'nomoney', 'yumi', 'clipper', 'health', 'healthz', 'livez', 'ready', 'readyz',
+  'mcp', 'oauth', 'blog', 'blogs', 'nodesk', 'nostar', 'nomoney', 'yumi', 'clipper', 'health', 'healthz', 'livez', 'ready', 'readyz',
   'assets', 'static', 'favicon', 'robots', 'manifest', 'well-known',
 ]);
 

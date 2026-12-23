@@ -351,6 +351,9 @@ try {
       const secondResponse = await app.inject({ method: 'POST', url: '/api/admin/spaces', headers, payload: { name: 'Work' } });
       assert.equal(secondResponse.statusCode, 200, secondResponse.body);
       const second = secondResponse.json().data;
+      assert.equal(second.shortPath, '/2');
+      assert.equal((await app.inject({ url: '/api/navigation/2' })).statusCode, 404);
+      assert.equal((await app.inject({ url: '/api/navigation/2', headers })).json().data.space.id, second.id);
       const scoped = { ...headers, 'x-space-id': String(second.id) };
       const foreignSpace = await prisma.space.findFirstOrThrow({ where: { userId: other.id } });
 
@@ -435,6 +438,22 @@ try {
       assert.equal((await select(second.id, { archived: true })).statusCode, 200);
       assert.equal((await create(duplicate)).statusCode, 404);
       assert.deepEqual((await prisma.mcpGrant.findMany({ where: { spaceId: second.id } })).map(g => g.id), ['archive-true']);
+      assert.equal((await app.inject({ url: '/api/navigation/2', headers })).statusCode, 404);
+      const named = await app.inject({ method: 'POST', url: '/api/admin/spaces', headers, payload: { name: 'Office', slug: 'work' } });
+      assert.equal(named.statusCode, 200, named.body);
+      const office = named.json().data;
+      assert.equal(office.shortPath, '/work');
+      assert.equal((await select(office.id, { visibility: 'public' })).statusCode, 200);
+      for (const url of ['/api/navigation/work', '/api/navigation/owner?space=work']) {
+        const nav = (await app.inject({ url })).json().data;
+        assert.equal(nav.space.id, office.id);
+        assert.equal(nav.space.path, '/work');
+      }
+      // Simulate a pre-upgrade name collision. The existing account must retain its address.
+      await prisma.space.update({ where: { id: office.id }, data: { slug: other.username } });
+      const previous = await app.inject({ url: '/api/navigation/owner?space=' + other.username });
+      assert.equal(previous.json().data.space.path, '/owner/' + other.username);
+      assert.notEqual((await app.inject({ url: '/api/navigation/' + other.username })).json().data?.space?.id, office.id);
       console.log('PASS PostgreSQL space ownership constraints, atomic quota/deduplication, search/tag isolation and fixed default/home/token bindings');
     }
 

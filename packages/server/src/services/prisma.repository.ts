@@ -8,6 +8,7 @@ import { LINK_ISSUE_STATUSES, decodeTrashCursor, defaultSite, importLinkFields, 
 import { assertAdminSurvives, assertUserManagement, defaultAccessPolicy, hardLimits, type AccessPolicy } from './access-policy.service.js';
 import { assertOwnedIds, assertQuota, assertSpacePatch, spaceChanges, spaceContext, spaceNotFound, type SpaceContext, type SpaceRecord, type SpaceScope } from './space.service.js';
 import type { UserRecord } from './repository.js';
+import { isReservedSlug } from '../utils/site-settings.js';
 import { generateApiToken, generateSessionToken, hashApiToken, hashSessionToken } from '../utils/crypto.js';
 
 const IMPORT_LINK_CHUNK = 1000;
@@ -15,6 +16,20 @@ const TRASH_SUMMARY_SELECT = { id: true, userId: true, spaceId: true, kind: true
 
 async function lockUserManagement(transaction: Prisma.TransactionClient) {
   await transaction.$queryRawUnsafe('SELECT pg_advisory_xact_lock(1313820239)::text');
+}
+
+async function occupiedAddresses(db: Prisma.TransactionClient, slugs: string[]) {
+  const filter = { in: slugs, mode: 'insensitive' as const };
+  const [users, sites, aliases] = await Promise.all([
+    db.user.findMany({ where: { username: filter }, select: { username: true } }),
+    db.site.findMany({ where: { slug: filter }, select: { slug: true } }),
+    db.space.findMany({ where: { legacySlug: filter }, select: { legacySlug: true } }),
+  ]);
+  return new Set([
+    ...users.map(row => row.username.toLowerCase()),
+    ...sites.map(row => row.slug.toLowerCase()),
+    ...aliases.map(row => row.legacySlug!.toLowerCase()),
+  ]);
 }
 
 async function managementUser(transaction: Prisma.TransactionClient, id: number) {
@@ -259,7 +274,8 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         ] } });
         const existingSite = await transaction.site.findFirst({ where: { slug: { equals: slug, mode: 'insensitive' } } });
         const legacySlug = await transaction.space.findFirst({ where: { legacySlug: { equals: slug, mode: 'insensitive' } } });
-        if (existingUser || existingSite || legacySlug) throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
+        const ownerSpace = await transaction.space.findFirst({ where: { slug: slug.toLowerCase(), user: { isOwner: true } }, select: { id: true } });
+        if (existingUser || existingSite || legacySlug || ownerSpace) throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
         const user = await transaction.user.create({
           data: {
             username: input.username,
@@ -340,7 +356,8 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
           const conflictingUser = await transaction.user.findFirst({ where: { id: { not: userId }, username: slug } });
           const conflictingSite = await transaction.site.findFirst({ where: { userId: { not: userId }, slug } });
           const legacySlug = await transaction.space.findFirst({ where: { userId: { not: userId }, legacySlug: slug } });
-          if (conflictingUser || conflictingSite || legacySlug) {
+          const ownerSpace = await transaction.space.findFirst({ where: { slug: input.slug.toLowerCase(), user: { isOwner: true } }, select: { id: true } });
+          if (conflictingUser || conflictingSite || legacySlug || ownerSpace) {
             throw Object.assign(new Error('This site address is already in use'), { statusCode: 409 });
           }
         }
@@ -365,11 +382,17 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     async findUserByAddress(address) {
       return await prisma.user.findFirst({ where: { username: { equals: address, mode: 'insensitive' } } }) as unknown as UserRecord | null;
     },
+    occupiedAddresses: (slugs) => occupiedAddresses(prisma, slugs),
+    async getOwnerSpaceBySlug(slug) {
+      return await prisma.space.findFirst({ where: { slug, archivedAt: null, user: { isOwner: true } } }) as SpaceRecord | null;
+    },
     async getHomeSpace() {
       return await prisma.space.findFirst({ where: { isHome: true, archivedAt: null, user: { isOwner: true } } }) as SpaceRecord | null;
     },
     async createSpace(userId, input) {
       return prisma.$transaction(async (tx) => {
+        // Serialize root address allocation with registration and legacy site renames.
+        await lockUserManagement(tx);
         await lockSpaces(tx, userId);
         const { user, policy } = await quotaPolicy(tx, userId);
         const spaces = await tx.space.findMany({ where: { userId }, select: { archivedAt: true } });
@@ -379,6 +402,9 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         const { spaceOrdinalHighWatermark } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { spaceOrdinalHighWatermark: true } });
         const ordinal = spaceOrdinalHighWatermark + 1;
         const slug = input.slug ?? String(ordinal);
+        if (user.isOwner && input.slug && (isReservedSlug(slug) || (await occupiedAddresses(tx, [slug])).has(slug))) {
+          throw Object.assign(new Error('Space address is reserved or already in use'), { statusCode: 409 });
+        }
         if (await tx.space.findUnique({ where: { userId_slug: { userId, slug } } })) {
           throw Object.assign(new Error('Space address is already in use'), { statusCode: 409 });
         }

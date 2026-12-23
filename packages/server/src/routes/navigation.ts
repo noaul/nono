@@ -5,7 +5,8 @@ import { resolveUser } from '../plugins/auth.js';
 import { createNavigationAccessToken, verifyNavigationAccessToken, verifyPassword } from '../utils/crypto.js';
 import type { FolderRecord, LinkRecord, SiteRecord } from '../services/repository.js';
 import { spaceContext, visibleFolders, type SpaceRecord } from '../services/space.service.js';
-import { spaceSite, splashEnabled } from '../services/space-site.service.js';
+import { isReservedSlug } from '../utils/site-settings.js';
+import { ownerShortPaths, spaceSite, splashEnabled } from '../services/space-site.service.js';
 import { computeAccess } from '../services/access-policy.service.js';
 import { currentSessionId } from '../services/session.service.js';
 import { BING_BACKGROUND, backgroundLocation, dailyBingImageUrl } from '../utils/background.js';
@@ -84,19 +85,26 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
   }
 
   app.get('/api/navigation/:username', async (request, reply) => {
-    const { site, space, owner, username } = await findNavigation(request, services);
+    const { site, space, owner, username, isSiteOwner } = await findNavigation(request, services);
     const context = spaceContext(space);
     const access = navigationAccess(request, site, space, owner, services);
-    const summary = { id: space.id, name: space.name, slug: space.slug, visibility: space.visibility, isDefault: space.isDefault };
+    const visible = access.unlocked
+      ? (await services.repo.listSpaces(space.userId)).filter((item) => !item.archivedAt && (owner || item.listed && item.visibility !== 'private'))
+      : [];
+    const shortPaths = await ownerShortPaths(services.repo, isSiteOwner, [space, ...visible]);
+    const base = '/' + encodeURIComponent(username);
+    function summarize(item: SpaceRecord) {
+      const path = item.isHome ? '/' : shortPaths.get(item.id) ?? (item.isDefault ? base : base + '/' + encodeURIComponent(item.slug));
+      return { id: item.id, name: item.name, slug: item.slug, visibility: item.visibility, isDefault: item.isDefault, path };
+    }
+    const summary = summarize(space);
     reply.header('cache-control', 'private, no-store');
     if (!access.unlocked) {
       return sendOk(reply, { site: publicSite(site), space: summary, spaces: [], folders: [], access });
     }
     const folders = await navigationFolders(services, space, owner, access);
     const links = await services.repo.listLinks(context);
-    const spaces = (await services.repo.listSpaces(space.userId))
-      .filter((item) => !item.archivedAt && (owner || item.listed && item.visibility !== 'private'))
-      .map((item) => ({ id: item.id, name: item.name, slug: item.slug, visibility: item.visibility, isDefault: item.isDefault, path: item.isDefault ? `/${username}` : `/${username}/${item.slug}` }));
+    const spaces = visible.map(summarize);
     const q = String((request.query as any).q || '').toLowerCase();
     const visibleLinks = q ? links.filter((link) => `${link.name} ${link.description || ''} ${link.url}`.toLowerCase().includes(q)) : links;
     const linksByFolder = groupLinksByFolder(visibleLinks);
@@ -245,6 +253,9 @@ async function findNavigation(request: FastifyRequest, services: AppServices, le
       user = exactUser ?? alias?.user ?? await services.repo.findUserByAddress(address);
       if (user) {
         space = legacy || alias ? await services.repo.getInitialSpace(user.id) : await services.repo.getSpace(user.id);
+      } else if (!legacy && slug === undefined && !isReservedSlug(address)) {
+        space = await services.repo.getOwnerSpaceBySlug(address);
+        if (space) user = await services.repo.findUserById(space.userId);
       }
     }
   }
@@ -259,7 +270,7 @@ async function findNavigation(request: FastifyRequest, services: AppServices, le
   const owner = viewer?.id === user.id && Boolean(currentSessionId(request)) &&
     computeAccess(user, await services.repo.getAccessPolicy()).permissions['bookmarks:read'].allowed;
   if (!owner && space.visibility === 'private') throw navigationNotFound();
-  return { site: await spaceSite(services.repo, space, user.username), space, owner, username: user.username };
+  return { site: await spaceSite(services.repo, space, user.username), space, owner, username: user.username, isSiteOwner: Boolean(user.isOwner) };
 }
 
 function navigationNotFound() {

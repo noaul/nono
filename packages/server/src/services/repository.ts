@@ -4,6 +4,7 @@ import { MemoryRegistrationStore, type prismaRegistrationStore } from './registr
 import { assertLoginMethod, assertOwnerLogin, effectiveLoginMethods, ownerLoginAvailability, registrationIsOpen, type LoginMethod } from './login-policy.service.js';
 import { assertOwnedIds, assertQuota, assertSpacePatch, spaceChanges, spaceContext, spaceNotFound, type SpaceContext, type SpacePatch, type SpaceRecord, type SpaceScope } from './space.service.js';
 export type { SpaceContext } from './space.service.js';
+import { isReservedSlug } from '../utils/site-settings.js';
 import { BING_BACKGROUND } from '../utils/background.js';
 import { randomUUID } from 'node:crypto';
 import { generateApiToken, generateSessionToken, hashApiToken, hashSessionToken } from '../utils/crypto.js';
@@ -435,6 +436,8 @@ export interface Repository {
   getInitialSpace(userId: number): Promise<SpaceRecord | null>;
   getSpaceByLegacySlug(slug: string): Promise<SpaceRecord | null>;
   findUserByAddress(address: string): Promise<UserRecord | null>;
+  occupiedAddresses(slugs: string[]): Promise<Set<string>>;
+  getOwnerSpaceBySlug(slug: string): Promise<SpaceRecord | null>;
   getHomeSpace(): Promise<SpaceRecord | null>;
   createSpace(userId: number, input: { name: string; slug?: string }): Promise<SpaceRecord>;
   updateSpace(context: SpaceContext, patch: SpacePatch): Promise<SpaceRecord>;
@@ -721,7 +724,8 @@ export class MemoryRepository implements Repository {
     }
     const username = input.username.toLowerCase();
     if (this.users.some((user) => user.username.toLowerCase() === username || user.email.toLowerCase() === input.email.toLowerCase()) ||
-        this.sites.some((site) => site.slug.toLowerCase() === username) || this.spaces.some((space) => space.legacySlug?.toLowerCase() === username)) {
+        this.sites.some((site) => site.slug.toLowerCase() === username) || this.spaces.some((space) => space.legacySlug?.toLowerCase() === username) ||
+        this.ownerSpace(username)) {
       throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
     }
     if (registration) {
@@ -805,7 +809,8 @@ export class MemoryRepository implements Repository {
       const slug = input.slug.toLowerCase();
       if (this.sites.some((item) => item.userId !== userId && item.slug.toLowerCase() === slug) ||
           this.users.some((item) => item.id !== userId && item.username.toLowerCase() === slug) ||
-          this.spaces.some((item) => item.userId !== userId && item.legacySlug?.toLowerCase() === slug)) {
+          this.spaces.some((item) => item.userId !== userId && item.legacySlug?.toLowerCase() === slug) ||
+          this.ownerSpace(slug)) {
         throw Object.assign(new Error('This site address is already in use'), { statusCode: 409 });
       }
     }
@@ -843,6 +848,29 @@ export class MemoryRepository implements Repository {
     return this.users.find((user) => user.username.toLowerCase() === address.toLowerCase()) ?? null;
   }
 
+  async occupiedAddresses(slugs: string[]) {
+    return this.takenAddresses(slugs);
+  }
+
+  private takenAddresses(slugs: string[]) {
+    const addresses = new Set([
+      ...this.users.map(user => user.username.toLowerCase()),
+      ...this.sites.map(site => site.slug.toLowerCase()),
+      ...this.spaces.map(space => space.legacySlug?.toLowerCase()),
+    ]);
+    return new Set(slugs.filter(slug => addresses.has(slug)));
+  }
+
+  private ownerSpace(slug: string) {
+    return this.spaces.find(space => space.slug === slug &&
+      this.users.some(user => user.isOwner && user.id === space.userId));
+  }
+
+  async getOwnerSpaceBySlug(slug: string) {
+    const space = this.ownerSpace(slug);
+    return space && !space.archivedAt ? space : null;
+  }
+
   async getHomeSpace() {
     return this.spaces.find((space) => space.isHome && !space.archivedAt && this.users.some((user) => user.id === space.userId && user.isOwner)) ?? null;
   }
@@ -855,6 +883,9 @@ export class MemoryRepository implements Repository {
     assertQuota(user, this.accessPolicy, 'spaces', all.filter((space) => !space.archivedAt).length, 1);
     const ordinal = Math.max(0, ...all.map((space) => space.ordinal)) + 1;
     const slug = input.slug ?? String(ordinal);
+    if (user.isOwner && input.slug && (isReservedSlug(slug) || this.takenAddresses([slug]).has(slug))) {
+      throw Object.assign(new Error('Space address is reserved or already in use'), { statusCode: 409 });
+    }
     if (all.some((space) => space.slug === slug)) throw Object.assign(new Error('Space address is already in use'), { statusCode: 409 });
     const now = new Date();
     const space: SpaceRecord = { id: this.nextSpaceId++, userId, ordinal, slug, name: input.name, visibility: 'private',

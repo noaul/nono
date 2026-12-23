@@ -6,7 +6,7 @@
 
 NoNo hosts multi-user bookmark navigation and NoDesk. The platform owner manages users, groups, attributes, membership plans, registration, login methods and permissions at `/admin`. Everyone manages personal content at `/dashboard`. VIP membership grants no platform privileges.
 
-The root page uses the owner's selected home space. `/alice` opens Alice's default space. `/alice/1`, `/alice/2` and `/alice/work` open specific spaces. Create, switch and archive spaces at `/dashboard/spaces`. New spaces start blank and private. Public spaces show bookmarks only through explicitly public folder paths. Existing sites retain legacy visibility.
+The root page uses the owner's selected home space. Other owner spaces use short paths such as `/work` or `/2` when available. Existing usernames, aliases and system routes take precedence, and links with the owner's username still work. `/alice` opens Alice's default space. `/alice/1`, `/alice/2` and `/alice/work` open specific spaces. Create, switch and archive spaces at `/dashboard/spaces`. New spaces start blank and private. Public spaces show bookmarks only through explicitly public folder paths. Existing sites retain legacy visibility.
 
 Connect a remote client to `https://your-domain/mcp` via OAuth. Choose one space and grant read, save or organize permissions. Revoke connections at `/dashboard/connections`. See the [MCP guide](docs/deployment/bookmark-mcp.md), [Cloudflare guide](docs/deployment/cloudflare-tunnel.md) and [Workers prototype](apps/nono-worker/README.md).
 

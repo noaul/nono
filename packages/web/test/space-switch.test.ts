@@ -20,7 +20,7 @@ function json(body: unknown, status = 200) {
 const initialSpaces = {
   defaultSpaceId: 10,
   items: [
-    { id: 10, name: 'Personal', slug: '1', visibility: 'private', listed: false, isDefault: true, isHome: true, archived: false },
+    { id: 10, name: 'Personal', slug: '1', visibility: 'private', listed: false, isDefault: true, isHome: false, archived: false },
     { id: 20, name: 'Work', slug: 'work', visibility: 'public', listed: true, isDefault: false, isHome: false, archived: false },
   ],
 };
@@ -120,15 +120,19 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
   });
 
   it('SpacesView creates, renames, updates visibility/default/home, and archives spaces', async () => {
+    const ownerSpaces = {
+      ...initialSpaces,
+      items: initialSpaces.items.map(item => ({ ...item, isHome: item.id === 10, shortPath: '/' + item.slug })),
+    };
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/api/admin/spaces' && !init?.method) return json(initialSpaces);
+      if (url === '/api/admin/spaces' && !init?.method) return json(ownerSpaces);
       if (url === '/api/admin/spaces' && init?.method === 'POST') {
         const body = JSON.parse(String(init.body));
-        return json({ id: 30, name: body.name, slug: body.slug || '2', visibility: 'private', listed: false, isDefault: false, isHome: false, archived: false });
+        return json({ id: 30, name: body.name, slug: body.slug || '2', shortPath: '/' + (body.slug || '2'), visibility: 'private', listed: false, isDefault: false, isHome: false, archived: false });
       }
       if (url === '/api/admin/spaces/20' && init?.method === 'PATCH') {
         const body = JSON.parse(String(init.body));
-        return json({ ...initialSpaces.items[1], ...body, isDefault: Boolean(body.makeDefault), isHome: Boolean(body.makeHome), archived: Boolean(body.archived) });
+        return json({ ...ownerSpaces.items[1], ...body, isDefault: Boolean(body.makeDefault), isHome: Boolean(body.makeHome), archived: Boolean(body.archived) });
       }
       return json({});
     });
@@ -138,14 +142,16 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     const wrapper = mount(SpacesView);
     await flushPromises();
 
-    expect(wrapper.get('[data-testid="space-row-10"] a').attributes('href')).toBe('/nono');
-    expect(wrapper.get('[data-testid="space-row-20"] a').attributes('href')).toBe('/nono/work');
+    expect(wrapper.get('[data-testid="space-row-10"] a').attributes('href')).toBe('/');
+    expect(wrapper.get('[data-testid="space-row-20"] a').attributes('href')).toBe('/work');
     await wrapper.get('[data-testid="new-space-name"]').setValue('Reading');
     await wrapper.get('[data-testid="new-space-slug"]').setValue('reading');
+    expect(wrapper.get('[data-testid="create-space-form"]').text()).toContain('/reading');
+    expect(wrapper.get('[data-testid="create-space-form"]').text()).not.toContain('/nono/reading');
     await wrapper.get('[data-testid="create-space-form"]').trigger('submit');
     await flushPromises();
 
-    expect(wrapper.find('[data-testid="space-row-30"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="space-row-30"] a').attributes('href')).toBe('/reading');
     expect(getActiveSpaceId()).toBe(30);
     expect(window.sessionStorage.getItem('nono:tab-space:1')).toBe('30');
     expect(wrapper.get('[data-testid="manage-content-20"]').attributes('href')).toBe('/dashboard/links?spaceId=20');
@@ -155,6 +161,8 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     await flushPromises();
 
     const homeCall = fetchMock.mock.calls.find(([url, init]) => url === '/api/admin/spaces/20' && init?.method === 'PATCH');
+    expect(wrapper.get('[data-testid="space-row-10"] a').attributes('href')).toBe('/1');
+    expect(wrapper.get('[data-testid="space-row-20"] a').attributes('href')).toBe('/');
     expect(JSON.parse(String(homeCall?.[1]?.body))).toEqual({ makeHome: true });
     wrapper.unmount();
   });

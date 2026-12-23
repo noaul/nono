@@ -77,6 +77,7 @@ export interface ComputedAccess {
 export type SpaceVisibility = 'private' | 'public' | 'legacy';
 
 export interface Space {
+  shortPath?: string;
   id: number;
   name: string;
   slug: string;
@@ -96,6 +97,7 @@ export interface SpaceListPayload {
 }
 
 export interface PublicSpaceSummary {
+  path?: string;
   isDefault?: boolean;
   id: number;
   name: string;

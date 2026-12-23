@@ -25,7 +25,10 @@ const slugPattern = /^[a-z][a-z0-9_-]{0,39}$/;
 const slugInvalid = computed(() => Boolean(createForm.slug.trim()) && !slugPattern.test(createForm.slug.trim().toLowerCase()));
 const username = computed(() => auth.user?.username || 'admin');
 
-const spaceAddressPreview = computed(() => spacePath(username.value, { slug: createForm.slug.trim().toLowerCase(), isDefault: false }));
+const spaceAddressPreview = computed(() => {
+  const slug = createForm.slug.trim().toLowerCase();
+  return auth.user?.isOwner ? '/' + slug : spacePath(username.value, { slug, isDefault: false });
+});
 
 function spaceAddress(space: Space) {
   return spacePath(username.value, space);

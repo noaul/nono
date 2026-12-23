@@ -52,7 +52,7 @@ describe('GET /api/admin/overview', () => {
     expect((await get(work.id)).json().data.links.data.total).toBe(0);
     expect((await get(999999)).statusCode).toBe(404);
     const nav = (await app.inject({ url: '/api/navigation/nono', headers: { cookie } })).json().data;
-    expect(nav.spaces.map((s: {path: string}) => s.path)).toEqual(['/nono', '/nono/work']);
+    expect(nav.spaces.map((s: {path: string}) => s.path)).toEqual(['/', '/work']);
   });
 
   it('isolates a failing product block', async () => {

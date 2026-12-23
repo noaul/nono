@@ -64,6 +64,26 @@ describe('navigation switching and public space routing', () => {
     expect(apiRequest).toHaveBeenNthCalledWith(2, '/api/navigation/bob?space=1');
   });
 
+  it('shortens old owner links while retaining the query and hash for an unlisted space', async () => {
+    const work = payloadFor('nono', { id: 20, name: 'Work', slug: 'work' });
+    apiRequest.mockResolvedValue({ ...work, space: { ...work.space, path: '/work' }, spaces: [] });
+    const pinia = createPinia();
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/:username/:spaceSlug', component: NavigationPage },
+        { path: '/:username', component: NavigationPage },
+      ],
+    });
+    await router.push('/nono/work?view=all#links');
+    const wrapper = mount(NavigationPage, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/work?view=all#links');
+    expect(apiRequest).toHaveBeenCalledWith('/api/navigation/nono?space=work');
+    expect(apiRequest).toHaveBeenCalledWith('/api/navigation/work');
+    wrapper.unmount();
+  });
+
   it('renders the public space switcher, navigates to fixed space URLs, and shows owner-only blank-space actions', async () => {
     apiRequest.mockImplementation(async (url: string) => {
       if (url === '/api/navigation/alice?space=1' || url === '/api/navigation/alice') {

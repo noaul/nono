@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseSpaceId, requireBrowserSession } from '../../plugins/auth.js';
 import { setAuditContext } from '../../plugins/audit.js';
-import { spaceSite, splashEnabled } from '../../services/space-site.service.js';
+import { ownerShortPaths, spaceSite, splashEnabled } from '../../services/space-site.service.js';
 import { sendOk } from '../../plugins/responses.js';
 import type { SpaceRecord } from '../../services/space.service.js';
 import type { AppServices } from '../../types.js';
@@ -29,8 +29,9 @@ export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
     const spaces = await services.repo.listSpaces(user.id);
+    const paths = await ownerShortPaths(services.repo, Boolean(user.isOwner), spaces);
     return sendOk(reply.header('cache-control', 'private, no-store'), {
-      items: spaces.map(publicSpace),
+      items: spaces.map(space => publicSpace(space, paths.get(space.id))),
       defaultSpaceId: spaces.find((space) => space.isDefault)?.id ?? null,
     });
   });
@@ -39,11 +40,12 @@ export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
     const active = (await services.repo.listSpaces(user.id)).filter(space => !space.archivedAt);
+    const paths = await ownerShortPaths(services.repo, Boolean(user.isOwner), active);
     // Only the original space needs a Site query. Other spaces already include their own settings.
     const items = await Promise.all(active.map(async space => {
       const site = await spaceSite(services.repo, space, user.username);
       return {
-        ...publicSpace(space), splashEnabled: splashEnabled(site),
+        ...publicSpace(space, paths.get(space.id)), splashEnabled: splashEnabled(site),
         guestAccessEnabled: Boolean(site.guestAccessEnabled), guestAccessPasswordSet: Boolean(site.guestAccessPasswordHash),
       };
     }));
@@ -55,7 +57,8 @@ export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
     if (!user) return;
     const space = await services.repo.createSpace(user.id, createSchema.parse(request.body));
     setAuditContext(request, { action: 'create', resourceType: 'space', resourceId: space.id, hideResourceContent: true, details: {} });
-    return sendOk(reply, publicSpace(space));
+    const paths = await ownerShortPaths(services.repo, Boolean(user.isOwner), [space]);
+    return sendOk(reply, publicSpace(space, paths.get(space.id)));
   });
 
   app.patch('/api/admin/spaces/:id', async (request, reply) => {
@@ -70,11 +73,12 @@ export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
     });
     setAuditContext(request, { action: 'update', resourceType: 'space', resourceId: space.id, hideResourceContent: true,
       details: { visibility: space.visibility, listed: space.listed, isDefault: space.isDefault, isHome: space.isHome, archived: Boolean(space.archivedAt) } });
-    return sendOk(reply, publicSpace(space));
+    const paths = await ownerShortPaths(services.repo, Boolean(user.isOwner), [space]);
+    return sendOk(reply, publicSpace(space, paths.get(space.id)));
   });
 }
 
-export function publicSpace(space: SpaceRecord) {
+export function publicSpace(space: SpaceRecord, shortPath?: string) {
   const { id, name, slug, visibility, listed, isDefault, isHome, archivedAt, createdAt, updatedAt } = space;
-  return { id, name, slug, visibility, listed, isDefault, isHome, archived: Boolean(archivedAt), archivedAt, createdAt, updatedAt };
+  return { id, name, slug, shortPath, visibility, listed, isDefault, isHome, archived: Boolean(archivedAt), archivedAt, createdAt, updatedAt };
 }

@@ -1,8 +1,10 @@
 import type { Space } from '@/api/types';
 
-type Address = Pick<Space, 'slug' | 'isDefault'>;
+type Address = Pick<Space, 'slug' | 'isDefault'> & Partial<Pick<Space, 'shortPath' | 'isHome'>>;
 
 export function spacePath(username: string, space?: Address | null) {
+  if (space?.isHome) return '/';
+  if (space?.shortPath) return space.shortPath;
   const base = '/' + encodeURIComponent(username);
   return !space || space.isDefault ? base : base + '/' + encodeURIComponent(space.slug);
 }

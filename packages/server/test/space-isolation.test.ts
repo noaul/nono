@@ -103,6 +103,44 @@ describe('space isolation', () => {
     expect((await makeSpace(ownerCookie, 'Later')).slug).toBe('3');
   });
 
+  it('resolves owner short links without changing account addresses or visibility', async () => {
+    const work = await makeSpace(ownerCookie, 'Work', 'work');
+    const other = await makeSpace(aliceCookie, 'Other Work', 'work');
+    const nav = (address: string, session?: string) => app.inject({
+      url: '/api/navigation/' + address, headers: session ? headers(session) : {},
+    });
+    expect(work).toMatchObject({ shortPath: '/work' });
+    expect((await nav('work')).statusCode).toBe(404);
+    expect((await nav('work', aliceCookie)).statusCode).toBe(404);
+    expect((await nav('work', ownerCookie)).json().data.space.id).toBe(work.id);
+    await patch(ownerCookie, work.id, { visibility: 'public', makeDefault: true });
+    await patch(aliceCookie, other.id, { visibility: 'public', listed: true });
+    for (const url of ['work', 'nono?space=work', 'nono']) {
+      const data = (await nav(url)).json().data;
+      expect(data.space).toMatchObject({ id: work.id, path: '/work' });
+      expect(data.spaces).toEqual([]); // direct access does not opt an unlisted space into the menu
+    }
+    expect((await nav('alice?space=work')).json().data.spaces).toMatchObject([{ id: other.id, path: '/alice/work' }]);
+    expect((await nav('work?space=1')).statusCode).toBe(404);
+    expect((await nav('admin')).json().data.space.path).toBe('/');
+    await patch(ownerCookie, (await repo.getInitialSpace(ownerId))!.id, { makeDefault: true });
+    await patch(ownerCookie, work.id, { archived: true });
+    expect((await nav('work', ownerCookie)).statusCode).toBe(404);
+  });
+
+  it('reserves owner short names in both directions and keeps system routes available', async () => {
+    await repo.updateSite(aliceId, { slug: 'Alias' });
+    for (const slug of ['login', 'nodesk', 'blog', 'alice', 'alias', 'nono']) {
+      await expect(repo.createSpace(ownerId, { name: 'Taken', slug })).rejects.toMatchObject({ statusCode: 409 });
+    }
+    await makeSpace(ownerCookie, 'Work', 'work');
+    await expect(repo.updateSite(aliceId, { slug: 'work' })).rejects.toMatchObject({ statusCode: 409 });
+    const registration = await app.inject({ method: 'POST', url: '/api/auth/register',
+      payload: { username: 'work', email: 'work@example.test', password } });
+    expect(registration.statusCode).toBe(409);
+    expect((await makeSpace(aliceCookie, 'Work', 'work')).slug).toBe('work');
+  });
+
   it('keeps reads, writes, mixed batches, idempotency, AI, and legacy bearer tokens in the selected space', async () => {
     const second = await makeSpace(ownerCookie, 'Work', 'work');
     const original = await makeFolder(ownerCookie, undefined, { name: 'Original' });
@@ -187,7 +225,10 @@ describe('space isolation', () => {
         payload: { guestAccessEnabled: true, guestAccessPassword: password },
       })).statusCode).toBe(200);
     }
-    const permitted = await app.inject({ method: 'POST', url: '/api/navigation/nono/unlock?space=work', payload: { password } });
+    expect((await app.inject({ url: '/api/navigation/work' })).json().data).toMatchObject({
+      space: { path: '/work' }, access: { required: true, unlocked: false }, folders: [],
+    });
+    const permitted = await app.inject({ method: 'POST', url: '/api/navigation/work/unlock', payload: { password } });
     expect(permitted.json().data.unlocked).toBe(true);
     const accessCookie = cookie(permitted);
     expect((await app.inject({ url: '/api/navigation/nono?space=work', headers: headers(accessCookie) })).json().data.access.unlocked).toBe(true);
