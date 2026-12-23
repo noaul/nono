@@ -467,6 +467,52 @@ describe('NoNo Fastify app', () => {
     expect(homepage.json().data.site).toMatchObject({ slug: 'nono', userId: 1 });
   });
 
+  it('serves the daily Bing image for both new sites and the discontinued default URL', async () => {
+    await app.close();
+    const image = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    const path = '/th?id=OHR.Today_ZH-CN123_1920x1080.jpg&pid=hp';
+    const publicFetcher = vi.fn(async (url: string) => {
+      if (url.startsWith('https://www.bing.com/HPImageArchive.aspx?')) {
+        return { statusCode: 200, headers: {}, body: Buffer.from(JSON.stringify({ images: [{ url: path }] })) };
+      }
+      if (url === 'https://www.bing.com' + path) return { statusCode: 200, headers: {}, body: image };
+      throw new Error('TLS handshake failed');
+    });
+    app = await buildApp({ repo, sessionSecret, encryptionKey, publicFetcher });
+    await setupAdmin();
+    const url = '/api/navigation/admin/background';
+    expect((await app.inject({ url })).rawPayload).toEqual(image);
+    await repo.updateSite(1, { backgroundImage: 'https://api.dujin.org/bing/1920.php' });
+    const nav = await app.inject({ url: '/api/navigation/admin' });
+    expect(nav.json().data.site.backgroundImage).toBe('/api/backgrounds/bing');
+    expect((await app.inject({ url })).rawPayload).toEqual(image);
+    expect((await app.inject({ url: '/api/backgrounds/bing' })).rawPayload).toEqual(image);
+    expect(publicFetcher).toHaveBeenCalledTimes(2);
+
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 3_601_000);
+    try {
+      publicFetcher.mockRejectedValueOnce(new Error('Timeout'));
+      const stale = await app.inject({ url });
+      expect(stale.headers['content-type']).toContain('image/jpeg');
+      expect(stale.rawPayload).toEqual(image);
+      expect(publicFetcher).toHaveBeenCalledTimes(3);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('rejects a daily background pointing outside the Bing image endpoint', async () => {
+    await app.close();
+    const publicFetcher = vi.fn().mockResolvedValue({
+      statusCode: 200, headers: {}, body: Buffer.from('{"images":[{"url":"//other.example/th?id=bad"}]}'),
+    });
+    app = await buildApp({ repo, sessionSecret, encryptionKey, publicFetcher });
+    const response = await app.inject({ url: '/api/backgrounds/bing' });
+    expect(response.statusCode).toBe(502);
+    expect(publicFetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('serves the saved homepage background through the public navigation origin', async () => {
     await app.close();
     const body = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -477,6 +523,7 @@ describe('NoNo Fastify app', () => {
     });
     app = await buildApp({ repo, sessionSecret, encryptionKey, publicFetcher } as any);
     await setupAdmin();
+    await repo.updateSite(1, { backgroundImage: 'https://images.example/custom.png' });
 
     const response = await app.inject({ method: 'GET', url: '/api/navigation/admin/background' });
 
@@ -484,7 +531,7 @@ describe('NoNo Fastify app', () => {
     expect(response.headers['content-type']).toContain('image/png');
     expect(response.headers['cache-control']).toContain('stale-while-revalidate');
     expect(response.rawPayload).toEqual(body);
-    expect(publicFetcher).toHaveBeenCalledWith('https://api.dujin.org/bing/1920.php', expect.objectContaining({
+    expect(publicFetcher).toHaveBeenCalledWith('https://images.example/custom.png', expect.objectContaining({
       maxBytes: expect.any(Number),
       timeoutMs: expect.any(Number),
     }));
@@ -504,6 +551,7 @@ describe('NoNo Fastify app', () => {
     });
     app = await buildApp({ repo, sessionSecret, encryptionKey, publicFetcher } as any);
     await setupAdmin();
+    await repo.updateSite(1, { backgroundImage: 'https://images.example/custom.png' });
 
     const response = await app.inject({ method: 'GET', url: '/api/navigation/admin/background' });
 

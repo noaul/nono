@@ -1,3 +1,4 @@
+import { BING_BACKGROUND } from '../utils/background.js';
 import { randomUUID } from 'node:crypto';
 import { generateApiToken, generateSessionToken, hashApiToken, hashSessionToken } from '../utils/crypto.js';
 import type { Role } from '../types.js';
@@ -1200,7 +1201,7 @@ export function defaultSite(userId: number, slug: string): SiteRecord {
     name: 'NoNo',
     description: '一个可自托管的网址导航主页',
     slug,
-    backgroundImage: 'https://api.dujin.org/bing/1920.php',
+    backgroundImage: BING_BACKGROUND,
     backgroundColor: '#000000',
     fontColor: '#ffffff',
     searchUrlTemplate: 'https://www.google.com/search?q={query}',

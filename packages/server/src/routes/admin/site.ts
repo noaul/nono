@@ -4,6 +4,7 @@ import { requireAuth, requireBrowserSession } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 import { isAdminOnlySlug, siteUpdateSchema } from '../../utils/site-settings.js';
 import { setAuditContext } from '../../plugins/audit.js';
+import { backgroundLocation } from '../../utils/background.js';
 import { hashPassword } from '../../utils/crypto.js';
 
 export async function siteRoutes(app: FastifyInstance, services: AppServices) {
@@ -61,7 +62,7 @@ function mergeSiteSettings(current: Record<string, unknown> | undefined, input: 
 
 function publicAdminSite(site: NonNullable<Awaited<ReturnType<AppServices['repo']['getSite']>>>) {
   const { guestAccessPasswordHash, ...publicSite } = site;
-  return { ...publicSite, guestAccessPasswordSet: Boolean(guestAccessPasswordHash) };
+  return { ...publicSite, backgroundImage: backgroundLocation(site.backgroundImage), guestAccessPasswordSet: Boolean(guestAccessPasswordHash) };
 }
 
 function siteAuditSnapshot(site: Awaited<ReturnType<AppServices['repo']['getSite']>> & {}) {

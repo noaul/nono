@@ -31,7 +31,7 @@
 	"backgroundImages": [
 		{
 			"id": "bing-daily",
-			"url": "https://api.dujin.org/bing/1920.php"
+			"url": "/api/backgrounds/bing"
 		}
 	],
 	"currentBackgroundImageId": "bing-daily",

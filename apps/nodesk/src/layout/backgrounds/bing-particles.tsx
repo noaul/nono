@@ -69,7 +69,7 @@ export default function BingParticlesBackground() {
             <div
                 className='absolute inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-1000'
                 style={{
-                    backgroundImage: 'url(https://api.dujin.org/bing/1920.php)',
+                    backgroundImage: 'url(/api/backgrounds/bing)',
                     filter: 'brightness(0.7)' // Darken background slightly for better text contrast
                 }}
             />

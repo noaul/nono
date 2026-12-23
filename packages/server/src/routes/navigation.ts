@@ -5,6 +5,7 @@ import { resolveUser } from '../plugins/auth.js';
 import { createNavigationAccessToken, verifyNavigationAccessToken, verifyPassword } from '../utils/crypto.js';
 import type { FolderRecord, LinkRecord, SiteRecord } from '../services/repository.js';
 import { currentSessionId } from '../services/session.service.js';
+import { BING_BACKGROUND, backgroundLocation, dailyBingImageUrl } from '../utils/background.js';
 import { numericParam } from '../utils/route-params.js';
 
 const NAVIGATION_ACCESS_COOKIE = 'nono_navigation_access';
@@ -22,23 +23,27 @@ type BackgroundCacheEntry = {
 export async function navigationRoutes(app: FastifyInstance, services: AppServices) {
   const backgroundCache = new Map<string, BackgroundCacheEntry>();
 
-  app.get('/api/navigation/:username/background', {
-    config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
-  }, async (request, reply) => {
+  const backgroundConfig = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
+  app.get(BING_BACKGROUND, backgroundConfig, async (_request, reply) => serveBackground(BING_BACKGROUND, reply));
+  app.get('/api/navigation/:username/background', backgroundConfig, async (request, reply) => {
     const site = await findNavigationSite(services, (request.params as any).username);
     if (!site) throw Object.assign(new Error('Navigation not found'), { statusCode: 404 });
-    if (!site.backgroundImage) throw Object.assign(new Error('Background image not configured'), { statusCode: 404 });
+    const source = backgroundLocation(site.backgroundImage);
+    if (!source) throw Object.assign(new Error('Background image not configured'), { statusCode: 404 });
+    return serveBackground(source, reply);
+  });
 
-    const cached = backgroundCache.get(site.backgroundImage);
+  async function serveBackground(source: string, reply: FastifyReply) {
+    const cached = backgroundCache.get(source);
     if (cached && cached.expiresAt > Date.now()) {
-      backgroundCache.delete(site.backgroundImage);
-      backgroundCache.set(site.backgroundImage, cached);
+      backgroundCache.delete(source);
+      backgroundCache.set(source, cached);
       return sendBackground(reply, cached);
     }
-    if (cached) backgroundCache.delete(site.backgroundImage);
 
     try {
-      const response = await services.publicFetcher!(site.backgroundImage, {
+      const url = source === BING_BACKGROUND ? await dailyBingImageUrl(services.publicFetcher!) : source;
+      const response = await services.publicFetcher!(url, {
         headers: { accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif;q=0.8,*/*;q=0.1' },
         maxBytes: MAX_BACKGROUND_BYTES,
         timeoutMs: BACKGROUND_FETCH_TIMEOUT_MS,
@@ -53,19 +58,24 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
         || response.body.length > MAX_BACKGROUND_BYTES
         || !contentType
       ) {
-        return reply.status(502).send({ code: 502, data: null, message: 'Background image unavailable' });
+        throw new Error('Invalid background response');
       }
+      backgroundCache.delete(source);
       if (backgroundCache.size >= MAX_BACKGROUND_CACHE_ENTRIES) {
         const oldest = backgroundCache.keys().next().value;
         if (oldest !== undefined) backgroundCache.delete(oldest);
       }
       const entry = { body: response.body, contentType, expiresAt: Date.now() + BACKGROUND_CACHE_TTL_MS };
-      backgroundCache.set(site.backgroundImage, entry);
+      backgroundCache.set(source, entry);
       return sendBackground(reply, entry);
     } catch {
+      // Keep yesterday's verified daily image through a temporary upstream outage.
+      if (source === BING_BACKGROUND && cached && Date.now() - cached.expiresAt < 86_400_000) {
+        return sendBackground(reply, cached);
+      }
       return reply.status(502).send({ code: 502, data: null, message: 'Background image unavailable' });
     }
-  });
+  }
 
   app.get('/api/navigation/:username', async (request, reply) => {
     const username = (request.params as any).username;
@@ -209,7 +219,7 @@ function publicSite(site: SiteRecord) {
     name: site.name,
     description: site.description,
     slug: site.slug,
-    backgroundImage: site.backgroundImage || null,
+    backgroundImage: backgroundLocation(site.backgroundImage) || null,
     backgroundColor: site.backgroundColor,
     fontColor: site.fontColor,
     searchUrlTemplate: site.searchUrlTemplate,
@@ -290,7 +300,7 @@ function legacyPublicSite(site: SiteRecord) {
   return {
     name: site.name,
     info: site.description,
-    bg: site.backgroundImage,
+    bg: backgroundLocation(site.backgroundImage),
     bg_color: site.backgroundColor,
     font_color: site.fontColor,
     search_engine: 'google',

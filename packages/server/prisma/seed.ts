@@ -1,3 +1,4 @@
+import { BING_BACKGROUND } from '../src/utils/background.js';
 import { hashPassword } from '../src/utils/crypto.js';
 import { requiredEnv } from '../src/utils/required-env.js';
 import { createPrismaClient } from '../src/services/prisma-client.js';
@@ -32,7 +33,7 @@ async function main() {
       name: 'NoNo',
       description: '一个可自托管的网址导航主页',
       slug: 'admin',
-      backgroundImage: 'https://api.dujin.org/bing/1920.php',
+      backgroundImage: BING_BACKGROUND,
       backgroundColor: '#000000',
       fontColor: '#ffffff',
       searchUrlTemplate: 'https://www.google.com/search?q={query}',
