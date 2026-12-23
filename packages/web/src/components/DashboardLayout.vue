@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import '@/styles/admin.css';
+import SpaceSwitcher from './SpaceSwitcher.vue';
+import { spacePath } from '@/utils/spaceAddress';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   Bell,
@@ -88,17 +90,11 @@ const operatorRole = computed(() => {
 const operatorInitial = computed(() => operatorName.value.trim().charAt(0).toUpperCase() || 'N');
 const homeLink = computed(() => {
   if (!auth.user?.username) return '/';
-  const slug = spaces.activeSpace?.slug;
-  return slug ? `/${encodeURIComponent(auth.user.username)}/${encodeURIComponent(slug)}` : `/${encodeURIComponent(auth.user.username)}`;
+  return spacePath(auth.user.username, spaces.activeSpace);
 });
 const stageKey = computed(() => (
   route?.meta?.spaceScoped ? `space-${auth.user?.id ?? 0}-${spaces.switchEpoch}` : `account-${auth.user?.id ?? 0}`
 ));
-
-function onSpaceChange(event: Event) {
-  const id = Number((event.target as HTMLSelectElement).value);
-  if (Number.isInteger(id) && id > 0) spaces.selectSpace(id);
-}
 
 useModalBehavior({
   open: mobileNavOpen,
@@ -106,6 +102,10 @@ useModalBehavior({
   close: () => { mobileNavOpen.value = false; },
   initialFocus: () => mobileNavCloseRef.value,
 });
+
+function reloadSpaces() {
+  if (auth.user) void spaces.load(auth.user.id, true).catch(() => undefined);
+}
 
 function onDocumentClick(event: MouseEvent) {
   if (!userMenuOpen.value) return;
@@ -192,22 +192,7 @@ async function logout() {
         <X :size="18" />
       </button>
 
-      <div v-if="spaces.activeSpaces.length" class="sidebar-space-picker" data-testid="dashboard-space-selector">
-        <label class="sidebar-space-label" for="dashboard-space-select">{{ t('spaces.currentSpace') }}</label>
-        <select
-          id="dashboard-space-select"
-          class="sidebar-space-select"
-          data-testid="dashboard-space-select"
-          :value="spaces.activeSpaceId ?? ''"
-          :aria-label="t('spaces.selectSpace')"
-          @change="onSpaceChange"
-        >
-          <option v-if="!spaces.activeSpaceId" value="" disabled>{{ t('spaces.selectSpace') }}</option>
-          <option v-for="space in spaces.activeSpaces" :key="space.id" :value="space.id">
-            {{ space.name }} (/{{ space.slug }})
-          </option>
-        </select>
-      </div>
+      <SpaceSwitcher />
 
       <nav class="admin-nav workbench-nav" :aria-label="t('admin.nav')">
         <section v-for="section in navSections" :key="section.labelKey" class="nav-section">
@@ -306,7 +291,10 @@ async function logout() {
 
       <main class="workbench-stage">
         <AdminStateBanner v-if="spaces.staleNotice" data-testid="space-stale-banner" :message="t('spaces.staleBanner')" tone="error" />
-        <slot><RouterView :key="stageKey" /></slot>
+        <AdminStateBanner v-if="spaces.error" :message="spaces.error" tone="error">
+          <button type="button" class="nav-button nav-button-plain" data-testid="retry-spaces" @click="reloadSpaces">{{ t('dashboard.retry') }}</button>
+        </AdminStateBanner>
+        <slot v-if="!route?.meta?.spaceScoped || (spaces.loaded && spaces.activeSpaceId)"><RouterView :key="stageKey" /></slot>
       </main>
     </div>
 

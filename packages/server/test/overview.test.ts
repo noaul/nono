@@ -20,7 +20,7 @@ describe('GET /api/admin/overview', () => {
       notificationService: { list: vi.fn(async () => ({ items: [], unreadCount: 7, urgentUnreadCount: 2, generatedAt: '' })) } as any,
       backupAutomationService: { get: vi.fn(async () => options.backupDown ? Promise.reject(new Error('backup unavailable')) : ({ settings: { enabled: true }, status: { lastSuccessAt: '2026-10-01T03:00:00.000Z', lastFailureAt: null, lastError: null } })) } as any,
       });
-    const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { username: 'admin', email: 'admin@nono.test', password: 'Password2026!' } });
+    const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { username: 'nono', email: 'admin@nono.test', password: 'Password2026!' } });
     const cookie = String(setup.headers['set-cookie']).split(';', 1)[0];
     return { repo, cookie };
   }
@@ -41,6 +41,18 @@ describe('GET /api/admin/overview', () => {
     expect(data.backup).toMatchObject({ state: 'ok', data: { enabled: true, lastSuccessAt: '2026-10-01T03:00:00.000Z' } });
     expect(data).not.toHaveProperty('nomoney');
     expect(data).not.toHaveProperty('nostar');
+  });
+
+  it('uses the selected space for the summary and rejects a stale selection', async () => {
+    const { repo, cookie } = await start();
+    const work = await repo.createSpace(1, { name: 'Work', slug: 'work' });
+    const folder = await repo.createFolder({ userId: 1, name: 'Root', sortOrder: 1 } as any);
+    await repo.createLink({ folderId: folder.id, name: 'Personal', url: 'https://example.org/', sortOrder: 1 } as any);
+    const get = (id: number) => app.inject({ url: '/api/admin/overview', headers: { cookie, 'x-space-id': String(id) } });
+    expect((await get(work.id)).json().data.links.data.total).toBe(0);
+    expect((await get(999999)).statusCode).toBe(404);
+    const nav = (await app.inject({ url: '/api/navigation/nono', headers: { cookie } })).json().data;
+    expect(nav.spaces.map((s: {path: string}) => s.path)).toEqual(['/nono', '/nono/work']);
   });
 
   it('isolates a failing product block', async () => {

@@ -63,6 +63,8 @@ test('persists link health fields and schedules checks through Compose', () => {
 test('drops root privileges before migrations and application services start', () => {
   const dockerfile = fs.readFileSync('Dockerfile', 'utf8');
 
+  assert.ok(dockerfile.includes('su-exec nono:nono test -r /app/nono/packages/server/prisma.config.ts'));
+  assert.ok(dockerfile.includes('su-exec nono:nono node --check /app/gateway.mjs'));
   assert.match(dockerfile, /adduser[^\n]*nono/);
   assert.match(dockerfile, /chown -R nono:nono \/app\/nodesk-content \/app\/backups/);
   assert.match(dockerfile, /su-exec nono:nono \.\/nono\/node_modules\/\.bin\/prisma migrate deploy/);

@@ -87,7 +87,7 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
     const { site, space, owner, username } = await findNavigation(request, services);
     const context = spaceContext(space);
     const access = navigationAccess(request, site, space, owner, services);
-    const summary = { id: space.id, name: space.name, slug: space.slug, visibility: space.visibility };
+    const summary = { id: space.id, name: space.name, slug: space.slug, visibility: space.visibility, isDefault: space.isDefault };
     reply.header('cache-control', 'private, no-store');
     if (!access.unlocked) {
       return sendOk(reply, { site: publicSite(site), space: summary, spaces: [], folders: [], access });
@@ -96,7 +96,7 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
     const links = await services.repo.listLinks(context);
     const spaces = (await services.repo.listSpaces(space.userId))
       .filter((item) => !item.archivedAt && (owner || item.listed && item.visibility !== 'private'))
-      .map((item) => ({ id: item.id, name: item.name, slug: item.slug, visibility: item.visibility, path: `/${username}/${item.slug}` }));
+      .map((item) => ({ id: item.id, name: item.name, slug: item.slug, visibility: item.visibility, isDefault: item.isDefault, path: item.isDefault ? `/${username}` : `/${username}/${item.slug}` }));
     const q = String((request.query as any).q || '').toLowerCase();
     const visibleLinks = q ? links.filter((link) => `${link.name} ${link.description || ''} ${link.url}`.toLowerCase().includes(q)) : links;
     const linksByFolder = groupLinksByFolder(visibleLinks);

@@ -474,7 +474,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showCaptureSpacePicker(requestId: String, generation: Int, spaces: List<CaptureSpace>) {
         var selected = spaces.indexOfFirst { it.isDefault }.coerceAtLeast(0)
-        val labels = spaces.map { "${it.name} (${it.slug})" }.toTypedArray()
+        val labels = spaces.map { if (it.isDefault) it.name else "${it.name} (/${it.slug})" }.toTypedArray()
         showCaptureDialog(AlertDialog.Builder(this)
             .setTitle(R.string.capture_space_title)
             .setSingleChoiceItems(labels, selected) { _, index -> selected = index }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { spaceLabel } from '@/utils/spaceAddress';
 import { computed, defineAsyncComponent, onMounted, reactive, ref, type Component } from 'vue';
 import { startRegistration } from '@simplewebauthn/browser';
 import { Check, Copy, Crown, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plug, Plus, Save, ShieldCheck, Trash2, X } from '@lucide/vue';
@@ -98,7 +99,7 @@ const activeTokenSpaces = computed(() => tokenSpaces.value.filter((space) => !sp
 function spaceNameById(spaceId: number | undefined) {
   if (!spaceId) return '';
   const match = tokenSpaces.value.find((space) => space.id === spaceId);
-  return match ? `${match.name} (/${match.slug})` : `#${spaceId}`;
+  return match ? spaceLabel(match) : `#${spaceId}`;
 }
 
 async function loadTokenSpaces() {
@@ -456,7 +457,7 @@ onMounted(() => {
             <label for="token-space">{{ t('spaces.tokenSpace') }}</label>
             <select id="token-space" v-model.number="tokenForm.spaceId" data-testid="token-space">
               <option v-for="space in activeTokenSpaces" :key="space.id" :value="space.id">
-                {{ space.name }} (/{{ space.slug }})
+                {{ spaceLabel(space) }}
               </option>
             </select>
           </div>

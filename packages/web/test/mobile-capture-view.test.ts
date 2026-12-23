@@ -63,7 +63,7 @@ describe('MobileCaptureView', () => {
 
     expect(apiRequest).toHaveBeenNthCalledWith(1, '/api/admin/spaces');
     expect(apiRequest).toHaveBeenNthCalledWith(2, '/api/admin/folders', { headers: { 'x-space-id': '10' } });
-    expect(wrapper.findAll('[data-testid="capture-space"] option').map((o) => o.text())).toEqual(['Personal (/1)', 'Work (/work)']);
+    expect(wrapper.findAll('[data-testid="capture-space"] option').map((o) => o.text())).toEqual(['Personal', 'Work (/work)']);
     expect((wrapper.get('[data-testid="capture-space"]').element as HTMLSelectElement).value).toBe('10');
     expect((wrapper.get('#capture-name').element as HTMLInputElement).value).toBe('Shared title');
     expect((wrapper.get('#capture-url').element as HTMLInputElement).value).toBe('https://example.com/a');

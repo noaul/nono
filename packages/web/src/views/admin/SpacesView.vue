@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { spacePath } from '@/utils/spaceAddress';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { Archive, Check, Copy, Eye, Globe, Home, Layers, Lock, Plus, RotateCcw, Save, Star } from '@lucide/vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
@@ -24,8 +25,10 @@ const slugPattern = /^[a-z][a-z0-9_-]{0,39}$/;
 const slugInvalid = computed(() => Boolean(createForm.slug.trim()) && !slugPattern.test(createForm.slug.trim().toLowerCase()));
 const username = computed(() => auth.user?.username || 'admin');
 
-function fixedPath(space: Space) {
-  return `/${encodeURIComponent(username.value)}/${encodeURIComponent(space.slug)}`;
+const spaceAddressPreview = computed(() => spacePath(username.value, { slug: createForm.slug.trim().toLowerCase(), isDefault: false }));
+
+function spaceAddress(space: Space) {
+  return spacePath(username.value, space);
 }
 
 function visibilityLabel(space: Space) {
@@ -35,12 +38,12 @@ function visibilityLabel(space: Space) {
 }
 
 async function createSpace() {
-  if (!createForm.name.trim() || slugInvalid.value || busy.value) return;
+  if (!createForm.name.trim() || !createForm.slug.trim() || slugInvalid.value || busy.value) return;
   busy.value = true;
   error.value = '';
   message.value = '';
   try {
-    await spaces.createSpace({ name: createForm.name, slug: createForm.slug || undefined });
+    await spaces.createSpace({ name: createForm.name, slug: createForm.slug.trim() });
     createForm.name = '';
     createForm.slug = '';
     message.value = t('spaces.created');
@@ -114,7 +117,7 @@ async function archiveSpace(space: Space) {
 
 async function copyFixedLink(space: Space) {
   const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
-  const url = `${origin}${fixedPath(space)}`;
+  const url = `${origin}${spaceAddress(space)}`;
   try {
     await navigator.clipboard.writeText(url);
     message.value = t('spaces.copiedLink');
@@ -147,12 +150,12 @@ onMounted(() => {
           </label>
           <label class="field">
             <span>{{ t('spaces.slugLabel') }}</span>
-            <input v-model="createForm.slug" data-testid="new-space-slug" :placeholder="t('spaces.slugPlaceholder')" maxlength="40" spellcheck="false" :disabled="busy" />
-            <small class="space-hint">{{ t('spaces.slugHint') }}</small>
+            <input v-model="createForm.slug" data-testid="new-space-slug" required :placeholder="t('spaces.slugPlaceholder')" maxlength="40" spellcheck="false" :disabled="busy" />
+            <small class="space-hint">{{ slugInvalid || !createForm.slug.trim() ? t('spaces.slugHint') : spaceAddressPreview }}</small>
           </label>
         </div>
         <div class="admin-section-actions">
-          <button class="button" data-testid="create-space-submit" type="submit" :disabled="busy || !createForm.name.trim() || slugInvalid">
+          <button class="button" data-testid="create-space-submit" type="submit" :disabled="busy || !createForm.name.trim() || !createForm.slug.trim() || slugInvalid">
             <Plus :size="16" /> {{ t('spaces.createButton') }}
           </button>
         </div>
@@ -191,7 +194,7 @@ onMounted(() => {
               </span>
             </div>
             <div class="space-url-row">
-              <a :href="fixedPath(space)" target="_blank" rel="noreferrer">{{ fixedPath(space) }}</a>
+              <a :href="spaceAddress(space)" target="_blank" rel="noreferrer">{{ spaceAddress(space) }}</a>
               <button class="text-button" :data-testid="`copy-space-link-${space.id}`" type="button" @click="copyFixedLink(space)">
                 <Copy :size="13" /> {{ t('spaces.copyLink') }}
               </button>
@@ -274,7 +277,7 @@ onMounted(() => {
           <div class="space-main">
             <div class="space-title-row">
               <strong>{{ space.name }}</strong>
-              <code>{{ fixedPath(space) }}</code>
+              <code>{{ spaceAddress(space) }}</code>
             </div>
           </div>
           <div class="space-controls">

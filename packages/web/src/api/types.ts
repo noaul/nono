@@ -96,6 +96,7 @@ export interface SpaceListPayload {
 }
 
 export interface PublicSpaceSummary {
+  isDefault?: boolean;
   id: number;
   name: string;
   slug: string;

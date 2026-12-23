@@ -138,25 +138,6 @@
   display: none;
 }
 
-.sidebar-space-picker {
-  border-bottom: 1px solid var(--ui-border);
-  display: grid;
-  flex: 0 0 auto;
-  gap: 4px;
-  padding: var(--ui-space-2) var(--ui-space-3);
-}
-
-.sidebar-space-label {
-  color: var(--ui-text-subtle);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.sidebar-space-select {
-  min-height: var(--ui-control-h-sm) !important;
-}
-
 .admin-nav {
   display: flex;
   flex: 1 1 auto;
@@ -1311,8 +1292,9 @@
 }
 
 .dashboard-filter-tab.is-active {
-  background: var(--ui-text);
-  color: var(--ui-canvas);
+  background: var(--ui-surface);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 10%), 0 0 0 1px var(--ui-border);
+  color: var(--ui-accent);
 }
 
 .dashboard-filter-count {
@@ -1323,34 +1305,33 @@
 
 .dashboard-degraded-note {
   align-items: center;
-  background: var(--ui-warning-soft);
-  border: 1px solid color-mix(in srgb, var(--ui-warning) 26%, transparent);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-text);
-  display: flex;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-2) var(--ui-space-3);
-}
-
-.dashboard-degraded-note > svg {
-  color: var(--ui-warning);
-  flex: 0 0 auto;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-muted);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  font-size: 13px;
+  gap: 10px;
+  line-height: 1.6;
+  padding: 14px 16px;
 }
 
 .dashboard-inline-retry {
-  background: transparent;
-  border: 0;
-  color: var(--ui-accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text);
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  margin-left: auto;
-  padding: 2px 4px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  padding: 7px 10px;
 }
+.dashboard-inline-retry:hover { color: var(--ui-accent); background: var(--ui-accent-soft); }
+.dashboard-inline-retry:disabled { opacity: .6; cursor: progress; }
 
 .dashboard-attention-grid {
   display: grid;

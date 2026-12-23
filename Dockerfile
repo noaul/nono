@@ -78,7 +78,6 @@ COPY --from=nono-build /app/nono/packages/server/package.json ./nono/packages/se
 COPY --from=nono-build /app/nono/packages/server/dist ./nono/packages/server/dist
 COPY --from=nono-build /app/nono/packages/server/prisma ./nono/packages/server/prisma
 COPY --from=nono-build /app/nono/packages/server/prisma.config.ts ./nono/packages/server/prisma.config.ts
-RUN chmod -R a+rX /app/nono/packages/server/prisma
 COPY --from=nono-build /app/nono/packages/web/dist ./nono/packages/web/dist
 COPY --from=nodesk-build /app/nodesk/public ./nodesk/public
 COPY --from=nodesk-build /app/nodesk/public ./nodesk-seed/public
@@ -91,5 +90,11 @@ COPY docker/migrate-nodesk-content.mjs ./migrate-nodesk-content.mjs
 COPY docker/gateway-headers.mjs ./gateway-headers.mjs
 COPY docker/gateway-routing.mjs ./gateway-routing.mjs
 COPY docker/gateway-maintenance.mjs ./gateway-maintenance.mjs
+# Checkouts created with umask 077 can leave root-only files in COPY layers.
+# Only adjust shipped code, never the runtime configuration or data volumes.
+RUN chmod a+r /app/*.mjs /app/nono/package.json /app/nono/packages/server/package.json /app/nono/packages/server/prisma.config.ts \
+  && chmod -R a+rX /app/nono/packages/server/prisma /app/nono/packages/server/dist /app/nono/packages/web/dist /app/nodesk-seed \
+  && su-exec nono:nono node --check /app/gateway.mjs \
+  && su-exec nono:nono test -r /app/nono/packages/server/prisma.config.ts
 EXPOSE 3000
 CMD ["sh", "-c", "set -eu; mkdir -p /app/nodesk-content /app/backups; if [ ! -e /app/nodesk-content/.nodesk-initialized ]; then if [ -z \"$(ls -A /app/nodesk-content 2>/dev/null)\" ]; then cp -a /app/nodesk-seed/. /app/nodesk-content/; fi; touch /app/nodesk-content/.nodesk-initialized; fi; mkdir -p /app/nodesk-content/public/images; cp /app/nodesk-seed/public/images/nodesk-ambient-wallpaper.png /app/nodesk-content/public/images/.nodesk-ambient-wallpaper.png.tmp; mv /app/nodesk-content/public/images/.nodesk-ambient-wallpaper.png.tmp /app/nodesk-content/public/images/nodesk-ambient-wallpaper.png; rm -rf /app/nodesk/public; ln -s /app/nodesk-content/public /app/nodesk/public; chown -R nono:nono /app/nodesk-content /app/backups; su-exec nono:nono ./nono/node_modules/.bin/prisma migrate deploy --config ./nono/packages/server/prisma.config.ts --schema ./nono/packages/server/prisma/schema.prisma; exec su-exec nono:nono node ./gateway.mjs"]

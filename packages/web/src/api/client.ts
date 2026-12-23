@@ -47,7 +47,7 @@ function isAdminApi(url: string) {
 function isSpaceScopedApi(url: string) {
   try {
     const { pathname } = new URL(url, window.location.origin);
-    return /^\/api\/admin\/(?:links|folders|bookmarks|tags|trash|shares|site|bookmark-export)(?:\/|$)/.test(pathname)
+    return /^\/api\/admin\/(?:overview|links|folders|bookmarks|tags|trash|shares|site|bookmark-export)(?:\/|$)/.test(pathname)
       || /^\/api\/ai\/(?:analyze|save)$/.test(pathname);
   } catch {
     return false;

@@ -268,6 +268,7 @@
   gap: 4px;
   margin-top: 8px;
   min-width: 220px;
+  max-width: min(360px, 100vw);
   padding: 6px;
 }
 
@@ -299,6 +300,15 @@
   background: var(--ui-accent-soft, rgba(13, 148, 136, 0.12));
   color: var(--ui-accent, #0d9488);
   font-weight: 600;
+}
+
+.public-space-option,
+.public-space-option span,
+.public-space-option small {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .public-space-option small {

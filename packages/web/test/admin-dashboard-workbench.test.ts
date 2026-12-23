@@ -178,6 +178,18 @@ describe('personal dashboard workbench', () => {
     wrapper.unmount();
   });
 
+  it('offers one inline retry without duplicate errors when all sources fail', async () => {
+    useAuthStore().user = { id: 1, username: 'nono', role: 'admin', isOwner: true } as never;
+    apiRequest.mockRejectedValue(new Error('offline'));
+    const wrapper = mountDashboard();
+    await flushPromises();
+    expect(wrapper.findAll('.dashboard-inline-retry')).toHaveLength(1);
+    expect(wrapper.findAll('.dashboard-attention-card')).toHaveLength(0);
+    expect(wrapper.find('.dashboard-attention-tabs').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('跨应用');
+    wrapper.unmount();
+  });
+
   it('separates loading, zero, and independent degradation states and ignores stale refresh responses', async () => {
     useAuthStore().user = { id: 1, username: 'admin', role: 'admin', isOwner: true } as never;
 

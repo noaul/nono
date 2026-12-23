@@ -27,5 +27,6 @@ const role = computed(() => (props.tone === 'error' ? 'alert' : 'status'));
   >
     <component :is="icon" :size="17" aria-hidden="true" />
     <span>{{ message }}</span>
+    <slot />
   </div>
 </template>

@@ -50,6 +50,8 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     expect(fetchMock.mock.calls[1][1]?.headers).toMatchObject({ 'x-space-id': '10' });
 
     await apiRequest('/api/admin/users');
+    await apiRequest('/api/admin/overview');
+    expect(fetchMock.mock.calls[3][1]?.headers).toMatchObject({ 'x-space-id': '20' });
     expect(fetchMock.mock.calls[2][1]?.headers).not.toHaveProperty('x-space-id');
   });
 
@@ -98,7 +100,10 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     expect(getActiveSpaceId()).toBe(10);
     expect(mountCount).toBe(1);
 
-    await wrapper.get('[data-testid="dashboard-space-select"]').setValue('20');
+    expect(wrapper.get('[data-testid="dashboard-space-selector"]').text()).not.toContain('/1');
+    await wrapper.get('[data-testid="dashboard-space-select"]').trigger('click');
+    expect(wrapper.get('[data-testid="dashboard-space-option-10"]').text()).toContain('/alice');
+    await wrapper.get('[data-testid="dashboard-space-option-20"]').trigger('click');
     await flushPromises();
 
     expect(getActiveSpaceId()).toBe(20);
@@ -133,6 +138,8 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     const wrapper = mount(SpacesView);
     await flushPromises();
 
+    expect(wrapper.get('[data-testid="space-row-10"] a').attributes('href')).toBe('/nono');
+    expect(wrapper.get('[data-testid="space-row-20"] a').attributes('href')).toBe('/nono/work');
     await wrapper.get('[data-testid="new-space-name"]').setValue('Reading');
     await wrapper.get('[data-testid="new-space-slug"]').setValue('reading');
     await wrapper.get('[data-testid="create-space-form"]').trigger('submit');
@@ -169,7 +176,7 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     const wrapper = mount(AccountView);
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Personal (/1)');
+    expect(wrapper.text()).toContain('Personal');
     await wrapper.get('[data-testid="token-name"]').setValue('Work Ext');
     await wrapper.get('[data-testid="token-space"]').setValue('20');
     await wrapper.get('[data-testid="create-api-token"]').trigger('click');

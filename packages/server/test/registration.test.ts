@@ -170,7 +170,7 @@ describe('registration', () => {
         method: 'POST',
         url: '/api/auth/register',
         remoteAddress: '198.51.100.35',
-        payload: { username: 'member1', email: 'member@example.test', password, inviteCode, turnstileToken: 'valid-token', emailCode: '000000' },
+        payload: { username: 'member1', email: 'member@example.test', password, inviteCode, turnstileToken: 'valid-token', emailCode: sentCodes[0].code === '000000' ? '111111' : '000000' },
       })).statusCode).toBe(400);
 
       const registered = await app.inject({

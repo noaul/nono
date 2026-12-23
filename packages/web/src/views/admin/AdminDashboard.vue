@@ -156,7 +156,7 @@ type CardTarget = Pick<AttentionCard, 'id' | 'title' | 'to' | 'external' | 'icon
 function pendingCard(target: CardTarget, loading: boolean): AttentionCard {
   const label = loading ? t('dashboard.loadingData') : t('dashboard.loadFailed');
   return {
-    ...target, badge: label, detail: label, tone: 'muted',
+    ...target, badge: label, detail: '', tone: 'muted',
     status: loading ? 'loading' : 'unavailable', actionable: false,
   };
 }
@@ -351,6 +351,7 @@ const attentionCounts = computed(() => {
   };
 });
 
+const allUnavailable = computed(() => attentionCounts.value.unavailable === attentionCounts.value.total);
 const visibleAttentionCards = computed(() => (
   attentionFilter.value === 'pending'
     ? attentionCards.value.filter((card) => card.status === 'ready' && card.actionable)
@@ -529,7 +530,7 @@ onMounted(() => {
       <header class="dashboard-attention-head">
         <div class="dashboard-attention-title-group">
           <h2>{{ t('dashboard.attentionTitle') }}</h2>
-          <div class="dashboard-attention-pills">
+          <div v-if="!allUnavailable" class="dashboard-attention-pills">
             <span v-if="attentionCounts.loading > 0" class="dashboard-status-pill is-muted">{{ t('dashboard.loadingData') }}</span>
             <template v-else>
               <span v-if="attentionCounts.critical > 0" class="dashboard-status-pill is-critical">{{ t('dashboard.summaryCritical', { count: attentionCounts.critical }) }}</span>
@@ -545,7 +546,7 @@ onMounted(() => {
           </div>
         </div>
 
-        <div v-if="attentionCards.length > 1" class="dashboard-attention-tabs" role="group" :aria-label="t('dashboard.attentionTitle')">
+        <div v-if="attentionCards.length > 1 && !allUnavailable" class="dashboard-attention-tabs" role="group" :aria-label="t('dashboard.attentionTitle')">
           <button
             type="button"
             class="dashboard-filter-tab"
@@ -569,13 +570,15 @@ onMounted(() => {
         </div>
       </header>
 
-      <div v-if="auth.isPlatformOwner && overviewState === 'error'" class="dashboard-degraded-note" role="status">
-        <AlertTriangle :size="15" />
+      <div v-if="allUnavailable" class="dashboard-degraded-note" role="status">
+        <Activity :size="16" />
         <span>{{ t('dashboard.overviewDegraded') }}</span>
-        <button type="button" class="dashboard-inline-retry" @click="void loadDashboard(true)">{{ t('dashboard.retry') }}</button>
+        <button type="button" class="dashboard-inline-retry" :disabled="refreshing" @click="void loadDashboard(true)">
+          <RefreshCw :size="14" /> {{ t('dashboard.retry') }}
+        </button>
       </div>
 
-      <div v-if="visibleAttentionCards.length" class="dashboard-attention-grid" :class="{ 'is-single': visibleAttentionCards.length === 1 }">
+      <div v-else-if="visibleAttentionCards.length" class="dashboard-attention-grid" :class="{ 'is-single': visibleAttentionCards.length === 1 }">
         <template v-for="card in visibleAttentionCards" :key="card.id">
           <a
             v-if="card.external"
@@ -591,7 +594,7 @@ onMounted(() => {
                 <strong>{{ card.title }}</strong>
                 <span class="dashboard-attention-badge" :class="`is-${card.tone}`">{{ card.badge }}</span>
               </span>
-              <small>{{ card.detail }}</small>
+              <small v-if="card.detail">{{ card.detail }}</small>
             </span>
             <span class="dashboard-attention-cta">
               <span>{{ card.cta }}</span>
@@ -612,7 +615,7 @@ onMounted(() => {
                 <strong>{{ card.title }}</strong>
                 <span class="dashboard-attention-badge" :class="`is-${card.tone}`">{{ card.badge }}</span>
               </span>
-              <small>{{ card.detail }}</small>
+              <small v-if="card.detail">{{ card.detail }}</small>
             </span>
             <span class="dashboard-attention-cta">
               <span>{{ card.cta }}</span>

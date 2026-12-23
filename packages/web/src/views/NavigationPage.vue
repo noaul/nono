@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import '@/styles/public.css';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { onBeforeRouteLeave, useRoute } from 'vue-router';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { Activity, ArrowUpRight, Check, ChevronDown, Copy, FolderIcon, Layers3, Link2, LogIn, ServerCog, Settings, Star, Trash2, WalletCards } from '@lucide/vue';
 import FolderCard from '@/components/FolderCard.vue';
 import SearchBar from '@/components/SearchBar.vue';
@@ -28,6 +28,7 @@ const FolderUnlockModal = defineAsyncComponent(() => import('@/components/Folder
 const ThemeScene = defineAsyncComponent(() => import('@/components/ThemeScene.vue'));
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const navigation = useNavigationStore();
 const { t, setSiteDefaultLocale } = useI18n();
@@ -91,7 +92,7 @@ const fixedSpacePath = computed(() => {
   const owner = auth.user && auth.user.id === payload.value?.site.userId
     ? auth.user.username
     : payload.value?.site.slug || username.value;
-  return `/${encodeURIComponent(owner)}/${encodeURIComponent(currentSpace.value.slug)}`;
+  return currentSpace.value.isDefault ? `/${encodeURIComponent(owner)}` : `/${encodeURIComponent(owner)}/${encodeURIComponent(currentSpace.value.slug)}`;
 });
 const {
   debouncedQuery,
@@ -198,7 +199,12 @@ function selectCategory(id: string) {
 }
 
 async function load() {
-  await navigation.load(username.value, '', false, spaceSlug.value).catch(() => undefined);
+  const requested = route.fullPath;
+  const result = await navigation.load(username.value, '', false, spaceSlug.value).catch(() => undefined);
+  // Resolve old numbered bookmarks first. Only shorten a URL for the actual default space.
+  if (route.fullPath === requested && spaceSlug.value && result?.space?.isDefault && result.space.slug === spaceSlug.value) {
+    await router.replace({ path: '/' + encodeURIComponent(username.value), query: route.query, hash: route.hash });
+  }
 }
 
 async function copyCurrentSpaceLink() {
@@ -219,6 +225,7 @@ async function setCurrentSpaceDefault() {
       method: 'PATCH',
       body: jsonBody({ makeDefault: true }),
     });
+    await load();
     spaceMenuNotice.value = t('spaces.updated');
     window.setTimeout(() => { spaceMenuNotice.value = ''; }, 2400);
   } catch {
@@ -459,7 +466,7 @@ onUnmounted(() => {
             @click="spaceMenuOpen = false"
           >
             <span>{{ item.name }}</span>
-            <small>/{{ item.slug }}</small>
+            <small>{{ item.path }}</small>
             <Check v-if="item.id === currentSpace.id" :size="14" />
           </RouterLink>
           <div class="public-space-menu-actions">

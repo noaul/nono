@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { spaceLabel } from '@/utils/spaceAddress';
 import '@/styles/admin.css';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { BookmarkPlus, CircleCheck, RotateCcw } from '@lucide/vue';
@@ -239,7 +240,7 @@ function saveErrorMessage(event: unknown) {
           @change="void onSpaceChange()"
         >
           <option v-for="space in activeSpaces" :key="space.id" :value="space.id">
-            {{ space.name }} (/{{ space.slug }})
+            {{ spaceLabel(space) }}
           </option>
         </select>
       </div>

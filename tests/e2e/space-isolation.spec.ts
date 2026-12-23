@@ -104,7 +104,8 @@ test('isolates space selection across two tabs and switches between /dashboard a
   if ((tabB.viewportSize()?.width || 1440) < 768) {
     await tabB.locator('.mobile-nav-toggle').click();
   }
-  await tabB.getByTestId('dashboard-space-select').selectOption('20');
+  await tabB.getByTestId('dashboard-space-select').click();
+  await tabB.getByTestId('dashboard-space-option-20').click();
   await expect(tabB.getByTestId('link-row-2001')).toBeVisible();
   await expect(tabB.getByTestId('link-row-1001')).toHaveCount(0);
 
@@ -142,9 +143,9 @@ test('redirects regular users from /admin to /dashboard and switches public spac
             localSearchFirst: true,
             settings: {},
           },
-          space: { id: isWork ? 20 : 10, name: isWork ? 'Work' : 'Personal', slug, visibility: 'public' },
+          space: { id: isWork ? 20 : 10, name: isWork ? 'Work' : 'Personal', slug, visibility: 'public', isDefault: !isWork },
           spaces: [
-            { id: 10, name: 'Personal', slug: '1', visibility: 'public', path: '/bob/1' },
+            { id: 10, name: 'Personal', slug: '1', visibility: 'public', path: '/bob', isDefault: true },
             { id: 20, name: 'Work', slug: 'work', visibility: 'public', path: '/bob/work' },
           ],
           folders: isWork
@@ -165,6 +166,7 @@ test('redirects regular users from /admin to /dashboard and switches public spac
   await expect(page.getByTestId('dashboard-shell')).toBeVisible();
 
   await page.goto('/bob/1');
+  await expect(page).toHaveURL(/\/bob$/);
   await expect(page.getByTestId('public-space-trigger')).toContainText('Personal');
   await expect(page.getByTestId('public-folder-card-2')).toBeVisible();
 
@@ -174,4 +176,34 @@ test('redirects regular users from /admin to /dashboard and switches public spac
   await expect(page.getByTestId('public-space-trigger')).toContainText('Work');
   await expect(page.getByTestId('public-space-empty')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+
+test('uses a compact single-space sidebar and one retry for a temporarily offline dashboard', async ({ page }) => {
+  await installSpaceMocks(page);
+  await page.route('**/api/admin/spaces', route => route.fulfill({
+    json: { code: 0, data: { defaultSpaceId: 10, items: [spacesPayload.items[0]] } },
+  }));
+  await page.route('**/api/admin/spaces', route => route.fulfill({
+    status: 503, json: { code: 503, message: 'Offline' },
+  }), { times: 1 });
+  let offline = true;
+  await page.route(/\/api\/admin\/(overview|links|folders)$/, route => {
+    if (!offline) return route.fallback();
+    return route.fulfill({ status: 503, json: { code: 503, message: 'Offline' } });
+  });
+  await page.goto('/dashboard');
+  await page.getByTestId('retry-spaces').click();
+  const retry = page.locator('.dashboard-inline-retry');
+  await expect(retry).toBeVisible();
+  await expect(page.locator('.dashboard-attention-card')).toHaveCount(0);
+  offline = false;
+  await retry.click();
+  await expect(page.locator('.dashboard-attention-card[data-status=ready]')).toHaveCount(3);
+  const mobile = (page.viewportSize()?.width ?? 1440) < 768;
+  if (mobile) await page.locator('.mobile-nav-toggle').click();
+  await expect(page.getByTestId('dashboard-single-space')).toBeVisible();
+  await expect(page.getByTestId('dashboard-single-space')).not.toContainText('/1');
+  await expect(page.getByTestId('dashboard-space-select')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
