@@ -113,7 +113,7 @@ export async function enforceBackupRetention(
   current: Date,
   protectedId = '',
 ) {
-  const records = (await service.list()).sort((left, right) => {
+  const records = (await service.list()).filter((record) => !record.restoreRequiresLegacyImage).sort((left, right) => {
     if (left.id === protectedId) return -1;
     if (right.id === protectedId) return 1;
     return right.createdAt.localeCompare(left.createdAt);

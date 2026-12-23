@@ -132,7 +132,12 @@ describe('operation audit logs', () => {
     });
     expect(filtered.statusCode).toBe(200);
     expect(filtered.json().data.total).toBe(1);
-    expect(filtered.json().data.items[0]).toMatchObject({ actorUsername: 'member', resourceLabel: '成员分类' });
+    expect(filtered.json().data.items[0]).toMatchObject({ actorUsername: 'member', resourceLabel: null, resourceId: null, details: {} });
+    const privateSearch = await app.inject({
+      url: `/api/admin/audit?search=${encodeURIComponent('成员分类')}`,
+      headers: { cookie: adminCookie },
+    });
+    expect(privateSearch.json().data.total).toBe(0);
   });
 
   it('configures retention and never exposes generated API tokens in audit details', async () => {

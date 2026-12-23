@@ -53,18 +53,18 @@ class SessionCleanupTest {
                 val view = activity.findViewById<WebView>(R.id.web_view)
                 val oldClient = shadowOf(view).webViewClient
                 val prefs = activity.getSharedPreferences("safe-route", 0)
-                view.loadUrl("$base/nomoney/domains")
-                oldClient.onPageFinished(view, "$base/nomoney/domains")
+                view.loadUrl("$base/dashboard/links")
+                oldClient.onPageFinished(view, "$base/dashboard/links")
                 clear(activity)
                 share(activity)
                 val capture = PendingCaptureStore(activity.getSharedPreferences("pending-capture", 0)).get()!!
                 assertNotEquals("$base/mobile/capture", shadowOf(view).lastLoadedUrl)
-                oldClient.onPageFinished(view, "$base/nomoney/domains")
+                oldClient.onPageFinished(view, "$base/dashboard/links")
                 assertNull(prefs.getString("resume_url", null))
                 DeferredCookieManagerShadow.manager.complete()
                 assertEquals("$base/mobile/capture", shadowOf(view).lastLoadedUrl)
-                oldClient.doUpdateVisitedHistory(view, "$base/nomoney/domains", false)
-                oldClient.onPageFinished(view, "$base/nomoney/domains")
+                oldClient.doUpdateVisitedHistory(view, "$base/dashboard/links", false)
+                oldClient.onPageFinished(view, "$base/dashboard/links")
                 assertNull(prefs.getString("resume_url", null))
                 assertEquals(capture, PendingCaptureStore(activity.getSharedPreferences("pending-capture", 0)).get())
             }

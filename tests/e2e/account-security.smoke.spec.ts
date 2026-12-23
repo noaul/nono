@@ -23,6 +23,21 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/admin/tokens', async (route) => {
     await route.fulfill({ json: { code: 0, data: [], message: '' } });
   });
+  await page.route('**/api/admin/spaces', async (route) => {
+    await route.fulfill({
+      json: {
+        code: 0,
+        data: {
+          defaultSpaceId: 1,
+          items: [{ id: 1, name: '默认空间', slug: '1', visibility: 'private', listed: false, isDefault: true, isHome: true, archived: false }],
+        },
+        message: '',
+      },
+    });
+  });
+  await page.route('**/api/mcp/connections', async (route) => {
+    await route.fulfill({ json: { code: 0, data: { resource: 'http://127.0.0.1:5173/mcp', items: [] }, message: '' } });
+  });
   await page.route('**/api/admin/account', async (route) => {
     await route.fulfill({ json: { code: 0, data: { ...user, llmProvider: 'openai', llmModel: '', hasLlmApiKey: false }, message: '' } });
   });
@@ -76,6 +91,7 @@ test.beforeEach(async ({ page }) => {
 
 test('renders account security controls without viewport overflow', async ({ page }) => {
   await page.goto('/admin/account');
+  await expect(page).toHaveURL(/\/dashboard\/account$/);
 
   await expect(page.locator('.workbench-topbar').getByRole('heading', { name: '账户设置' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '通行密钥' })).toBeVisible();

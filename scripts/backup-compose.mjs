@@ -1,9 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runCli, runCommand } from './deploy-compose.mjs';
-
-const BACKUP_CLI = '/app/nono/packages/server/dist/cli/backup.js';
-const BACKUP_ID_PATTERN = /^\d{8}T\d{6}Z(?:-[a-f0-9]{6})?$/;
+import { BACKUP_CLI, BACKUP_ID_PATTERN, inspectCurrentApp } from './compose-safety.mjs';
 
 export function parseBackupArgs(argv) {
   const command = argv[0];
@@ -23,8 +21,13 @@ export function parseBackupArgs(argv) {
   return options;
 }
 
-export function runBackupCompose({ command, cwd, backupId, run = runCommand }) {
+export async function runBackupCompose({ command, cwd, backupId, run = runCommand }) {
   const backupArgs = [command, ...(['verify', 'drill', 'delete'].includes(command) ? ['--id', backupId] : [])];
+  if (command !== 'list') {
+    const id = await inspectCurrentApp(run, { cwd });
+    if (!id) throw new Error('App container not found');
+    return run('docker', ['exec', id, 'node', BACKUP_CLI, ...backupArgs], { cwd });
+  }
   return run('docker', [
     'compose', 'exec', '-T', 'app', 'node', BACKUP_CLI, ...backupArgs,
   ], { cwd });

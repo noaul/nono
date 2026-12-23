@@ -35,7 +35,7 @@ describe('passkey login', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/login', component: LoginView },
-        { path: '/admin', component: { template: '<main>Admin</main>' } },
+        { path: '/dashboard', component: { template: '<main>Dashboard</main>' } },
         { path: '/setup', component: { template: '<main>Setup</main>' } },
       ],
     });
@@ -55,6 +55,6 @@ describe('passkey login', () => {
         response: { id: 'credential-1', response: {} },
       }),
     });
-    expect(router.currentRoute.value.path).toBe('/admin');
+    expect(router.currentRoute.value.path).toBe('/dashboard');
   });
 });

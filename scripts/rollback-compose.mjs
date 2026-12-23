@@ -6,7 +6,10 @@ import { runCli, runCommand, waitForAcceptance } from './deploy-compose.mjs';
 export async function rollbackCompose({ cwd, baseUrl, image, run = runCommand, accept = acceptDeployment, log = console.log }) {
   if (!image) throw new Error('--image is required');
   const env = { ...process.env, NONO_APP_IMAGE: image };
-  await run('docker', ['image', 'inspect', image], { cwd, env, capture: true });
+  const { stdout } = await run('docker', ['image', 'inspect', '--format', '{{range .Config.Env}}{{println .}}{{end}}', image], { cwd, env, capture: true });
+  if (/^NOMONEY_INTERNAL_PORT=/m.test(stdout)) {
+    throw new Error('This rollback image uses retired services. Restore it with its matching Compose release during the dedicated product cutover.');
+  }
   await run('docker', ['compose', 'up', '-d', '--no-deps', '--force-recreate', 'app'], { cwd, env });
   await waitForAcceptance({ baseUrl, accept, wait: sleep, attempts: 12, log });
   return { image };

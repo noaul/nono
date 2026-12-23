@@ -130,7 +130,7 @@ describe('bookmark export routes', () => {
     for (const headers of [{ cookie }, { authorization: `Bearer ${token}` }]) {
       for (const key of ['bookmarkWebdavExport', 'backupCenterWebdav']) {
         const denied = await app.inject({ method: 'PUT', url: '/api/admin/config', headers, payload: { settings: { [key]: { enabled: true, userId: 999 } } } });
-        expect(denied.statusCode).toBe(400);
+        expect(denied.statusCode).toBe('cookie' in headers ? 400 : 403);
       }
     }
     const updated = await app.inject({ method: 'PUT', url: '/api/admin/config', headers: { cookie }, payload: { settings: { theme: 'dark' } } });

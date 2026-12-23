@@ -86,6 +86,20 @@ describe('one-click quick save', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('does not replay a save from the previous connection after switching tokens', async () => {
+    const chrome = fakeChrome();
+    let finish;
+    const fetch = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const pending = quickSave(tab, chrome, fetch);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    chrome.local.token = 'next-fixture';
+    chrome.local.spaceId = 8;
+    finish(jsonResponse(200, { code: 0, data: { id: 1, name: 'Article' } }));
+    expect(await pending).toBeNull();
+    expect(chrome.action.setBadgeText).not.toHaveBeenCalled();
+    expect(chrome.storage.local.set).not.toHaveBeenCalled();
+  });
+
   it('only replays a recent quick-save result in the popup', () => {
     const record = { status: 'error', message: 'Could not save: Folder not found', url: tab.url, at: 1_000 };
     expect(recentQuickSave(record, 1_000 + 60_000)).toEqual(record);

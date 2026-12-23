@@ -5,21 +5,14 @@ const now = new Date('2026-07-18T08:00:00.000Z');
 
 function createPrisma(options: {
   links?: any[];
-  releases?: any[];
   states?: any[];
 } = {}) {
-  const queries = { links: [] as any[], releases: [] as any[], states: [] as any[], upserts: [] as any[] };
+  const queries = { links: [] as any[], states: [] as any[], upserts: [] as any[] };
   const prisma = {
     link: {
       findMany: vi.fn(async (query: any) => {
         queries.links.push(query);
         return options.links || [];
-      }),
-    },
-    noStarRelease: {
-      findMany: vi.fn(async (query: any) => {
-        queries.releases.push(query);
-        return options.releases || [];
       }),
     },
     notificationState: {
@@ -39,35 +32,18 @@ function createPrisma(options: {
 function createService(overrides: Record<string, unknown> = {}) {
   const { prisma, queries } = createPrisma(overrides as any);
   const nodeskReader = vi.fn(async () => ({ calendarEvents: [] }));
-  const noMoneyReader = vi.fn(async () => []);
   const backupService = { list: vi.fn(async () => []) };
   const service = createNotificationService({
     prisma,
     nodeskReader,
-    noMoneyReader,
     backupService: backupService as any,
     now: () => now,
     ...overrides,
   } as any);
-  return { service, queries, nodeskReader, noMoneyReader, backupService };
+  return { service, queries, nodeskReader, backupService };
 }
 
 describe('notification service', () => {
-  it('keeps certificate and keepalive reminders distinct from renewal actions and read state', async () => {
-    const common = { id: 3, name: 'example.com', dueDate: '2026-07-19', status: 'active' };
-    const { service } = createService({
-      noMoneyReader: async () => [
-        { ...common, assetType: 'domain', kind: 'renewal' },
-        { ...common, assetType: 'domain', kind: 'certificate' },
-        { ...common, assetType: 'phone', kind: 'keepalive' },
-      ],
-    });
-    const feed = await service.list({ id: 1, role: 'admin' } as any, { sources: ['nomoney'], locale: 'zh' });
-    expect(new Set(feed.items.map(item => item.key)).size).toBe(3);
-    expect(feed.items.find(item => item.kind === 'certificate')).toMatchObject({ title: expect.stringContaining('证书到期'), renewalDate: null });
-    expect(feed.items.find(item => item.kind === 'keepalive')).toMatchObject({ title: expect.stringContaining('保号期限'), renewalDate: null });
-    expect(feed.items.find(item => item.kind === 'renewal')?.renewalDate).toBe('2026-07-19');
-  });
   it('scopes personal sources and state to the authenticated user', async () => {
     const link = {
       id: 31,
@@ -80,35 +56,23 @@ describe('notification service', () => {
       healthCheckedAt: now,
       folder: { name: 'Work' },
     };
-    const release = {
-      githubId: BigInt(991),
-      repoFullName: 'owner/tool',
-      tagName: 'v2.0.0',
-      name: 'Stable release',
-      htmlUrl: 'https://github.com/owner/tool/releases/tag/v2.0.0',
-      publishedAt: now,
-      createdAt: now,
-    };
-    const { prisma, queries } = createPrisma({ links: [link], releases: [release] });
+    const { prisma, queries } = createPrisma({ links: [link] });
     const nodeskReader = vi.fn();
-    const noMoneyReader = vi.fn();
     const backupService = { list: vi.fn() };
-    const service = createNotificationService({ prisma, nodeskReader, noMoneyReader, backupService: backupService as any, now: () => now } as any);
+    const service = createNotificationService({ prisma, nodeskReader, backupService: backupService as any, now: () => now } as any);
 
     const feed = await service.list({ id: 7, role: 'user' } as any);
 
     expect(queries.links[0].where).toMatchObject({ folder: { userId: 7 } });
     expect(queries.links[0].where).toMatchObject({ healthCheckEnabled: true });
-    expect(queries.releases[0].where).toEqual({ userId: 7, isRead: false });
     expect(queries.states[0].where.userId).toBe(7);
-    expect(feed.items.map((item) => item.source)).toEqual(expect.arrayContaining(['links', 'nostar']));
+    expect(feed.items.map((item) => item.source)).toEqual(expect.arrayContaining(['links']));
     expect(feed.items.find((item) => item.source === 'links')).toMatchObject({
       entityId: 31,
       targetUrl: 'https://broken.example',
       href: '/admin/links?edit=31',
     });
     expect(nodeskReader).not.toHaveBeenCalled();
-    expect(noMoneyReader).not.toHaveBeenCalled();
     expect(backupService.list).not.toHaveBeenCalled();
   });
 
@@ -129,7 +93,6 @@ describe('notification service', () => {
     const service = createNotificationService({
       prisma,
       nodeskReader: vi.fn(),
-      noMoneyReader: vi.fn(),
       backupService: { list: vi.fn() } as any,
       now: () => now,
     } as any);
@@ -156,7 +119,6 @@ describe('notification service', () => {
     const service = createNotificationService({
       prisma,
       nodeskReader: vi.fn(),
-      noMoneyReader: vi.fn(),
       backupService: { list: vi.fn() } as any,
       now: () => now,
     } as any);
@@ -167,7 +129,7 @@ describe('notification service', () => {
     expect(feed.items).toEqual([]);
   });
 
-  it('aggregates administrator schedules, expiring assets and stale backups', async () => {
+  it('aggregates administrator schedules and stale backups', async () => {
     const { prisma } = createPrisma();
     const nodeskReader = vi.fn(async () => ({
       calendarEvents: [
@@ -176,50 +138,22 @@ describe('notification service', () => {
         { id: 'later', date: '2026-07-22', title: 'Outside window' },
       ],
     }));
-    const noMoneyReader = vi.fn(async () => [
-      { assetType: 'subscription', id: 9, name: 'Claude', dueDate: '2026-07-20', status: 'active' },
-      { assetType: 'domain', id: 10, name: 'example.com', dueDate: '2026-07-21', status: 'active' },
-    ]);
     const backupService = {
       list: vi.fn(async () => [{ id: 'old', createdAt: '2026-07-12T08:00:00.000Z' }]),
     };
-    const service = createNotificationService({ prisma, nodeskReader, noMoneyReader, backupService: backupService as any, now: () => now } as any);
+    const service = createNotificationService({ prisma, nodeskReader, backupService: backupService as any, now: () => now } as any);
 
-    const feed = await service.list({ id: 1, role: 'admin' } as any);
+    const feed = await service.list({ id: 1, role: 'admin', isOwner: true } as any);
 
     expect(feed.items.filter((item) => item.source === 'nodesk').map((item) => item.title)).toEqual(['Publish notes', 'Renew certificate']);
     // Planner events are per user, so the reader is asked for the signed-in administrator's events.
     expect(nodeskReader).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
-    expect(feed.items.filter((item) => item.source === 'nomoney')).toHaveLength(2);
     expect(feed.items.find((item) => item.source === 'backup')).toMatchObject({ severity: 'warning', href: '/nodesk/?settings=backups' });
-  });
-
-  it('links NoMoney domain reminders to the NoMoney domains page', async () => {
-    const { prisma } = createPrisma();
-    const service = createNotificationService({
-      prisma,
-      nodeskReader: vi.fn(async () => ({ calendarEvents: [] })),
-      noMoneyReader: vi.fn(async () => [
-        { assetType: 'domain', id: 10, name: 'example.com', dueDate: '2026-07-21', status: 'active' },
-      ]),
-      backupService: { list: vi.fn(async () => []) } as any,
-      now: () => now,
-    } as any);
-
-    const feed = await service.list({ id: 1, role: 'admin' } as any);
-
-    expect(feed.items.find((item) => item.entityType === 'domain')).toMatchObject({
-      source: 'nomoney',
-      entityId: 10,
-      entityLabel: 'example.com',
-      renewalDate: '2026-07-21',
-      href: '/nomoney/domains?edit=10',
-    });
   });
 
   it('treats stored read state of the retired Yumi source as unknown', async () => {
     const { service } = createService();
-    await expect(service.markRead({ id: 1, role: 'admin' } as any, `yumi:${'a'.repeat(24)}`, true)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(service.markRead({ id: 1, role: 'admin', isOwner: true } as any, `yumi:${'a'.repeat(24)}`, true)).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it('filters the feed and mark-all operation to requested sources', async () => {
@@ -241,25 +175,21 @@ describe('notification service', () => {
       nodeskReader: vi.fn(async () => ({
         calendarEvents: [{ id: 'today', date: '2026-07-18', time: '18:30', title: 'Publish notes' }],
       })),
-      noMoneyReader: vi.fn(async () => [
-        { assetType: 'domain', id: 9, name: 'noaul.com', dueDate: '2026-07-20', status: 'active' },
-      ]),
       backupService: { list: vi.fn(async () => []) } as any,
       now: () => now,
     } as any);
-    const user = { id: 1, role: 'admin' } as any;
+    const user = { id: 1, role: 'admin', isOwner: true } as any;
 
-    const feed = await service.list(user, { limit: 1, sources: ['nodesk', 'nomoney'] });
-    const updated = await service.markAllRead(user, { sources: ['nodesk', 'nomoney'] });
+    const feed = await service.list(user, { limit: 1, sources: ['nodesk'] });
+    const updated = await service.markAllRead(user, { sources: ['nodesk'] });
 
     expect(feed.items.map((item) => item.source)).toEqual(['nodesk']);
-    expect(feed.unreadCount).toBe(2);
-    expect(feed.urgentUnreadCount).toBe(2);
-    expect(updated).toBe(2);
-    expect(queries.upserts).toHaveLength(2);
-    expect(queries.upserts.every((query) => query.create.key.startsWith('nodesk:') || query.create.key.startsWith('nomoney:'))).toBe(true);
+    expect(feed.unreadCount).toBe(1);
+    expect(feed.urgentUnreadCount).toBe(1);
+    expect(updated).toBe(1);
+    expect(queries.upserts).toHaveLength(1);
+    expect(queries.upserts.every((query) => query.create.key.startsWith('nodesk:'))).toBe(true);
     expect(queries.links).toHaveLength(0);
-    expect(queries.releases).toHaveLength(0);
   });
 
   it('reports the latest automatic backup failure to administrators', async () => {
@@ -280,13 +210,12 @@ describe('notification service', () => {
     const service = createNotificationService({
       prisma,
       nodeskReader: vi.fn(async () => ({ calendarEvents: [] })),
-      noMoneyReader: vi.fn(async () => []),
       backupService: { list: vi.fn(async () => [{ id: 'recent', createdAt: '2026-07-17T08:00:00.000Z' }]) } as any,
       backupAutomationService: backupAutomationService as any,
       now: () => now,
     } as any);
 
-    const feed = await service.list({ id: 1, role: 'admin' } as any);
+    const feed = await service.list({ id: 1, role: 'admin', isOwner: true } as any);
 
     expect(feed.items.find((item) => item.title === '自动备份失败')).toMatchObject({
       source: 'backup',
@@ -301,7 +230,6 @@ describe('notification service', () => {
     const service = createNotificationService({
       prisma,
       nodeskReader: vi.fn(async () => ({ calendarEvents: [] })),
-      noMoneyReader: vi.fn(async () => []),
       backupService: { list: vi.fn(async () => [{ id: 'weekly', createdAt: '2026-07-13T08:00:00.000Z' }]) } as any,
       backupAutomationService: {
         get: vi.fn(async () => ({
@@ -312,7 +240,7 @@ describe('notification service', () => {
       now: () => now,
     } as any);
 
-    const feed = await service.list({ id: 1, role: 'admin' } as any);
+    const feed = await service.list({ id: 1, role: 'admin', isOwner: true } as any);
     expect(feed.items.filter((item) => item.source === 'backup')).toEqual([]);
   });
 
@@ -321,7 +249,6 @@ describe('notification service', () => {
     const service = createNotificationService({
       prisma,
       nodeskReader: vi.fn(async () => ({ calendarEvents: [] })),
-      noMoneyReader: vi.fn(async () => []),
       backupService: { list: vi.fn(async () => { throw new Error('WebDAV unreachable'); }) } as any,
       backupAutomationService: {
         get: vi.fn(async () => ({
@@ -332,7 +259,7 @@ describe('notification service', () => {
       now: () => now,
     } as any);
 
-    const feed = await service.list({ id: 1, role: 'admin' } as any);
+    const feed = await service.list({ id: 1, role: 'admin', isOwner: true } as any);
     expect(feed.items.filter((item) => item.source === 'backup')).toEqual([]);
   });
 
@@ -358,7 +285,6 @@ describe('notification service', () => {
     const readService = createNotificationService({
       prisma,
       nodeskReader: vi.fn(),
-      noMoneyReader: vi.fn(),
       backupService: { list: vi.fn() } as any,
       now: () => now,
     } as any);
@@ -384,15 +310,8 @@ describe('notification service', () => {
 
   it('marks only a current notification for the current user', async () => {
     const serviceSetup = createService({
-      releases: [{
-        githubId: BigInt(77),
-        repoFullName: 'owner/tool',
-        tagName: 'v1',
-        name: null,
-        htmlUrl: null,
-        publishedAt: now,
-        createdAt: now,
-      }],
+      links: [{ id: 77, name: 'Example', url: 'https://broken.example/', healthStatus: 'broken',
+        healthStatusCode: 503, healthCheckedAt: now, folder: { name: 'Tools' } }],
     });
     const feed = await serviceSetup.service.list({ id: 4, role: 'user' } as any);
 

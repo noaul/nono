@@ -5,9 +5,8 @@ import type { AuthUser } from '../types.js';
 import type { BackupService } from './backup.service.js';
 import type { BackupAutomationService, BackupAutomationSnapshot } from './backup-automation.service.js';
 import { shouldSkipLinkHealthCheck } from './link-health.service.js';
-import type { ProductDueItem } from './product-due-client.js';
 
-export type NotificationSource = 'nodesk' | 'nomoney' | 'nostar' | 'links' | 'backup';
+export type NotificationSource = 'nodesk' | 'links' | 'backup';
 export type NotificationSeverity = 'info' | 'warning' | 'critical';
 
 export interface NotificationItem {
@@ -47,7 +46,6 @@ export interface NotificationServiceOptions {
   prisma: PrismaClient;
   /** NoDesk content for the user: `calendarEvents` from the planner and the legacy site file. */
   nodeskReader: (user: AuthUser) => Promise<unknown>;
-  noMoneyReader: () => Promise<ProductDueItem[]>;
   backupService: Pick<BackupService, 'list'>;
   backupAutomationService?: Pick<BackupAutomationService, 'get'>;
   now?: () => Date;
@@ -65,18 +63,14 @@ export function createNotificationService(options: NotificationServiceOptions): 
   async function collect(user: AuthUser, sources?: NotificationSource[], locale: Locale = DEFAULT_LOCALE): Promise<RawNotification[]> {
     const requested = sources?.length ? new Set(sources) : null;
     const includes = (source: NotificationSource) => !requested || requested.has(source);
-    const [links, releases] = await Promise.all([
-      includes('links') ? collectLinkNotifications(options.prisma, user.id, now(), locale) : Promise.resolve([]),
-      includes('nostar') ? collectReleaseNotifications(options.prisma, user.id, locale) : Promise.resolve([]),
-    ]);
+    const links = includes('links') ? await collectLinkNotifications(options.prisma, user.id, now(), locale) : [];
     const globalCollectors: Array<Promise<RawNotification[]>> = [];
-    if (user.role === 'admin') {
+    if (user.isOwner) {
       if (includes('nodesk')) globalCollectors.push(collectNodeskNotifications(() => options.nodeskReader(user), now(), timeZone));
-      if (includes('nomoney')) globalCollectors.push(collectNoMoneyNotifications(options.noMoneyReader, now(), timeZone, locale));
       if (includes('backup')) globalCollectors.push(collectBackupNotifications(options.backupService, options.backupAutomationService, now(), backupStaleHours, locale));
     }
     const global = (await Promise.all(globalCollectors)).flat();
-    return [...links, ...releases, ...global].sort(compareNotifications);
+    return [...links, ...global].sort(compareNotifications);
   }
 
   async function currentItem(user: AuthUser, key: string) {
@@ -188,33 +182,6 @@ async function collectLinkNotifications(prisma: PrismaClient, userId: number, fa
   });
 }
 
-async function collectReleaseNotifications(prisma: PrismaClient, userId: number, locale: Locale): Promise<RawNotification[]> {
-  const releases = await prisma.noStarRelease.findMany({
-    where: { userId, isRead: false },
-    select: {
-      githubId: true,
-      repoFullName: true,
-      tagName: true,
-      name: true,
-      htmlUrl: true,
-      publishedAt: true,
-      createdAt: true,
-    },
-    orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
-    take: 50,
-  });
-  return releases.map((release) => ({
-    key: stableKey('nostar', release.githubId.toString()),
-    source: 'nostar',
-    severity: 'info',
-    title: t(locale, 'releaseTitle', { repo: release.repoFullName, tag: release.tagName }),
-    description: release.name || t(locale, 'releaseFallback'),
-    href: release.htmlUrl || '/nostar/',
-    occurredAt: (release.publishedAt || release.createdAt).toISOString(),
-    dueAt: null,
-  }));
-}
-
 async function collectNodeskNotifications(reader: () => Promise<unknown>, current: Date, timeZone: string): Promise<RawNotification[]> {
   const content = await reader().catch(() => null);
   const record = asRecord(content);
@@ -241,40 +208,6 @@ async function collectNodeskNotifications(reader: () => Promise<unknown>, curren
       dueAt,
     }];
   });
-}
-
-async function collectNoMoneyNotifications(reader: () => Promise<ProductDueItem[]>, current: Date, timeZone: string, locale: Locale): Promise<RawNotification[]> {
-  return collectProductNotifications('nomoney', reader, current, timeZone, locale, 30);
-}
-
-async function collectProductNotifications(source: 'nomoney', reader: () => Promise<ProductDueItem[]>, current: Date, timeZone: string, locale: Locale, leadDays: number): Promise<RawNotification[]> {
-  const items = await reader().catch(() => []);
-  const today = dateKeyInTimeZone(current, timeZone);
-  const firstDay = addDateDays(today, -30);
-  const lastDay = addDateDays(today, leadDays);
-  const sourceNames = { phone: locale === 'zh' ? '电话卡' : 'SIM card', domain: t(locale, 'sourceDomain'), subscription: t(locale, 'sourceSubscription') } as const;
-  const hrefs = { phone: '/nomoney/phones', domain: '/nomoney/domains', subscription: '/nomoney/subscriptions' } as const;
-  return items
-    .filter((item) => isDateKey(item.dueDate) && item.dueDate >= firstDay && item.dueDate <= lastDay)
-    .map((item) => {
-      const daysLeft = daysBetween(today, item.dueDate);
-      const timing = daysLeft < 0 ? t(locale, 'overdueDays', { days: Math.abs(daysLeft) }) : daysLeft === 0 ? t(locale, 'dueToday') : t(locale, 'dueInDays', { days: daysLeft });
-      return {
-        key: stableKey(source, `${item.assetType}:${item.id}:${item.dueDate}${item.kind && item.kind !== 'renewal' ? `:${item.kind}` : ''}`),
-        source,
-        severity: daysLeft < 0 ? 'critical' as const : daysLeft <= 7 ? 'warning' as const : 'info' as const,
-        title: `${sourceNames[item.assetType]} ${item.name}${item.kind === 'certificate' ? (locale === 'zh' ? ' 证书到期' : ' certificate expiry') : item.kind === 'keepalive' ? (locale === 'zh' ? ' 保号期限' : ' keep-alive deadline') : ''} ${timing}`,
-        description: t(locale, 'dueDate', { date: item.dueDate }),
-        href: `${hrefs[item.assetType]}?edit=${encodeURIComponent(String(item.id))}`,
-        occurredAt: `${item.dueDate}T23:59:00`,
-        dueAt: `${item.dueDate}T23:59:00`,
-        entityId: item.id,
-        entityType: item.assetType,
-        entityLabel: item.name,
-        renewalDate: !item.kind || item.kind === 'renewal' ? item.dueDate : null,
-        kind: item.kind || 'renewal',
-      };
-    });
 }
 
 async function collectBackupNotifications(
@@ -350,7 +283,7 @@ function stableKey(source: NotificationSource, identity: string) {
 
 function assertNotificationKey(key: string) {
   // Stored read/dismiss state may still hold keys of retired sources (e.g. `yumi:`); they never match a live item.
-  if (!/^(nodesk|nomoney|nostar|links|backup):[a-f0-9]{24}$/.test(key)) throw httpError(404, 'Notification not found');
+  if (!/^(nodesk|links|backup):[a-f0-9]{24}$/.test(key)) throw httpError(404, 'Notification not found');
 }
 
 function compareNotifications(left: RawNotification, right: RawNotification) {

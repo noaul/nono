@@ -5,7 +5,7 @@ import { sendOk } from '../../plugins/responses.js';
 import type { AppServices } from '../../types.js';
 import { resolveRequestLocale } from '../../utils/i18n.js';
 
-const notificationSourceSchema = z.enum(['nodesk', 'nomoney', 'nostar', 'links', 'backup']);
+const notificationSourceSchema = z.enum(['nodesk', 'links', 'backup']);
 const sourceFilterSchema = z.preprocess(
   (value) => typeof value === 'string' ? value.split(',').map((source) => source.trim()).filter(Boolean) : value,
   z.array(notificationSourceSchema).min(1).max(5).optional(),

@@ -11,7 +11,7 @@ class NavigationPolicyTest {
     @Test
     fun onlyTheExactOriginLoadsInTheApp() {
         assertEquals(Destination.IN_APP, policy.classify("https://noaul.com/nodesk/"))
-        assertEquals(Destination.IN_APP, policy.classify("https://NOAUL.com:443/nomoney/dashboard?x=1#y"))
+        assertEquals(Destination.IN_APP, policy.classify("https://NOAUL.com:443/dashboard/links?x=1#y"))
         assertEquals(Destination.BROWSER, policy.classify("http://noaul.com/nodesk"))
         assertEquals(Destination.BROWSER, policy.classify("https://noaul.com:8443/"))
         assertEquals(Destination.BROWSER, policy.classify("https://noaul.com.evil.example/"))
@@ -56,11 +56,11 @@ class NavigationPolicyTest {
         assertFalse(policy.isEdgeToEdge("https://noaul.com/login?next=%2Fnodesk%2F"))
         assertFalse(policy.isEdgeToEdge("https://noaul.com/privacy"))
         assertFalse(policy.isEdgeToEdge("https://noaul.com/admin"))
-        assertFalse(policy.isEdgeToEdge("https://noaul.com/nostar/"))
+        assertFalse(policy.isEdgeToEdge("https://noaul.com/dashboard/"))
         assertTrue(policy.isEdgeToEdge("https://noaul.com/nodesk"))
         assertTrue(policy.isEdgeToEdge("https://noaul.com/nodesk/?settings=backups"))
         assertFalse(policy.isEdgeToEdge("https://noaul.com/nodesk/blog/post"))
-        assertFalse(policy.isEdgeToEdge("https://noaul.com/nomoney/dashboard"))
+        assertFalse(policy.isEdgeToEdge("https://noaul.com/dashboard/links"))
         assertFalse(policy.isEdgeToEdge("https://evil.example/nodesk"))
         assertFalse(policy.isEdgeToEdge(null))
     }

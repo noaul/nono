@@ -1,0 +1,95 @@
+# Example Nginx / OpenResty vhost for stars.noaul.com on host `1o`
+# Proxies to upstream GithubStarsManager v0.9.4 full-stack container on 127.0.0.1:18097.
+#
+# Security guarantees required by plan section 0.1 & 0.3:
+# 1. Entry-level access protection (HTTP Basic Auth shown here; may be replaced by
+#    Cloudflare Access / mTLS / VPN allowlist) so unauthenticated visitors cannot
+#    even fetch the SPA shell or probe /api/health.
+# 2. Upstream's own Bearer `API_SECRET` still protects /api/* inside the container.
+#    Note: If you enable HTTP Basic Auth on the browser origin, browsers send
+#    `Authorization: Basic ...` on same-origin requests, which would conflict with
+#    the SPA's `Authorization: Bearer <API_SECRET>` on `/api/*`.
+#    Therefore:
+#    - Option A (Recommended): Protect the entire hostname with Cloudflare Access,
+#      Tailscale/WireGuard, or client TLS certificate (mTLS), which does NOT occupy
+#      the HTTP `Authorization` header.
+#    - Option B (Basic Auth fallback): Put `auth_basic` on `/` and static assets,
+#      and keep `/api/` gated by `API_SECRET` Bearer auth (plus optional IP allowlist)
+#      so `Authorization: Bearer ...` reaches Express untouched.
+# 3. Explicitly block unrequested public MCP, SSE, RPC download, and proxy endpoints.
+#    NoNo's bookmark MCP lives separately on noaul.com/mcp.
+# 4. Disable reverse-proxy caching for dynamic pages, auth, and API responses.
+# 5. Host-only origin; never share parent-domain `.noaul.com` cookies.
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name stars.noaul.com;
+
+    # Replace with your actual certificate paths managed on 1o
+    ssl_certificate     /etc/nginx/ssl/stars.noaul.com/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/stars.noaul.com/privkey.pem;
+
+    # Upstream Express allows JSON payloads up to 50 MiB (/api/sync/import)
+    client_max_body_size 52m;
+
+    # --- Block unrequested public MCP & legacy SSE surfaces (plan 0.3) ---
+    location = /mcp { return 404; }
+    location ^~ /mcp/ { return 404; }
+    location = /sse { return 404; }
+    location ^~ /sse/ { return 404; }
+    location = /messages { return 404; }
+    location ^~ /messages/ { return 404; }
+    location ^~ /api/mcp { return 404; }
+
+    # --- Block unrequested server-side proxy / RPC / social relay surfaces (plan 0.3) ---
+    location ^~ /api/settings/proxy { return 404; }
+    location ^~ /api/settings/rpc-download { return 404; }
+    location = /api/download/rpc { return 404; }
+    location ^~ /api/proxy/ { return 404; }
+    location ^~ /api/xtweet { return 404; }
+    location ^~ /api/telegram { return 404; }
+    # NOTE: If you explicitly need server-side GitHub/AI proxy instead of browser-direct
+    # mode, remove `location ^~ /api/proxy/` above and allow only `/api/proxy/github/`
+    # and `/api/proxy/github-raw` (keep `/api/proxy/webdav` blocked unless required).
+
+    # --- API endpoints (protected by upstream Bearer API_SECRET; never cache) ---
+    location ^~ /api/ {
+        # Optional: restrict to admin/VPN CIDRs or Cloudflare Access edge validation
+        # allow 127.0.0.1;
+        # deny all;
+
+        proxy_pass http://127.0.0.1:18097;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_no_cache 1;
+        proxy_cache_bypass 1;
+        add_header Cache-Control "no-store, no-cache, must-revalidate" always;
+        proxy_read_timeout 120s;
+    }
+
+    # --- SPA & static assets ---
+    location / {
+        # Entry protection (Option B fallback when Cloudflare Access / mTLS is not used):
+        # Create htpasswd via: htpasswd -cB /etc/nginx/auth/stars.htpasswd admin
+        auth_basic "GitHub Stars Manager";
+        auth_basic_user_file /etc/nginx/auth/stars.htpasswd;
+
+        # Strip Basic Auth header before proxying to Express
+        proxy_set_header Authorization "";
+
+        proxy_pass http://127.0.0.1:18097;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_no_cache 1;
+        proxy_cache_bypass 1;
+    }
+}

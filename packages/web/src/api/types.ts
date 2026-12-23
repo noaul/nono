@@ -1,14 +1,121 @@
+export type PlatformPermission = 'users:read' | 'users:manage' | 'audit:read';
+export type BusinessPermission = 'bookmarks:read' | 'bookmarks:write' | 'mcp:access';
+export type Membership = 'standard' | 'vip';
+export type AccountStatus = 'active' | 'disabled';
+export type QuotaKey = 'spaces' | 'bookmarks' | 'folders' | 'batch';
+export type QuotaOverrides = Partial<Record<QuotaKey, number | null>>;
+export type BusinessRules = Partial<Record<BusinessPermission, 'allow' | 'deny'>>;
+export type GroupMembership = { groupId: string; expiresAt?: string | null };
+export type AttributeType = 'text' | 'number' | 'date' | 'boolean' | 'enum';
+export type AttributeValue = string | number | boolean;
+
+export interface AttributeDefinition {
+  key: string;
+  label: string;
+  type: AttributeType;
+  options?: string[];
+}
+
+export interface AccessPlan {
+  businessRules: BusinessRules;
+  quotaOverrides: QuotaOverrides;
+}
+
+export interface UserGroup extends AccessPlan {
+  id: string;
+  name: string;
+}
+
+export interface AccessPolicyPayload {
+  platformPermissions: PlatformPermission[];
+  businessPermissions: BusinessPermission[];
+  hardLimits: Record<QuotaKey, number>;
+  groups: UserGroup[];
+  attributes: AttributeDefinition[];
+  plans: Record<Membership, AccessPlan>;
+  disabledBusinessPermissions: BusinessPermission[];
+}
+
 export interface User {
   id: number;
   username: string;
   email: string;
   displayName: string;
   role: 'admin' | 'user';
+  isOwner?: boolean;
+  status?: AccountStatus;
+  membership?: Membership;
+  vipExpiresAt?: string | null;
+  platformPermissions?: PlatformPermission[];
   llmProvider?: string | null;
   llmModel?: string | null;
   llmBaseUrl?: string | null;
   llmReasoningEffort?: 'none' | 'low' | 'medium' | 'high' | null;
   hasLlmApiKey?: boolean;
+}
+
+export interface ManagedUser extends User {
+  assignedMembership: Membership;
+  assignedPlatformPermissions: PlatformPermission[];
+  emailVerifiedAt: string | null;
+  groupMemberships: GroupMembership[];
+  attributes: Record<string, AttributeValue>;
+  businessRules: BusinessRules;
+  quotaOverrides: QuotaOverrides;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ComputedAccess {
+  membership: Membership;
+  vipExpiresAt: string | null;
+  platformPermissions: PlatformPermission[];
+  permissions: Record<BusinessPermission, { allowed: boolean; source: string; expiresAt: string | null }>;
+  quotas: Record<QuotaKey, { limit: number; configured: number | null; source: string; expiresAt: string | null }>;
+}
+
+export type SpaceVisibility = 'private' | 'public' | 'legacy';
+
+export interface Space {
+  id: number;
+  name: string;
+  slug: string;
+  visibility: SpaceVisibility;
+  listed: boolean;
+  isDefault: boolean;
+  isHome: boolean;
+  archived: boolean;
+  archivedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SpaceListPayload {
+  items: Space[];
+  defaultSpaceId: number | null;
+}
+
+export interface PublicSpaceSummary {
+  id: number;
+  name: string;
+  slug: string;
+  visibility: SpaceVisibility;
+}
+
+export interface PublicSpaceOption extends PublicSpaceSummary {
+  path: string;
+}
+
+export interface LoginPolicyPayload {
+  loginMethods: Array<'password' | 'passkey'>;
+  ownerPasswordAvailable: boolean;
+  ownerPasskeyAvailable: boolean;
+}
+
+export interface AdminConfig {
+  id?: number;
+  allowRegistration: boolean;
+  settings?: { theme?: 'light' | 'dark' | 'auto' };
 }
 
 export interface Site {
@@ -45,10 +152,14 @@ export interface NavigationEntry {
   openInNewTab: boolean;
 }
 
+export type FolderVisibility = 'inherited' | 'private' | 'public';
+
 export interface Folder {
   id: number;
   userId: number;
   parentId?: number | null;
+  visibility?: FolderVisibility;
+  isInbox?: boolean;
   name: string;
   icon?: string | null;
   description?: string | null;
@@ -82,6 +193,8 @@ export interface Link {
 
 export interface NavigationPayload {
   site: Site & { user?: User };
+  space?: PublicSpaceSummary;
+  spaces?: PublicSpaceOption[];
   folders: Folder[];
   access: {
     required: boolean;
@@ -92,6 +205,9 @@ export interface NavigationPayload {
 export interface SessionPayload {
   authenticated: boolean;
   setupRequired: boolean;
+  allowRegistration?: boolean;
+  registrationOpen?: boolean;
+  loginMethods?: string[];
   user: User | null;
 }
 
@@ -191,6 +307,7 @@ export interface BookmarkExportSnapshot {
 export interface ApiToken {
   id: number;
   name: string;
+  spaceId?: number;
   token: string;
   scopes: string[];
   expiresAt?: string | null;
@@ -206,7 +323,7 @@ export interface ApiTokenSummary {
   expiringSoon: number;
 }
 
-export type AdminNotificationSource = 'nodesk' | 'nomoney' | 'nostar' | 'links' | 'backup';
+export type AdminNotificationSource = 'nodesk' | 'links' | 'backup';
 export type AdminNotificationSeverity = 'info' | 'warning' | 'critical';
 
 export interface AdminNotification {

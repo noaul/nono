@@ -11,7 +11,7 @@ import {
   serverOriginPattern,
   tokenExpiryText,
 } from '../shared/popup-workflow.js';
-import { connectionDraft, persistConnectionDraft } from '../shared/settings-draft.js';
+import { activateConnection, CONNECTION_DRAFT_KEY, connectionDraft, LAST_QUICK_SAVE_KEY, persistConnectionDraft } from '../shared/settings-draft.js';
 
 describe('extension popup workflow helpers', () => {
   it('persists incomplete or invalid connection settings without validating them', async () => {
@@ -21,7 +21,20 @@ describe('extension popup workflow helpers', () => {
     await persistConnectionDraft(storage, draft);
 
     expect(draft).toEqual({ serverUrl: 'http://not-public.example/path', token: 'invalid token' });
-    expect(storage.set).toHaveBeenCalledWith(draft);
+    expect(storage.set).toHaveBeenCalledWith({ [CONNECTION_DRAFT_KEY]: draft });
+  });
+
+  it('clears bookmark state atomically when the token, server, or bound space changes', async () => {
+    const storage = { set: vi.fn(async () => undefined) };
+    const connection = { serverUrl: 'https://one.example', token: 'fixture-token', spaceId: 7 };
+    const previous = { ...connection, lastFolderId: '8', [LAST_QUICK_SAVE_KEY]: { status: 'saved' } };
+    for (const updated of [{ token: 'other-fixture' }, { serverUrl: 'https://two.example' }, { spaceId: 10 }]) {
+      const active = await activateConnection(storage, previous, { ...connection, ...updated });
+      expect(active.lastFolderId).toBeNull();
+      expect(storage.set).toHaveBeenLastCalledWith({ ...connection, ...updated, connectionRevision: expect.any(String), [CONNECTION_DRAFT_KEY]: null, lastFolderId: null, [LAST_QUICK_SAVE_KEY]: null });
+    }
+    expect(await activateConnection(storage, previous, connection)).toMatchObject({ lastFolderId: '8' });
+    expect(storage.set).toHaveBeenLastCalledWith({ ...connection, [CONNECTION_DRAFT_KEY]: null });
   });
 
   it('accepts HTTPS servers and loopback HTTP development servers', () => {

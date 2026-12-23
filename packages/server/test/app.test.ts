@@ -76,32 +76,10 @@ describe('NoNo Fastify app', () => {
     expect(response.json()).toEqual({ code: 0, data: { ok: true }, message: '' });
   });
 
-  it('lets NoMoney resolve a NoNo browser session through the internal token', async () => {
-    await app.close();
-    app = await buildApp({ repo, sessionSecret, encryptionKey, internalToken: 'internal-secret' });
-    const adminCookie = await setupAdmin();
-    const sessionCookie = adminCookie.split(';', 1)[0];
-    const url = '/api/internal/auth/session';
-
-    expect((await app.inject({ method: 'GET', url, headers: { cookie: sessionCookie } })).statusCode).toBe(401);
-    expect((await app.inject({ method: 'GET', url, headers: { cookie: sessionCookie, 'x-nono-internal-token': 'wrong' } })).statusCode).toBe(401);
-    expect((await app.inject({ method: 'GET', url, headers: { 'x-nono-internal-token': 'internal-secret' } })).statusCode).toBe(401);
-
-    const ok = await app.inject({ method: 'GET', url, headers: { cookie: sessionCookie, 'x-nono-internal-token': 'internal-secret' } });
-    expect(ok.statusCode).toBe(200);
-    expect(ok.json().data.user).toMatchObject({ username: 'admin', role: 'admin' });
-
-    const created = await app.inject({ method: 'POST', url: '/api/admin/tokens', headers: { cookie: adminCookie }, payload: { name: 'cli', scopes: ['*'] } });
-    const token = created.json().data.token as string;
-    expect(token).toBeTruthy();
-    const bearer = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${token}`, 'x-nono-internal-token': 'internal-secret' } });
-    expect(bearer.statusCode).toBe(401);
-  });
-
-  it('disables the internal session route when no internal token is configured', async () => {
-    const adminCookie = await setupAdmin();
-    const response = await app.inject({ method: 'GET', url: '/api/internal/auth/session', headers: { cookie: adminCookie.split(';', 1)[0], 'x-nono-internal-token': '' } });
-    expect(response.statusCode).toBe(401);
+  it('retires the product session relay', async () => {
+    const cookie = await setupAdmin();
+    const response = await app.inject({ method: 'GET', url: '/api/internal/auth/session', headers: { cookie } });
+    expect(response.statusCode).toBe(404);
   });
 
   it('separates liveness from dependency readiness', async () => {
@@ -109,7 +87,7 @@ describe('NoNo Fastify app', () => {
       repo: new MemoryRepository(false),
       sessionSecret,
       encryptionKey,
-      readinessCheck: async () => ({ postgres: true, nodesk: true, nomoney: true }),
+      readinessCheck: async () => ({ postgres: true, nodesk: true }),
     } as any);
 
     const live = await readyApp.inject({ method: 'GET', url: '/livez' });
@@ -119,7 +97,7 @@ describe('NoNo Fastify app', () => {
     expect(ready.statusCode).toBe(200);
     expect(ready.json()).toEqual({
       code: 0,
-      data: { ok: true, checks: { postgres: true, nodesk: true, nomoney: true } },
+      data: { ok: true, checks: { postgres: true, nodesk: true } },
       message: '',
     });
     await readyApp.close();
@@ -529,7 +507,7 @@ describe('NoNo Fastify app', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('image/png');
-    expect(response.headers['cache-control']).toContain('stale-while-revalidate');
+    expect(response.headers['cache-control']).toBe('private, no-store');
     expect(response.rawPayload).toEqual(body);
     expect(publicFetcher).toHaveBeenCalledWith('https://images.example/custom.png', expect.objectContaining({
       maxBytes: expect.any(Number),
@@ -1555,7 +1533,7 @@ describe('NoNo Fastify app', () => {
 
     expect(response.statusCode).toBe(200);
     expect(batch).toHaveBeenCalledOnce();
-    expect(batch).toHaveBeenCalledWith(1, [second.json().data.id, first.json().data.id]);
+    expect(batch).toHaveBeenCalledWith({ userId: 1, spaceId: 1 }, [second.json().data.id, first.json().data.id]);
     expect(sequential).not.toHaveBeenCalled();
   });
 
@@ -1575,7 +1553,7 @@ describe('NoNo Fastify app', () => {
 
     expect(response.statusCode).toBe(200);
     expect(batch).toHaveBeenCalledOnce();
-    expect(batch).toHaveBeenCalledWith(1, [second.json().data.id, first.json().data.id]);
+    expect(batch).toHaveBeenCalledWith({ userId: 1, spaceId: 1 }, [second.json().data.id, first.json().data.id]);
     expect(sequential).not.toHaveBeenCalled();
   });
 
@@ -1847,8 +1825,7 @@ describe('NoNo Fastify app', () => {
       payload: { ids: [adminLink.json().data.id, readerLink.json().data.id] },
     });
 
-    expect(repaired.statusCode).toBe(200);
-    expect(repaired.json().data).toMatchObject({ repaired: 0, skipped: 2, links: [] });
+    expect(repaired.statusCode).toBe(404);
     expect((await repo.listLinks(1))[0]).toMatchObject({
       id: adminLink.json().data.id,
       url: 'http://old.example/docs',

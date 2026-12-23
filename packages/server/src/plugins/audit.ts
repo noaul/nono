@@ -8,6 +8,7 @@ export interface AuditContext {
   resourceLabel?: string | null;
   details?: unknown;
   errorMessage?: string;
+  hideResourceContent?: boolean;
   skip?: boolean;
 }
 
@@ -40,13 +41,15 @@ export function registerAuditHooks(app: FastifyInstance, services: AppServices) 
         actorRole: actor.role,
         action: context?.action || classification.action,
         resourceType: context?.resourceType || classification.resourceType,
-        resourceId: normalizeOptionalText(context?.resourceId ?? params?.id ?? summarizeIds(body?.ids)),
-        resourceLabel: normalizeOptionalText(context?.resourceLabel ?? body?.name ?? body?.displayName ?? body?.label),
+        resourceId: normalizeOptionalText(context?.hideResourceContent
+          ? params?.id ?? summarizeIds(body?.ids)
+          : context?.resourceId ?? params?.id ?? summarizeIds(body?.ids)),
+        resourceLabel: context?.hideResourceContent ? null : normalizeOptionalText(context?.resourceLabel ?? body?.name ?? body?.displayName ?? body?.label),
         result: statusCode < 400 ? 'success' : 'failure',
         statusCode,
         ipAddress: request.ip || null,
         userAgent: normalizeOptionalText(request.headers['user-agent']),
-        details: withAuditError(context?.details ?? {
+        details: context?.hideResourceContent && context.resourceType !== 'space' ? {} : withAuditError(context?.details ?? {
           route: request.url.split('?', 1)[0],
           params: params || {},
           query: request.query || {},
@@ -72,6 +75,10 @@ function classifyResource(pathname: string) {
   if (pathname.startsWith('/api/admin/folders')) return 'folder';
   if (pathname.startsWith('/api/admin/links') || pathname.startsWith('/api/admin/bookmarks') || pathname.startsWith('/api/mobile/bookmarks')) return 'bookmark';
   if (pathname.startsWith('/api/admin/site')) return 'site';
+  if (pathname.startsWith('/api/admin/spaces')) return 'space';
+  if (pathname.startsWith('/api/admin/tags')) return 'tag';
+  if (pathname.startsWith('/api/admin/trash')) return 'trash';
+  if (pathname.startsWith('/api/admin/shares')) return 'folder_share';
   if (pathname.startsWith('/api/admin/users')) return 'user';
   if (pathname.startsWith('/api/admin/config')) return 'system';
   if (pathname.startsWith('/api/admin/tokens')) return 'token';
@@ -82,7 +89,6 @@ function classifyResource(pathname: string) {
   if (pathname.includes('/llm') || pathname.startsWith('/api/ai/')) return 'llm';
   if (pathname.startsWith('/api/admin/account')) return 'account';
   if (pathname.startsWith('/api/admin/nodesk') || pathname.startsWith('/api/nodesk')) return 'nodesk';
-  if (pathname.startsWith('/api/nostar')) return 'nostar';
   return 'system';
 }
 

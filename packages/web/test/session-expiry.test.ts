@@ -25,8 +25,8 @@ describe('expired admin sessions', () => {
   });
 
   it('clears the session and sends the user to login with the current path on an admin 401', async () => {
-    await router.push('/admin/notabs');
-    expect(router.currentRoute.value.path).toBe('/admin/notabs');
+    await router.push('/dashboard/notabs');
+    expect(router.currentRoute.value.path).toBe('/dashboard/notabs');
     const auth = useAuthStore();
     expect(auth.authenticated).toBe(true);
 
@@ -37,7 +37,7 @@ describe('expired admin sessions', () => {
 
     expect(auth.user).toBeNull();
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'), { timeout: 5000 });
-    expect(router.currentRoute.value.query).toEqual({ next: '/admin/notabs' });
+    expect(router.currentRoute.value.query).toEqual({ next: '/dashboard/notabs' });
   });
 
   it('stays on public pages and ignores 401s from non-admin endpoints', async () => {

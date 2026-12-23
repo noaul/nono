@@ -1,18 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBackupAutomationService } from '../src/services/backup-automation.service.js';
+import type { BackupRecord } from '../src/services/backup.service.js';
 import { MemoryRepository } from '../src/services/repository.js';
 
-function backup(id: string, createdAt: string) {
+function backup(id: string, createdAt: string): BackupRecord {
   return {
+    kind: 'nono.full-backup',
+    version: 4,
     id,
     filename: `nono-backup-${id}.tar.gz`,
     createdAt,
     sourceCommit: 'abcdef123456',
     size: 100,
     sha256: 'a'.repeat(64),
-    status: 'verified' as const,
-    components: ['postgres', 'nodesk', 'nomoney'] as const,
-    componentRecords: {} as any,
+    status: 'verified',
+    components: ['postgres', 'nodesk'],
+    componentRecords: {},
   };
 }
 
@@ -103,6 +106,28 @@ describe('backup automation service', () => {
     expect(records.map((record) => record.id)).toEqual([
       '20260717T200000Z',
       '20260716T200000Z',
+    ]);
+  });
+
+  it('exempts combined-site snapshots from expiry and the current backup quota', async () => {
+    records.push({
+      ...backup('20260501T200000Z', '2026-05-01T20:00:00.000Z'),
+      version: 3,
+      components: ['postgres', 'nodesk', 'nomoney'],
+      restoreRequiresLegacyImage: true,
+    });
+    records.push({
+      ...backup('20260717T201000Z', '2026-07-17T20:10:00.000Z'),
+      version: 2,
+      components: ['postgres', 'nodesk', 'nomoney', 'yumi'],
+      restoreRequiresLegacyImage: true,
+    });
+
+    await service().update({ enabled: false, cadence: 'daily', hour: 3, weekday: 0, retentionDays: 30, maxBackups: 2 });
+
+    expect(backupService.remove.mock.calls.flat()).toEqual(['20260715T200000Z', '20260601T200000Z']);
+    expect(records.map((record) => record.id)).toEqual([
+      '20260717T200000Z', '20260716T200000Z', '20260501T200000Z', '20260717T201000Z',
     ]);
   });
 

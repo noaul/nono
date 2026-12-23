@@ -11,7 +11,7 @@ import LoadingOverlay from '@/components/admin/LoadingOverlay.vue';
 import SortableFolderPills from '@/components/admin/SortableFolderPills.vue';
 import SortableList from '@/components/admin/SortableList.vue';
 import { apiRequest, jsonBody } from '@/api/client';
-import type { BulkLinkResult, DuplicateLinkGroup, Folder, Link, LinkHealthResult, LinkHealthSummary } from '@/api/types';
+import type { BulkLinkResult, DuplicateLinkGroup, Folder, FolderVisibility, Link, LinkHealthResult, LinkHealthSummary } from '@/api/types';
 import { useConfirm } from '@/composables/useConfirm';
 import { notifyError, notifyInfo, notifySuccess } from '@/composables/useToasts';
 import { useI18n } from '@/composables/useI18n';
@@ -98,12 +98,19 @@ const isDeletingFolder = ref(false);
 const isSavingFolderSort = ref(false);
 const folderEditor = reactive({
   parentId: 0,
+  visibility: 'inherited' as FolderVisibility,
   name: '',
   icon: '',
   description: '',
   password: '',
   passwordHint: '',
 });
+
+function folderVisibilityLabel(visibility?: FolderVisibility) {
+  if (visibility === 'public') return t('folders.visibilityPublic');
+  if (visibility === 'private') return t('folders.visibilityPrivate');
+  return t('folders.visibilityInherited');
+}
 
 function healthStatus(link: Link): LinkStatus {
   if (link.healthCheckEnabled === false) return 'ignored';
@@ -427,6 +434,7 @@ function startFolderEdit() {
   if (!folder?.parentId || isSavingFolderSort.value) return;
   Object.assign(folderEditor, {
     parentId: folder.parentId,
+    visibility: folder.visibility || 'inherited',
     name: folder.name,
     icon: folder.icon || '',
     description: folder.description || '',
@@ -443,6 +451,7 @@ function startFolderCreate() {
   if (isSavingFolderSort.value) return;
   Object.assign(folderEditor, {
     parentId: selectedCategoryId.value,
+    visibility: 'inherited',
     name: '',
     icon: '',
     description: '',
@@ -470,6 +479,7 @@ async function saveFolderEditor() {
   try {
     const payload = {
       parentId: folderEditor.parentId,
+      visibility: folderEditor.visibility,
       name: folderEditor.name.trim(),
       icon: folderEditor.icon,
       description: folderEditor.description,
@@ -952,6 +962,19 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                 <option v-for="category in categoryFolders" :key="category.id" :value="category.id">{{ category.name }}</option>
               </select>
             </label>
+            <label class="folder-editor-field">
+              <span>{{ t('folders.visibility') }}</span>
+              <select
+                v-model="folderEditor.visibility"
+                data-testid="folder-editor-visibility"
+                :disabled="!isCreatingFolder && Boolean(activeFolder?.isInbox)"
+                :title="t('folders.visibilityHint')"
+              >
+                <option value="inherited">{{ t('folders.visibilityInherited') }}</option>
+                <option value="public">{{ t('folders.visibilityPublic') }}</option>
+                <option value="private">{{ t('folders.visibilityPrivate') }}</option>
+              </select>
+            </label>
             <label v-if="isCreatingFolder" class="folder-editor-field">
               <span>{{ t('folders.password') }}</span>
               <input v-model="folderEditor.password" data-testid="folder-editor-password" type="password" />
@@ -960,6 +983,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
               <span>{{ t('folders.tagline') }}</span>
               <input v-model="folderEditor.passwordHint" data-testid="folder-editor-hint" maxlength="30" />
             </label>
+            <p class="folder-editor-visibility-note">{{ t('folders.visibilityHint') }}</p>
             <label class="folder-editor-field folder-editor-description">
               <span>{{ t('folders.aiPrompt') }}</span>
               <textarea v-model="folderEditor.description" data-testid="folder-editor-description" maxlength="400" :placeholder="t('folders.aiPromptPlaceholder')" />
@@ -976,6 +1000,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
               <span class="folder-summary-name" role="columnheader">{{ t('folders.name') }}</span>
               <span role="columnheader">NoTab</span>
               <span role="columnheader">{{ t('folders.linkCountHeader') }}</span>
+              <span role="columnheader">{{ t('folders.visibility') }}</span>
               <span role="columnheader">{{ t('folders.aiHint') }}</span>
               <span role="columnheader">{{ t('folders.actions') }}</span>
             </div>
@@ -984,6 +1009,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
               <strong class="folder-summary-name" data-testid="active-folder-name" role="cell">{{ activeFolder.name }}</strong>
               <span role="cell">{{ activeFolder.parentId ? categoryName(activeFolder.id) : 'NoTab' }}</span>
               <span role="cell">{{ t('folders.linkCount', { count: activeFolderLinkCount }) }}</span>
+              <span data-testid="active-folder-visibility" role="cell">{{ folderVisibilityLabel(activeFolder.visibility) }}</span>
               <span class="folder-summary-description" role="cell">{{ activeFolder.description || '-' }}</span>
               <span class="row-actions" role="cell">
                 <button
@@ -1000,7 +1026,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                   <button class="icon-button secondary" data-testid="edit-active-folder" type="button" :title="t('folders.renameAndIcon')" :disabled="isSavingFolderSort" @click="startFolderEdit"><Pencil :size="16" /></button>
                   <button class="icon-button danger" data-testid="delete-active-folder" type="button" :title="t('common.delete')" :disabled="isDeletingFolder || isSavingFolderSort" @click="removeActiveFolder"><Trash2 :size="16" /></button>
                 </template>
-                <a v-else class="button secondary folder-notab-link" href="/admin/notabs">{{ t('admin.navNotabs') }}</a>
+                <a v-else class="button secondary folder-notab-link" href="/dashboard/notabs">{{ t('admin.navNotabs') }}</a>
               </span>
             </div>
           </div>
@@ -1476,8 +1502,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 .folder-summary-row {
   align-items: center;
   display: grid;
-  grid-template-columns: 58px minmax(180px, 1fr) minmax(100px, 0.6fr) 120px minmax(220px, 1.4fr) 104px;
-  min-width: 820px;
+  grid-template-columns: 58px minmax(160px, 1fr) minmax(96px, 0.55fr) 104px 104px minmax(180px, 1.2fr) 104px;
+  min-width: 860px;
 }
 
 .folder-summary-head {
@@ -1564,6 +1590,13 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
 .folder-editor-description {
   grid-column: 1 / -1;
+}
+
+.folder-editor-visibility-note {
+  color: var(--admin-text-muted);
+  font-size: 12px;
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
 }
 
 .folder-editor-description textarea {
@@ -2141,7 +2174,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
   }
 
   .folder-summary-row > :nth-child(3),
-  .folder-summary-row > :nth-child(5) {
+  .folder-summary-row > :nth-child(5),
+  .folder-summary-row > :nth-child(6) {
     display: none;
   }
 

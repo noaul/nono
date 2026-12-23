@@ -12,8 +12,7 @@ class DownloadPolicy(baseUrl: String) {
         if ('%' in path || '\\' in path || path.split('/').any { it == "." || it == ".." }) return false
         return path == "/api/admin/bookmarks/export" ||
             Regex("^/api/admin/backups/[A-Za-z0-9_.-]+/download$").matches(path) ||
-            Regex("^/api/admin/backup-center/jobs/[A-Za-z0-9_-]+/download$").matches(path) ||
-            Regex("^/nomoney/api/(phones|domains|subscriptions|expenses)/export\\.csv$").matches(path)
+            Regex("^/api/admin/backup-center/jobs/[A-Za-z0-9_-]+/download$").matches(path)
     }
 
     fun filename(raw: String): String = raw.replace('\\', '/').substringAfterLast('/')

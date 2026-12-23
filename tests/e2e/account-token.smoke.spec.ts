@@ -40,9 +40,37 @@ test('creates an API token from Account without desktop or mobile overflow', asy
       body: JSON.stringify({ code: 0, data: { guestAccessEnabled: false, guestAccessPasswordSet: false }, message: '' }),
     });
   });
+  await page.route('**/api/admin/account', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 0, data: { ...user, llmProvider: 'openai', llmModel: '', hasLlmApiKey: false }, message: '' }),
+    });
+  });
+  await page.route('**/api/admin/spaces', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 0,
+        data: {
+          defaultSpaceId: 1,
+          items: [{ id: 1, name: '默认空间', slug: '1', visibility: 'private', listed: false, isDefault: true, isHome: true, archived: false }],
+        },
+        message: '',
+      }),
+    });
+  });
+  await page.route('**/api/mcp/connections', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 0, data: { resource: 'http://127.0.0.1:5173/mcp', items: [] }, message: '' }),
+    });
+  });
   await page.route('**/api/admin/tokens', async (route) => {
     const data = route.request().method() === 'POST'
-      ? { id: 7, name: 'Chrome extension', token: 'nono_once_secret', scopes: ['bookmarks:read', 'bookmarks:write', 'ai:analyze'], expiresAt: null, createdAt: '2026-08-14T08:00:00.000Z' }
+      ? { id: 7, name: 'Chrome extension', spaceId: 1, token: 'nono_once_secret', scopes: ['bookmarks:read', 'bookmarks:write', 'ai:analyze'], expiresAt: null, createdAt: '2026-08-14T08:00:00.000Z' }
       : [];
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code: 0, data, message: '' }) });
   });
@@ -71,14 +99,14 @@ test('creates an API token from Account without desktop or mobile overflow', asy
   await page.getByTestId('created-api-token-modal').getByRole('button', { name: '关闭', exact: true }).click();
   await expect(page.getByTestId('created-api-token-modal')).toBeHidden();
   await securityTab.click();
-  await expect(page).toHaveURL(/\/admin\/account$/);
+  await expect(page).toHaveURL(/\/dashboard\/account$/);
   await expect(securityTab).toHaveAttribute('aria-selected', 'true');
   await expect(accessTab).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByTestId('account-access-card')).toBeHidden();
   await expect(page.getByTestId('login-devices-section')).toBeVisible();
   await expect(page.getByTestId('login-devices-section')).toContainText('Chrome');
   await accessTab.click();
-  await expect(page).toHaveURL(/\/admin\/account#access$/);
+  await expect(page).toHaveURL(/\/dashboard\/account#access$/);
   await expect(accessTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'API Token', exact: true })).toBeVisible();
   await expect(page.getByTestId('login-devices-section')).toBeHidden();

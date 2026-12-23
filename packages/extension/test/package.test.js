@@ -106,7 +106,7 @@ describe('extension release package', () => {
     expect(popup).toContain("serverUrlInput.addEventListener('input'");
     expect(popup).toContain("tokenInput.addEventListener('input'");
     expect(popup.indexOf('await saveDraftFromInputs()')).toBeLessThan(popup.indexOf('await requestServerPermission(candidate.serverUrl)'));
-    expect(popup).toContain("let activeServerUrl = ''");
+    expect(popup).toContain('config = await activateConnection');
     expect(popup).not.toContain('config = { ...config, ...draft }');
   });
 

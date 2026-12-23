@@ -1,9 +1,8 @@
 export type TodayTone = 'ok' | 'warning' | 'critical' | 'muted'
 export type TodayFilter = 'all' | 'pending'
-export type TodayDueBucket = 'overdue' | 'today' | 'week' | 'month'
 
 export type TodayRow = {
-	id: 'notifications' | 'nomoney' | 'links' | 'nostar' | 'backup'
+	id: 'notifications' | 'links' | 'backup'
 	title: string
 	subtitle: string
 	href: string
@@ -32,12 +31,9 @@ export type TodayOverviewSnapshot = {
 
 type Block = { state: 'ok'; data: Record<string, unknown> } | { state: 'unavailable'; error?: string }
 
-type DueBuckets = { overdue?: number; today?: number; week?: number; month?: number }
-type DueItem = { name?: string; daysLeft?: number }
 
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {})
 const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0)
-const signedNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 
 function block(value: unknown): Block {
 	const entry = record(value)
@@ -45,76 +41,6 @@ function block(value: unknown): Block {
 }
 
 type Copy = (zh: string, en: string) => string
-
-function daysLabel(days: number, copy: Copy) {
-	if (days < 0) return copy(`已逾期 ${-days} 天`, `${-days}d overdue`)
-	if (days === 0) return copy('今天到期', 'Due today')
-	return copy(`${days} 天后到期`, `Due in ${days}d`)
-}
-
-export function selectUrgentDueBucket(buckets: DueBuckets): TodayDueBucket | null {
-	if (count(buckets.overdue) > 0) return 'overdue'
-	if (count(buckets.today) > 0) return 'today'
-	if (count(buckets.week) > 0) return 'week'
-	if (count(buckets.month) > 0) return 'month'
-	return null
-}
-
-function dueSummary(due: Record<string, unknown>, copy: Copy) {
-	const buckets = record(due.buckets) as DueBuckets
-	const next = (Array.isArray(due.next) ? due.next : []).map(record) as DueItem[]
-	const overdue = count(buckets.overdue)
-	const today = count(buckets.today)
-	const week = count(buckets.week)
-	const month = count(buckets.month)
-	const urgentBucket = selectUrgentDueBucket(buckets)
-	const parts = [
-		overdue ? copy(`${overdue} 项逾期`, `${overdue} overdue`) : '',
-		today ? copy(`${today} 项今天到期`, `${today} due today`) : '',
-		week ? copy(`${week} 项 7 天内到期`, `${week} due in 1–7 days`) : '',
-		month ? copy(`${month} 项 8～30 天内到期`, `${month} due in 8–30 days`) : ''
-	].filter(Boolean)
-	const first = next[0]
-	const firstLabel = first?.name ? copy(`最近：${first.name}（${daysLabel(signedNumber(first.daysLeft), copy)}）`, `${first.name} (${daysLabel(signedNumber(first.daysLeft), copy)})`) : ''
-
-	const href = urgentBucket ? `/nomoney/dashboard?due=${urgentBucket}` : '/nomoney/dashboard'
-	const tone: TodayTone = overdue ? 'critical' : today || week ? 'warning' : 'ok'
-	const badge = urgentBucket === 'overdue'
-		? copy(`${overdue} 项逾期`, `${overdue} overdue`)
-		: urgentBucket === 'today'
-			? copy(`${today} 项今天到期`, `${today} due today`)
-			: urgentBucket === 'week'
-				? copy(`${week} 项 7 天内`, `${week} within 7d`)
-				: urgentBucket === 'month'
-					? copy(`${month} 项 30 天内`, `${month} within 30d`)
-					: copy('无近期到期', 'None due')
-	const actionLabel = urgentBucket === 'overdue'
-		? copy('处理逾期', 'Review overdue')
-		: urgentBucket === 'today'
-			? copy('查看今天', 'View today')
-			: urgentBucket === 'week'
-				? copy('查看本周', 'Next 7 days')
-				: urgentBucket === 'month'
-					? copy('查看到期', 'View renewals')
-					: copy('打开总览', 'Open dashboard')
-
-	return {
-		text: parts.length ? [parts.join(copy('，', ', ')), firstLabel].filter(Boolean).join(' · ') : copy('30 天内没有到期项目', 'Nothing due within 30 days'),
-		href,
-		tone,
-		badge,
-		actionLabel,
-		actionable: urgentBucket !== null
-	}
-}
-
-export function formatMoney(amountMinorUnits: number, currency: string) {
-	try {
-		return new Intl.NumberFormat('zh-CN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amountMinorUnits / 100)
-	} catch {
-		return `${(amountMinorUnits / 100).toFixed(2)} ${currency}`
-	}
-}
 
 function formatShanghaiDate(value: unknown) {
 	if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) return ''
@@ -181,26 +107,6 @@ export function summarizeTodayOverview(raw: unknown, basePath = '', copy: Copy =
 		})
 	} else unavailable('notifications', copy('通知', 'Notifications'), `${basePath}/?settings=notifications`, copy('查看通知', 'Notifications'))
 
-	const nomoney = block(overview.nomoney)
-	if (nomoney.state === 'ok') {
-		const due = dueSummary(record(nomoney.data.due), copy)
-		const monthly = record(record(nomoney.data.spending).predictedMonthly)
-		const spend = typeof monthly.amountMinorUnits === 'number' && typeof monthly.currency === 'string'
-			? `${copy('每月约', 'Monthly estimate')} ${formatMoney(monthly.amountMinorUnits, monthly.currency)}${monthly.complete === false ? copy('（部分币种未换算）', ' (partial conversion)') : ''}`
-			: ''
-		rows.push({
-			id: 'nomoney',
-			title: 'NoMoney',
-			subtitle: [due.text, spend].filter(Boolean).join(' · '),
-			href: due.href,
-			tone: due.tone,
-			badge: due.badge,
-			actionLabel: due.actionLabel,
-			actionable: due.actionable,
-			unavailable: false
-		})
-	} else unavailable('nomoney', 'NoMoney', '/nomoney/dashboard', copy('打开总览', 'Open dashboard'))
-
 	const links = block(overview.links)
 	if (links.state === 'ok') {
 		const total = count(links.data.total)
@@ -222,7 +128,7 @@ export function summarizeTodayOverview(raw: unknown, basePath = '', copy: Copy =
 			id: 'links',
 			title: copy('书签', 'Bookmarks'),
 			subtitle,
-			href: broken ? '/admin/links?health=issues#bookmark-tools' : '/admin/links#bookmark-tools',
+			href: broken ? '/dashboard/links?health=issues#bookmark-tools' : '/dashboard/links#bookmark-tools',
 			tone: broken ? 'warning' : 'ok',
 			badge: broken ? copy(`${broken} 项异常`, `${broken} issues`) : total > 0 ? (unchecked > 0 ? copy(`${unchecked} 个未检测`, `${unchecked} unchecked`) : copy('未见异常', 'No issues found')) : copy('暂无书签', 'No bookmarks'),
 			actionLabel: broken ? copy('排查异常', 'Review issues') : copy('管理书签', 'Manage'),
@@ -230,23 +136,7 @@ export function summarizeTodayOverview(raw: unknown, basePath = '', copy: Copy =
 			unavailable: false,
 			...(broken && examples.length ? { meta: copy(`含：${examples.join('、')}`, `${examples.join(', ')}`) } : {})
 		})
-	} else unavailable('links', copy('书签', 'Bookmarks'), '/admin/links', copy('打开书签', 'Open bookmarks'))
-
-	const nostar = block(overview.nostar)
-	if (nostar.state === 'ok') {
-		const releases = count(nostar.data.unreadReleases)
-		rows.push({
-			id: 'nostar',
-			title: 'NoStar',
-			subtitle: releases ? copy(`${releases} 个新 Release 未读`, `${releases} unread releases`) : copy('没有未读 Release', 'No unread releases'),
-			href: releases ? '/nostar/?view=releases&show=unread' : '/nostar/',
-			tone: 'ok',
-			badge: releases ? copy(`${releases} 条未读`, `${releases} unread`) : copy('无未读', 'All read'),
-			actionLabel: releases ? copy('查看未读', 'View unread') : copy('打开 NoStar', 'Open NoStar'),
-			actionable: releases > 0,
-			unavailable: false
-		})
-	} else unavailable('nostar', 'NoStar', '/nostar/', copy('打开 NoStar', 'Open NoStar'))
+	} else unavailable('links', copy('书签', 'Bookmarks'), '/dashboard/links', copy('打开书签', 'Open bookmarks'))
 
 	const backup = block(overview.backup)
 	if (backup.state === 'ok') {

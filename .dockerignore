@@ -17,3 +17,5 @@ apps/nodesk/design-qa*
 docs/quality/screenshots
 npm-debug.log*
 pnpm-debug.log*
+apps/nomoney
+apps/nostar

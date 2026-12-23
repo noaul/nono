@@ -1,8 +1,9 @@
 import { t } from './i18n.js';
 import { normalizeServerUrl, serverOriginPattern } from './popup-workflow.js';
+import { CONNECTION_KEYS, LAST_QUICK_SAVE_KEY, sameConnection } from './settings-draft.js';
 
 // The last one-click result, so the popup can explain a "!" badge the next time it opens.
-export const LAST_QUICK_SAVE_KEY = 'lastQuickSave';
+export { LAST_QUICK_SAVE_KEY };
 const REPLAY_WINDOW_MS = 10 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -18,7 +19,9 @@ const BADGES = {
  */
 export async function quickSave(tab, chromeApi, fetchImpl = fetch, now = () => Date.now()) {
   if (!tab?.url || !/^https?:/.test(tab.url)) return null;
-  const { serverUrl, token, lastFolderId } = await chromeApi.storage.local.get(['serverUrl', 'token', 'lastFolderId']);
+  const keys = [...CONNECTION_KEYS, 'lastFolderId'];
+  const connection = await chromeApi.storage.local.get(keys);
+  const { serverUrl, token, lastFolderId } = connection;
   if (!serverUrl || !token || !lastFolderId || !await chromeApi.permissions.contains({ origins: [serverOriginPattern(serverUrl)] })) {
     await chromeApi.action.openPopup();
     return null;
@@ -40,6 +43,7 @@ export async function quickSave(tab, chromeApi, fetchImpl = fetch, now = () => D
     outcome = { status: 'error', message: `${t('bookmarkFailed')}: ${error?.message || t('requestFailed')}` };
   }
 
+  if (!sameConnection(connection, await chromeApi.storage.local.get(keys))) return null;
   const badge = BADGES[outcome.status];
   chromeApi.action.setBadgeBackgroundColor({ color: badge.color, tabId: tab.id });
   chromeApi.action.setBadgeText({ text: badge.text, tabId: tab.id });

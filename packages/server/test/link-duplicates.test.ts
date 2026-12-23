@@ -110,10 +110,13 @@ describe('POST /api/admin/links duplicate detection', () => {
   });
 
   it('finds an owned link by its exact normalized URL in Prisma', async () => {
-    const prisma = { link: { findFirst: vi.fn().mockResolvedValue(null) } };
+    const prisma = {
+      space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) },
+      link: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
     await createPrismaRepository(prisma as never).findLinkByUrl(7, 'https://example.com/');
     expect(prisma.link.findFirst).toHaveBeenCalledWith({
-      where: { folder: { userId: 7 }, url: 'https://example.com/' },
+      where: { folder: { userId: 7, spaceId: 9 }, url: 'https://example.com/' },
       orderBy: { id: 'asc' },
     });
   });

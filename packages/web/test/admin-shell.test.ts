@@ -3,7 +3,9 @@ import path from 'node:path';
 import { mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { useAuthStore } from '../src/stores/auth';
 import AdminLayout from '../src/components/AdminLayout.vue';
+import DashboardLayout from '../src/components/DashboardLayout.vue';
 
 /**
  * The admin shell used to be five stacked skins on one element (workbench, glass, figma,
@@ -18,10 +20,22 @@ const readLayout = () => read('src/components/AdminLayout.vue');
 
 function mountShell() {
   setActivePinia(createPinia());
+  useAuthStore().user = { id: 1, username: 'nono', email: 'nono@example.test', displayName: 'NoNo', role: 'admin', isOwner: true };
   return mount(AdminLayout, {
     global: {
       stubs: { RouterLink: RouterLinkStub, RouterView: true, ToastHost: true, ConfirmDialog: true, NotificationBell: true },
       mocks: { $route: { path: '/admin' } },
+    },
+  });
+}
+
+function mountPersonalShell() {
+  setActivePinia(createPinia());
+  useAuthStore().user = { id: 2, username: 'alice', email: 'alice@example.test', displayName: 'Alice', role: 'user' };
+  return mount(DashboardLayout, {
+    global: {
+      stubs: { RouterLink: RouterLinkStub, RouterView: true, ToastHost: true, ConfirmDialog: true, NotificationBell: true },
+      mocks: { $route: { path: '/dashboard' } },
     },
   });
 }
@@ -39,14 +53,14 @@ describe('admin shell', () => {
     }
   });
 
-  it('keeps the sidebar, topbar, stage and nav structure', () => {
-    const wrapper = mountShell();
-
-    expect(wrapper.find('.workbench-sidebar').exists()).toBe(true);
-    expect(wrapper.find('.workbench-topbar').exists()).toBe(true);
-    expect(wrapper.find('.workbench-stage').exists()).toBe(true);
-    expect(wrapper.findAll('.nav-section')).toHaveLength(2);
-    expect(wrapper.find('.operator-card').exists()).toBe(true);
+  it('keeps the sidebar, topbar, stage and nav structure across both shells', () => {
+    for (const wrapper of [mountShell(), mountPersonalShell()]) {
+      expect(wrapper.find('.workbench-sidebar').exists()).toBe(true);
+      expect(wrapper.find('.workbench-topbar').exists()).toBe(true);
+      expect(wrapper.find('.workbench-stage').exists()).toBe(true);
+      expect(wrapper.findAll('.nav-section')).toHaveLength(2);
+      expect(wrapper.find('.operator-card').exists()).toBe(true);
+    }
   });
 
   it('renders a single h1, in the topbar', () => {

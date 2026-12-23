@@ -1,9 +1,12 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AppServices } from '../types.js';
 import { sendOk } from '../plugins/responses.js';
 import { resolveUser } from '../plugins/auth.js';
 import { createNavigationAccessToken, verifyNavigationAccessToken, verifyPassword } from '../utils/crypto.js';
 import type { FolderRecord, LinkRecord, SiteRecord } from '../services/repository.js';
+import { spaceContext, visibleFolders, type SpaceRecord } from '../services/space.service.js';
+import { spaceSite } from '../services/space-site.service.js';
+import { computeAccess } from '../services/access-policy.service.js';
 import { currentSessionId } from '../services/session.service.js';
 import { BING_BACKGROUND, backgroundLocation, dailyBingImageUrl } from '../utils/background.js';
 import { numericParam } from '../utils/route-params.js';
@@ -26,8 +29,11 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
   const backgroundConfig = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
   app.get(BING_BACKGROUND, backgroundConfig, async (_request, reply) => serveBackground(BING_BACKGROUND, reply));
   app.get('/api/navigation/:username/background', backgroundConfig, async (request, reply) => {
-    const site = await findNavigationSite(services, (request.params as any).username);
-    if (!site) throw Object.assign(new Error('Navigation not found'), { statusCode: 404 });
+    const { site, space, owner } = await findNavigation(request, services);
+    const access = navigationAccess(request, site, space, owner, services);
+    // Existing public backgrounds remain available even while the guest password prompt is shown.
+    if (!access.unlocked && space.visibility !== 'legacy') throw navigationNotFound();
+    reply.header('cache-control', 'private, no-store');
     const source = backgroundLocation(site.backgroundImage);
     if (!source) throw Object.assign(new Error('Background image not configured'), { statusCode: 404 });
     return serveBackground(source, reply);
@@ -78,21 +84,27 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
   }
 
   app.get('/api/navigation/:username', async (request, reply) => {
-    const username = (request.params as any).username;
-    const site = await findNavigationSite(services, username);
-    if (!site) throw Object.assign(new Error('Navigation not found'), { statusCode: 404 });
-    const access = await navigationAccess(request, site, services);
+    const { site, space, owner, username } = await findNavigation(request, services);
+    const context = spaceContext(space);
+    const access = navigationAccess(request, site, space, owner, services);
+    const summary = { id: space.id, name: space.name, slug: space.slug, visibility: space.visibility };
+    reply.header('cache-control', 'private, no-store');
     if (!access.unlocked) {
-      return sendOk(reply, { site: publicSite(site), folders: [], access });
+      return sendOk(reply, { site: publicSite(site), space: summary, spaces: [], folders: [], access });
     }
-    const folders = await services.repo.listFolders(site.userId);
-    const links = await services.repo.listLinks(site.userId);
+    const folders = await navigationFolders(services, space, owner);
+    const links = await services.repo.listLinks(context);
+    const spaces = (await services.repo.listSpaces(space.userId))
+      .filter((item) => !item.archivedAt && (owner || item.listed && item.visibility !== 'private'))
+      .map((item) => ({ id: item.id, name: item.name, slug: item.slug, visibility: item.visibility, path: `/${username}/${item.slug}` }));
     const q = String((request.query as any).q || '').toLowerCase();
     const visibleLinks = q ? links.filter((link) => `${link.name} ${link.description || ''} ${link.url}`.toLowerCase().includes(q)) : links;
     const linksByFolder = groupLinksByFolder(visibleLinks);
     const lockedBy = folderLocks(folders);
     return sendOk(reply, {
       site: publicSite(site),
+      space: summary,
+      spaces,
       folders: folders.map((folder) => publicFolder(folder, linksByFolder.get(folder.id) || [], lockedBy)),
       access,
     });
@@ -101,16 +113,17 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
   app.post('/api/navigation/:username/links/:id/click', {
     config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
   }, async (request, reply) => {
-    const site = await findNavigationSite(services, (request.params as any).username);
-    if (!site) throw Object.assign(new Error('Navigation not found'), { statusCode: 404 });
-    const access = await navigationAccess(request, site, services);
+    const { site, space, owner } = await findNavigation(request, services);
+    const access = navigationAccess(request, site, space, owner, services);
     if (!access.unlocked) throw Object.assign(new Error('Navigation access required'), { statusCode: 403 });
     // Links behind a folder password answer exactly like missing ones, so their ids cannot be probed.
-    const link = await services.repo.getLink(site.userId, numericParam(request));
-    if (!link || folderLocks(await services.repo.listFolders(site.userId)).has(link.folderId)) {
+    const context = spaceContext(space);
+    const link = await services.repo.getLink(context, numericParam(request));
+    const folders = await navigationFolders(services, space, owner);
+    if (!link || !folders.some((folder) => folder.id === link.folderId) || folderLocks(folders).has(link.folderId)) {
       throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     }
-    const recorded = await services.repo.recordLinkClick(site.userId, link.id);
+    const recorded = await services.repo.recordLinkClick(context, link.id);
     if (!recorded) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     return reply.status(204).send();
   });
@@ -118,17 +131,16 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
   app.post('/api/navigation/:username/unlock', {
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
   }, async (request, reply) => {
-    const site = await findNavigationSite(services, (request.params as any).username);
-    if (!site) throw Object.assign(new Error('Navigation not found'), { statusCode: 404 });
-    if (!site.guestAccessEnabled) return sendOk(reply, { unlocked: true });
+    const { site, space, owner } = await findNavigation(request, services);
+    if (owner || !site.guestAccessEnabled) return sendOk(reply, { unlocked: true });
     if (!site.guestAccessPasswordHash) {
       throw Object.assign(new Error('Guest access password is not configured'), { statusCode: 503 });
     }
     const unlocked = await verifyPassword(String((request.body as any)?.password || ''), site.guestAccessPasswordHash);
     if (!unlocked) return sendOk(reply, { unlocked: false });
     reply.setCookie(
-      NAVIGATION_ACCESS_COOKIE,
-      createNavigationAccessToken(site.id, site.guestAccessPasswordHash, services.sessionSecret),
+      navigationCookie(space),
+      createNavigationAccessToken(-space.id, site.guestAccessPasswordHash, services.sessionSecret),
       {
         path: '/',
         httpOnly: true,
@@ -141,32 +153,32 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
   });
 
   app.get('/api/v1/allsiteandlinks/:username', async (request, reply) => {
-    const username = (request.params as any).username;
-    const site = await services.repo.getSiteBySlug(username);
-    if (!site) throw Object.assign(new Error('user not found'), { statusCode: 404 });
-    const access = await navigationAccess(request, site, services);
+    const { site, space, owner, username } = await findNavigation(request, services, true);
+    const context = spaceContext(space);
+    reply.header('cache-control', 'private, no-store');
+    const access = navigationAccess(request, site, space, owner, services);
     if (!access.unlocked) {
       return reply.send({
         code: 0,
         data: {
           site_info: legacyPublicSite(site),
           folder_with_links: [],
-          target: { id: site.user.id, name: site.user.username },
+          target: { id: space.userId, name: username },
           me: null,
           access,
         },
         message: '',
       });
     }
-    const folders = await services.repo.listFolders(site.userId);
-    const linksByFolder = groupLinksByFolder(await services.repo.listLinks(site.userId));
+    const folders = await navigationFolders(services, space, owner);
+    const linksByFolder = groupLinksByFolder(await services.repo.listLinks(context));
     const lockedBy = folderLocks(folders);
     return reply.send({
       code: 0,
       data: {
         site_info: legacyPublicSite(site),
         folder_with_links: folders.map((folder) => publicFolder(folder, linksByFolder.get(folder.id) || [], lockedBy)),
-        target: { id: site.user.id, name: site.user.username },
+        target: { id: space.userId, name: username },
         me: null,
         access,
       },
@@ -178,12 +190,12 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
   app.post('/api/navigation/:username/folder/:id/verify', {
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
   }, async (request, reply) => {
-    const site = await findNavigationSite(services, (request.params as any).username);
-    if (!site) throw Object.assign(new Error('Navigation not found'), { statusCode: 404 });
-    const access = await navigationAccess(request, site, services);
+    const { site, space, owner } = await findNavigation(request, services);
+    const access = navigationAccess(request, site, space, owner, services);
     if (!access.unlocked) throw Object.assign(new Error('Navigation access required'), { statusCode: 403 });
-    const folders = await services.repo.listFolders(site.userId);
-    const folder = folders.find((item) => item.id === numericParam(request));
+    const folders = await navigationFolders(services, space, owner);
+    const folderId = numericParam(request);
+    const folder = folders.find((item) => item.id === folderId);
     if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
     // A sub-folder of a locked folder is unlocked with the password of the folder that locks it.
     const lockedBy = folderLocks(folders);
@@ -195,21 +207,62 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
     const opened = folders.filter((item) => lockedBy.get(item.id)?.id === lock.id);
     const subtree: Record<number, ReturnType<typeof publicLink>[]> = {};
     for (const item of opened) {
-      subtree[item.id] = (await services.repo.listFolderLinks(site.userId, item.id)).map(publicLink);
+      subtree[item.id] = (await services.repo.listFolderLinks(spaceContext(space), item.id)).map(publicLink);
     }
     return sendOk(reply, { verified: true, links: subtree[folder.id] || [], subtree });
   });
 }
 
-async function findNavigationSite(services: AppServices, slug: string) {
-  const exactSite = await services.repo.getSiteBySlug(slug);
-  // `/admin` is the homepage: only an administrator's own site may answer it, never a member who
-  // registered or renamed their site to "admin".
-  if (slug !== 'admin' || exactSite?.user.role === 'admin') return exactSite;
+async function findNavigation(request: FastifyRequest, services: AppServices, legacy = false) {
+  const { username: address } = request.params as { username: string };
+  const { space: slug } = request.query as { space?: unknown };
+  if (!legacy && slug !== undefined && (typeof slug !== 'string' || !/^(?:[1-9][0-9]*|[a-z][a-z0-9_-]{0,39})$/.test(slug))) {
+    throw navigationNotFound();
+  }
 
-  const users = await services.repo.listUsers();
-  const admin = users.find((user) => user.role === 'admin');
-  return admin ? services.repo.getSite(admin.id) : null;
+  let space: SpaceRecord | null | undefined;
+  let user;
+  if (address === 'admin') {
+    const home = await services.repo.getHomeSpace();
+    if (home) {
+      user = await services.repo.findUserById(home.userId);
+      space = legacy ? await services.repo.getInitialSpace(home.userId) : home;
+    }
+  } else {
+    const preserved = await services.repo.getSpaceByLegacySlug(address);
+    if (preserved) {
+      user = await services.repo.findUserById(preserved.userId);
+      space = preserved;
+    } else {
+      const exactUser = legacy ? null : await services.repo.findUserByUsername(address);
+      const alias = exactUser ? null : await services.repo.getSiteBySlug(address);
+      user = exactUser ?? alias?.user ?? await services.repo.findUserByAddress(address);
+      if (user) {
+        space = legacy || alias ? await services.repo.getInitialSpace(user.id) : await services.repo.getSpace(user.id);
+      }
+    }
+  }
+  if (!user || user.status === 'disabled') throw navigationNotFound();
+  if (!legacy && slug !== undefined) {
+    const match = (await services.repo.listSpaces(user.id)).find((item) => item.slug === slug);
+    space = match && !match.archivedAt ? match : null;
+  }
+  if (!space || space.archivedAt) throw navigationNotFound();
+
+  const viewer = await resolveUser(request, services);
+  const owner = viewer?.id === user.id && Boolean(currentSessionId(request)) &&
+    computeAccess(user, await services.repo.getAccessPolicy()).permissions['bookmarks:read'].allowed;
+  if (!owner && space.visibility === 'private') throw navigationNotFound();
+  return { site: await spaceSite(services.repo, space, user.username), space, owner, username: user.username };
+}
+
+function navigationNotFound() {
+  return Object.assign(new Error('Navigation not found'), { statusCode: 404 });
+}
+
+async function navigationFolders(services: AppServices, space: SpaceRecord, owner: boolean) {
+  const folders = await services.repo.listFolders(spaceContext(space));
+  return owner ? folders : visibleFolders(folders, space.visibility);
 }
 
 function publicSite(site: SiteRecord) {
@@ -232,8 +285,8 @@ function publicSite(site: SiteRecord) {
 
 /** The NoDesk planner holds private tasks and events; it is only served by the admin planner API. */
 function publicSettings(settings: SiteRecord['settings']) {
-  const { nodeskPlanner: _planner, ...visible } = settings || {};
-  return visible;
+  const allowed = ['appearance', 'portal', 'navigationEntries', 'searchEngines', 'i18n', 'theme', 'nodeskWorkbench'];
+  return Object.fromEntries(allowed.filter((key) => Object.hasOwn(settings || {}, key)).map((key) => [key, settings[key]]));
 }
 
 /**
@@ -285,15 +338,19 @@ function publicFolder(folder: FolderRecord, links: LinkRecord[], lockedBy: Map<n
   };
 }
 
-async function navigationAccess(request: Parameters<typeof resolveUser>[0], site: SiteRecord, services: AppServices) {
+function navigationCookie(space: SpaceRecord) {
+  return `${NAVIGATION_ACCESS_COOKIE}_${space.id}`;
+}
+
+function navigationAccess(request: FastifyRequest, site: SiteRecord, space: SpaceRecord, owner: boolean, services: AppServices) {
   if (!site.guestAccessEnabled) return { required: false, unlocked: true };
-  const user = await resolveUser(request, services);
-  if (user?.id === site.userId && currentSessionId(request)) return { required: true, unlocked: true };
-  const token = (request.cookies as Record<string, string> | undefined)?.[NAVIGATION_ACCESS_COOKIE];
-  return {
-    required: true,
-    unlocked: Boolean(site.guestAccessPasswordHash && verifyNavigationAccessToken(token, site.id, site.guestAccessPasswordHash, services.sessionSecret)),
-  };
+  if (owner) return { required: true, unlocked: true };
+  const password = site.guestAccessPasswordHash;
+  const unlocked = Boolean(password && (
+    verifyNavigationAccessToken(request.cookies[navigationCookie(space)], -space.id, password, services.sessionSecret) ||
+    space.ordinal === 1 && verifyNavigationAccessToken(request.cookies[NAVIGATION_ACCESS_COOKIE], site.id, password, services.sessionSecret)
+  ));
+  return { required: true, unlocked };
 }
 
 function legacyPublicSite(site: SiteRecord) {
@@ -331,7 +388,7 @@ function headerValue(value: string | string[] | undefined) {
 
 function sendBackground(reply: FastifyReply, entry: BackgroundCacheEntry) {
   return reply
-    .header('cache-control', 'public, max-age=3600, stale-while-revalidate=86400')
+    .header('cache-control', reply.getHeader('cache-control') ?? 'public, max-age=3600, stale-while-revalidate=86400')
     .header('x-content-type-options', 'nosniff')
     .type(entry.contentType)
     .send(entry.body);

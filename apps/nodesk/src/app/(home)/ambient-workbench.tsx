@@ -65,12 +65,13 @@ import {
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/hooks/use-auth'
 import { AmbientDateTimePicker } from './ambient-date-time-picker'
-import { AmbientNotificationIsland, NOTIFICATION_SOURCE_LABELS, type NotificationItem } from './ambient-notification-island'
+import { AmbientNotificationIsland, type NotificationItem } from './ambient-notification-island'
+import { isNotificationSource, NOTIFICATION_SOURCES_QUERY } from './notification-center-model'
 import { AmbientSettingsCenter, type SettingsTab } from './ambient-settings-center'
 import { DeskPets } from './desk-pet/desk-pet'
 import { SPECIES } from './desk-pet/desk-pet-model'
 import { LEGACY_PET_KEY, PET_PREFS_KEY, readPetPrefs, type PetPrefs } from './desk-pet/desk-pet-prefs'
-import { appDockEntries, normalizeWorkbenchNavigation, type WorkbenchAppEntry } from './ambient-workbench-settings'
+import { appDockEntries, normalizeWorkbenchHref, normalizeWorkbenchNavigation, type WorkbenchAppEntry } from './ambient-workbench-settings'
 import {
 	filterTodayRows,
 	formatShanghaiTime,
@@ -80,10 +81,10 @@ import {
 } from './today-overview-model'
 import { hasLocalChanges, mergePlanner, PLANNER_SAVE_DELAY_MS, PLANNER_SYNC_STORAGE_KEY, readRemotePlanner, readSyncMeta, type PlannerSnapshot, type PlannerSyncMeta, type RemotePlanner } from './planner-sync'
 
-type PanelId = 'today' | 'bookmarks' | 'github' | 'calendar' | 'tasks' | 'focus' | 'more'
+type PanelId = 'today' | 'bookmarks' | 'calendar' | 'tasks' | 'focus' | 'more'
 type DockActionId = PanelId | 'settings'
 type LoadState = 'loading' | 'ready' | 'unavailable'
-type IntegrationId = 'today' | 'bookmarks' | 'github' | 'notifications'
+type IntegrationId = 'today' | 'bookmarks' | 'notifications'
 
 type BookmarkItem = {
 	id: number
@@ -93,15 +94,6 @@ type BookmarkItem = {
 	clickCount: number
 	lastClickedAt?: string | null
 	sortOrder?: number
-}
-
-type RepositoryItem = {
-	id: number
-	full_name: string
-	description?: string | null
-	html_url: string
-	language?: string | null
-	stargazers_count?: number
 }
 
 type DockPanelItem = {
@@ -126,8 +118,7 @@ const WALLPAPER_URL = '/api/navigation/admin/background'
 
 const DOCK_ITEMS: DockItem[] = [
 	{ id: 'today', label: '今日', icon: Sunrise },
-	{ id: 'bookmarks', label: '书签', icon: Bookmark, shortcutHref: '/admin/links', shortcutLabel: '打开书签管理' },
-	{ id: 'github', label: 'GitHub', icon: Github, shortcutHref: '/nostar/', shortcutLabel: '打开 NoStar', placement: 'secondary' },
+	{ id: 'bookmarks', label: '书签', icon: Bookmark, shortcutHref: '/dashboard/links', shortcutLabel: '打开书签管理' },
 	{ id: 'calendar', label: '日程', icon: CalendarDays },
 	{ id: 'tasks', label: '任务', icon: ListTodo },
 	{ id: 'focus', label: '专注', icon: Timer, placement: 'secondary' },
@@ -178,11 +169,6 @@ function validWebUrl(value: unknown): string | null {
 	}
 }
 
-function validNavigationHref(value: unknown, fallback: string): string {
-	if (typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')) return value
-	return validWebUrl(value) || fallback
-}
-
 function greetingForHour(hour: number) {
 	if (hour < 6) return '夜深了，留一点安静给自己。'
 	if (hour < 11) return '上午好，今天只做重要的事。'
@@ -198,8 +184,8 @@ function panelTitle(panel: PanelId) {
 
 function AppEntryIcon({ entry }: { entry: WorkbenchAppEntry }) {
 	if (entry.id === 'home' || entry.icon === 'bookmark') return <Bookmark size={19} />
-	if (entry.id === 'nomoney' || entry.icon === 'wallet-cards') return <WalletCards size={19} />
-	if (entry.id === 'nostar' || entry.icon === 'star') return <Star size={19} />
+	if (entry.icon === 'wallet-cards') return <WalletCards size={19} />
+	if (entry.icon === 'star') return <Star size={19} />
 	if (entry.icon === 'server-cog') return <ServerCog size={19} />
 	if (entry.icon === 'github') return <Github size={19} />
 	if (entry.icon === 'globe') return <Globe2 size={19} />
@@ -209,9 +195,7 @@ function AppEntryIcon({ entry }: { entry: WorkbenchAppEntry }) {
 
 function TodayRowIcon({ id }: { id: TodayRow['id'] }) {
 	if (id === 'notifications') return <Bell size={16} />
-	if (id === 'nomoney') return <WalletCards size={16} />
 	if (id === 'links') return <Link2 size={16} />
-	if (id === 'nostar') return <Star size={16} />
 	return <HardDrive size={16} />
 }
 
@@ -286,7 +270,6 @@ export default function AmbientWorkbench() {
 	plannerRef.current = { tasks, events }
 
 	const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([])
-	const [repositories, setRepositories] = useState<RepositoryItem[]>([])
 	const [notifications, setNotifications] = useState<NotificationItem[]>([])
 	const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
 	/** Bumped by every load and every local change, so an older response never overwrites newer state. */
@@ -306,7 +289,6 @@ export default function AmbientWorkbench() {
 	const [integrationState, setIntegrationState] = useState<Record<IntegrationId, LoadState>>({
 		today: 'loading',
 		bookmarks: 'loading',
-		github: 'loading',
 		notifications: 'loading'
 	})
 
@@ -355,7 +337,7 @@ export default function AmbientWorkbench() {
 			updateIntegration('notifications', 'loading')
 		}
 		try {
-			const response = await fetch('/api/admin/notifications?limit=100', { credentials: 'same-origin', cache: 'no-store' })
+			const response = await fetch(`/api/admin/notifications?limit=100&${NOTIFICATION_SOURCES_QUERY}`, { credentials: 'same-origin', cache: 'no-store' })
 			if (!response.ok) throw new Error('Notifications unavailable')
 			const value = apiData(await response.json()) as { items?: unknown; unreadCount?: unknown } | null
 			if (request !== notificationRequestRef.current) return
@@ -367,16 +349,15 @@ export default function AmbientWorkbench() {
 					if (
 						typeof notification.key !== 'string'
 						|| typeof notification.title !== 'string'
-						|| typeof notification.source !== 'string'
-						|| !Object.hasOwn(NOTIFICATION_SOURCE_LABELS, notification.source)
+						|| !isNotificationSource(notification.source)
 					) return []
 					const severity = notification.severity === 'critical' || notification.severity === 'warning' ? notification.severity : 'info'
 					return [{
 						key: notification.key,
-						source: notification.source as NotificationItem['source'],
+						source: notification.source,
 						title: notification.title,
 						description: typeof notification.description === 'string' ? notification.description : '',
-						href: validNavigationHref(notification.href, '/'),
+						href: normalizeWorkbenchHref(notification.href, window.location.origin) || '/',
 						severity,
 						read: notification.read === true,
 						occurredAt: typeof notification.occurredAt === 'string' ? notification.occurredAt : ''
@@ -422,7 +403,7 @@ export default function AmbientWorkbench() {
 	}
 
 	const loadIntegrations = async () => {
-		setIntegrationState({ today: 'loading', bookmarks: 'loading', github: 'loading', notifications: 'loading' })
+		setIntegrationState({ today: 'loading', bookmarks: 'loading', notifications: 'loading' })
 		void loadNotifications(false)
 		void loadOverview(false)
 
@@ -451,34 +432,6 @@ export default function AmbientWorkbench() {
 				updateIntegration('bookmarks', 'ready')
 			})
 			.catch(() => updateIntegration('bookmarks', 'unavailable'))
-
-		void fetch('/api/nostar/repositories?limit=1000', { credentials: 'same-origin', cache: 'no-store' })
-			.then(async response => {
-				if (!response.ok) throw new Error('GitHub unavailable')
-				const body = (await response.json()) as { repositories?: unknown }
-				const list = Array.isArray(body.repositories) ? body.repositories : []
-				setRepositories(
-					list.flatMap(item => {
-						if (!item || typeof item !== 'object') return []
-						const repository = item as Record<string, unknown>
-						const url = validWebUrl(repository.html_url)
-						if (typeof repository.id !== 'number' || typeof repository.full_name !== 'string' || !url) return []
-						return [
-							{
-								id: repository.id,
-								full_name: repository.full_name,
-								description: typeof repository.description === 'string' ? repository.description : null,
-								html_url: url,
-								language: typeof repository.language === 'string' ? repository.language : null,
-								stargazers_count: typeof repository.stargazers_count === 'number' ? repository.stargazers_count : 0
-							}
-						]
-					})
-				)
-				updateIntegration('github', 'ready')
-			})
-			.catch(() => updateIntegration('github', 'unavailable'))
-
 	}
 
 	const loadWorkbenchNavigation = async () => {
@@ -486,7 +439,7 @@ export default function AmbientWorkbench() {
 			const response = await fetch('/api/navigation/admin', { credentials: 'same-origin', cache: 'no-store' })
 			if (!response.ok) return
 			const value = apiData(await response.json()) as { site?: { settings?: unknown } } | null
-			setWorkbenchNavigation(normalizeWorkbenchNavigation(value?.site?.settings))
+			setWorkbenchNavigation(normalizeWorkbenchNavigation(value?.site?.settings, window.location.origin))
 		} catch {
 			// Defaults keep the switcher usable while the navigation service is unavailable.
 		}
@@ -613,7 +566,6 @@ export default function AmbientWorkbench() {
 			setTaskTitle('')
 			setEventTitle('')
 			setBookmarks([])
-			setRepositories([])
 			setNotifications([])
 			setNotificationUnreadCount(0)
 			setWorkbenchNavigation(normalizeWorkbenchNavigation(null))
@@ -826,9 +778,8 @@ export default function AmbientWorkbench() {
 			...incompleteTasks.map(task => ({ id: `task:${task.id}`, kind: 'task' as const, title: task.title, subtitle: '任务' })),
 			...events.map(event => ({ id: `event:${event.id}`, kind: 'event' as const, title: event.title, subtitle: `${event.date} · ${event.time}` })),
 			...bookmarks.map(item => ({ id: `bookmark:${item.id}`, kind: 'bookmark' as const, title: item.name, subtitle: '书签', href: item.url })),
-			...repositories.map(item => ({ id: `repository:${item.id}`, kind: 'repository' as const, title: item.full_name, subtitle: 'GitHub', href: item.html_url })),
 		],
-		[bookmarks, events, incompleteTasks, repositories]
+		[bookmarks, events, incompleteTasks]
 	)
 	const [bookmarkHits, setBookmarkHits] = useState<WorkbenchSearchItem[] | null>(null)
 	useEffect(() => {
@@ -905,7 +856,7 @@ export default function AmbientWorkbench() {
 		notificationRequestRef.current += 1
 		setNotifications(current => current.map(entry => ({ ...entry, read: true })))
 		setNotificationUnreadCount(0)
-		void fetch('/api/admin/notifications/mark-all-read', { method: 'POST', credentials: 'same-origin' })
+		void fetch(`/api/admin/notifications/mark-all-read?${NOTIFICATION_SOURCES_QUERY}`, { method: 'POST', credentials: 'same-origin' })
 			.then(response => {
 				if (!response.ok) throw new Error('Notification update failed')
 				window.dispatchEvent(new CustomEvent('nono:notifications-changed', { detail: 'nodesk' }))
@@ -1148,7 +1099,7 @@ export default function AmbientWorkbench() {
 										<ArrowUpRight size={17} />
 									</a>
 								)}
-								{(['today', 'bookmarks', 'github'] as PanelId[]).includes(activePanel) && (
+								{(activePanel === 'today' || activePanel === 'bookmarks') && (
 									<button
 										type='button'
 										className={`ambient-small-icon ${activePanel === 'today' && todayRefreshing ? 'is-spinning' : ''}`}
@@ -1259,10 +1210,6 @@ export default function AmbientWorkbench() {
 
 							{activePanel === 'bookmarks' && <IntegrationList state={integrationState.bookmarks} empty='还没有可显示的书签。' unavailable='登录 NoNo 后即可在这里查看书签。'>
 								{bookmarks.slice(0, 7).map(item => <ExternalRow key={item.id} title={item.name} subtitle={item.clickCount ? `${item.clickCount} 次打开 · ${item.description || new URL(item.url).hostname}` : item.description || new URL(item.url).hostname} href={item.url} icon={<Bookmark size={17} />} onActivate={() => recordBookmarkClick(item.id)} />)}
-							</IntegrationList>}
-
-							{activePanel === 'github' && <IntegrationList state={integrationState.github} empty='NoStar 中还没有仓库。' unavailable='登录 NoNo 后即可读取 NoStar 仓库。'>
-								{repositories.slice(0, 7).map(item => <ExternalRow key={item.id} title={item.full_name} subtitle={[item.language, `${(item.stargazers_count || 0).toLocaleString('zh-CN')} 星标`].filter(Boolean).join(' · ')} href={item.html_url} icon={<Github size={17} />} />)}
 							</IntegrationList>}
 
 							{activePanel === 'more' && (
@@ -1423,7 +1370,7 @@ export default function AmbientWorkbench() {
 						<motion.div className='ambient-search-dialog' role='dialog' aria-modal='true' aria-label='快速搜索' initial={reducedMotion ? false : { opacity: 0, y: -12, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.985 }} onKeyDown={trapSearchFocus}>
 							<div className='ambient-search-input-row'>
 								<Search size={20} />
-								<input ref={searchInputRef} value={searchQuery} onChange={event => setSearchQuery(event.target.value)} onKeyDown={onSearchKeyDown} placeholder='搜索任务、日程、书签与仓库' aria-label='搜索内容' />
+								<input ref={searchInputRef} value={searchQuery} onChange={event => setSearchQuery(event.target.value)} onKeyDown={onSearchKeyDown} placeholder='搜索任务、日程和书签' aria-label='搜索内容' />
 								<button type='button' onClick={() => setSearchOpen(false)} aria-label='关闭搜索'><X size={18} /></button>
 							</div>
 							<div className='ambient-search-results'>

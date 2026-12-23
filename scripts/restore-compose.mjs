@@ -2,9 +2,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { acceptDeployment } from './accept-deployment.mjs';
 import { runCli, runCommand, waitForAcceptance } from './deploy-compose.mjs';
-import { inspectImage, backup, snapshot, safetyContext, assertMaintenance } from './compose-safety.mjs';
-
-const BACKUP_ID_PATTERN = /^\d{8}T\d{6}Z(?:-[a-f0-9]{6})?$/;
+import { inspectImage, backup, snapshot, safetyContext, assertMaintenance, BACKUP_ID_PATTERN } from './compose-safety.mjs';
 
 export function parseRestoreArgs(argv) {
   const options = {

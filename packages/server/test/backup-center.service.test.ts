@@ -156,10 +156,10 @@ describe('backup center service', () => {
   it('verifies remote checksums before restore and leaves live data untouched when validation fails', async () => {
     const center = service();
     await center.saveWebDavConfig({ url: 'https://dav.example/root', username: 'user', password: 'secret' });
-    const batch = await center.backupToWebDav(7, ['nostar']);
-    remote.set(`https://dav.example/root${batch.modules.nostar.path}`, Buffer.from('tampered'));
+    const batch = await center.backupToWebDav(7, ['nodesk']);
+    remote.set(`https://dav.example/root${batch.modules.nodesk!.path}`, Buffer.from('tampered'));
 
-    await expect(center.restoreWebDavBatch(7, batch.id, ['nostar'])).rejects.toThrow('checksum');
+    await expect(center.restoreWebDavBatch(7, batch.id, ['nodesk'])).rejects.toThrow('checksum');
     expect(restoreCalls).toEqual([]);
   });
 
@@ -179,22 +179,22 @@ describe('backup center service', () => {
   it('takes safety snapshots and rolls back modules already changed when a later restore fails', async () => {
     const center = service();
     await center.saveWebDavConfig({ url: 'https://dav.example/root', username: 'user', password: 'secret' });
-    const batch = await center.backupToWebDav(7, ['nono', 'nomoney']);
+    const batch = await center.backupToWebDav(7, ['nono', 'nodesk']);
     let failed = false;
-    adapters.nomoney.restore = vi.fn(async (_userId, body) => {
-      restoreCalls.push({ module: 'nomoney', body: body.toString() });
-      if (!failed && body.toString() === 'snapshot:nomoney') {
+    adapters.nodesk.restore = vi.fn(async (_userId, body) => {
+      restoreCalls.push({ module: 'nodesk', body: body.toString() });
+      if (!failed && body.toString() === 'snapshot:nodesk') {
         failed = true;
         throw new Error('restore failed');
       }
     });
 
-    await expect(center.restoreWebDavBatch(7, batch.id, ['nono', 'nomoney'])).rejects.toThrow('restore failed');
+    await expect(center.restoreWebDavBatch(7, batch.id, ['nono', 'nodesk'])).rejects.toThrow('restore failed');
 
     expect(restoreCalls).toEqual([
       { module: 'nono', body: 'snapshot:nono' },
-      { module: 'nomoney', body: 'snapshot:nomoney' },
-      { module: 'nomoney', body: 'snapshot:nomoney' },
+      { module: 'nodesk', body: 'snapshot:nodesk' },
+      { module: 'nodesk', body: 'snapshot:nodesk' },
       { module: 'nono', body: 'snapshot:nono' },
     ]);
   });
@@ -219,52 +219,124 @@ describe('backup center service', () => {
     const center = service();
     const download = await center.createLocalBackup(7, 'all');
     const bundle = JSON.parse(download.body.toString());
-    delete bundle.modules.nomoney;
+    delete bundle.modules.nodesk;
 
     await expect(center.restoreLocalBackup(7, 'all', Buffer.from(JSON.stringify(bundle)))).rejects.toThrow('all backup modules');
     expect(restoreCalls).toEqual([]);
   });
 
-  it('ignores the retired Yumi module in an older local full-site bundle', async () => {
+  it('reports retired modules in a local bundle and restores the retained modules', async () => {
     const center = service();
     const bundle = JSON.parse((await center.createLocalBackup(7, 'all')).body.toString());
-    const legacy = Buffer.from('snapshot:yumi');
-    bundle.modules.yumi = { module: 'yumi', encoding: 'base64', contentType: 'application/json', extension: 'json', size: legacy.length, sha256: createHash('sha256').update(legacy).digest('hex'), body: legacy.toString('base64') };
+    const retired = ['nostar', 'nomoney', 'yumi', 'clipper'];
+    for (const module of retired) bundle.modules[module] = { module };
 
-    await expect(center.restoreLocalBackup(7, 'all', Buffer.from(JSON.stringify(bundle)))).resolves.toEqual({ restored: [...BACKUP_MODULES] });
+    await expect(center.restoreLocalBackup(7, 'all', Buffer.from(JSON.stringify(bundle)))).resolves.toEqual({
+      restored: [...BACKUP_MODULES],
+      skippedRetiredModules: retired,
+    });
     expect(restoreCalls.map((item) => item.module)).toEqual(BACKUP_MODULES);
   });
 
-  it('lists, restores and deletes older WebDAV batches that still carry a Yumi module', async () => {
+  it('requires a legacy release for a local restore containing only retired modules', async () => {
+    const center = service();
+    const bundle = { kind: 'nono.local-backup-bundle', version: 1, modules: { nomoney: { module: 'nomoney' } } };
+    const artifact = { kind: 'nono.local-module-backup', version: 1, module: 'nostar' };
+    await expect(center.restoreLocalBackup(7, 'all', Buffer.from(JSON.stringify(bundle)))).rejects.toThrow('matching legacy release: nomoney');
+    await expect(center.restoreLocalBackup(7, 'all', Buffer.from(JSON.stringify(artifact)))).rejects.toThrow('matching legacy release: nostar');
+    expect(restoreCalls).toEqual([]);
+  });
+
+  it('lists protected WebDAV batches, restores retained modules and preserves retired records in the index', async () => {
     const center = service();
     await center.saveWebDavConfig({ url: 'https://dav.example/root', username: 'user', password: 'secret' });
-    const batch = await center.backupToWebDav(7, ['nono', 'nomoney']);
+    const batch = await center.backupToWebDav(7, ['nono', 'nodesk']);
     const manifestUrl = `https://dav.example/root/nono/batches/${batch.id}.json`;
     const indexUrl = 'https://dav.example/root/nono/batches/index.json';
-    const yumiPath = `/nono/yumi/yumi-${batch.id}.json`;
-    const yumiBody = Buffer.from('snapshot:yumi');
-    const yumiRecord = { module: 'yumi', path: yumiPath, filename: `yumi-${batch.id}.json`, contentType: 'application/json', size: yumiBody.length, sha256: createHash('sha256').update(yumiBody).digest('hex'), status: 'verified' };
-    remote.set(`https://dav.example/root${yumiPath}`, yumiBody);
+    const retired = ['nostar', 'nomoney', 'yumi', 'clipper'];
     const manifest = JSON.parse(remote.get(manifestUrl)!.toString());
-    manifest.modules.yumi = yumiRecord;
+    for (const module of retired) {
+      const filename = `${module}-${batch.id}.json`;
+      const path = `/nono/${module}/${filename}`;
+      const body = Buffer.from(`snapshot:${module}`);
+      manifest.modules[module] = { module, path, filename, contentType: 'application/json', size: body.length, sha256: createHash('sha256').update(body).digest('hex'), status: 'verified' };
+      remote.set(`https://dav.example/root${path}`, body);
+    }
     remote.set(manifestUrl, Buffer.from(JSON.stringify(manifest)));
     remote.set(indexUrl, Buffer.from(JSON.stringify([manifest])));
 
     const [listed] = await center.listWebDavBatches();
-    expect(Object.keys(listed.modules)).toEqual(['nono', 'nomoney']);
-    await expect(center.restoreWebDavBatch(7, batch.id)).resolves.toEqual({ batchId: batch.id, restored: ['nono', 'nomoney'] });
-    expect(restoreCalls.map((item) => item.module)).toEqual(['nono', 'nomoney']);
+    expect(Object.keys(listed.modules)).toEqual(BACKUP_MODULES);
+    expect(listed.skippedRetiredModules).toEqual(retired);
+    await expect(center.restoreWebDavBatch(7, batch.id, ['yumi'])).rejects.toThrow('matching legacy release');
+    expect(restoreCalls).toEqual([]);
+    await expect(center.restoreWebDavBatch(7, batch.id)).resolves.toEqual({
+      batchId: batch.id, restored: [...BACKUP_MODULES], skippedRetiredModules: retired,
+    });
+    expect(restoreCalls.map((item) => item.module)).toEqual(BACKUP_MODULES);
 
-    await center.removeWebDavBatch(batch.id);
-    expect(remote.has(`https://dav.example/root${yumiPath}`)).toBe(false);
-    expect(remote.has(manifestUrl)).toBe(false);
+    const files = new Map(remote);
+    await expect(center.removeWebDavBatch(batch.id)).rejects.toThrow('is protected');
+    expect(remote).toEqual(files);
+    // Keep the batch protected when an incomplete manifest disagrees with the index.
+    remote.set(manifestUrl, Buffer.from(JSON.stringify(batch)));
+    await expect(center.removeWebDavBatch(batch.id)).rejects.toThrow('is protected');
+    remote.set(manifestUrl, files.get(manifestUrl)!);
+
+    const current = await center.backupToWebDav(7);
+    expect(JSON.parse(remote.get(indexUrl)!.toString())).toContainEqual(manifest);
+    await expect(center.removeWebDavBatch(current.id)).resolves.toBe(true);
+    expect(JSON.parse(remote.get(indexUrl)!.toString())).toEqual([manifest]);
+  });
+
+  it('retains old WebDAV batches when the current history reaches its cap', async () => {
+    const center = service();
+    const base = 'https://dav.example/root';
+    await center.saveWebDavConfig({ url: base, username: 'user', password: 'secret' });
+    const batch = await center.backupToWebDav(7, ['nono']);
+    const indexUrl = `${base}/nono/batches/index.json`;
+    const current = Array.from({ length: 200 }, (_, i) => ({
+      ...batch,
+      id: `20260813T123456Z-${i.toString(16).padStart(6, '0')}`,
+      createdAt: '2026-08-13T12:34:56.000Z',
+      modules: {},
+    }));
+    const legacy = { ...current[0], id: '20260812T123456Z', createdAt: '2026-08-12T12:34:56.000Z', modules: { nomoney: { module: 'nomoney' } } };
+    remote.set(indexUrl, Buffer.from(JSON.stringify([...current, legacy])));
+
+    await center.backupToWebDav(7, ['nono']);
+    const index = JSON.parse(remote.get(indexUrl)!.toString());
+    expect(index).toHaveLength(201);
+    expect(index).toContainEqual(legacy);
+    expect(index).not.toContainEqual(current.at(-1));
+  });
+
+  it('keeps the manifest available for retry when deleting a batch fails to update the index', async () => {
+    const center = service();
+    const base = 'https://dav.example/root';
+    await center.saveWebDavConfig({ url: base, username: 'user', password: 'secret' });
+    const batch = await center.backupToWebDav(7, ['nono']);
+    const manifestUrl = `${base}/nono/batches/${batch.id}.json`;
+    const baseRequest = request.getMockImplementation()!;
+    request.mockImplementation(async (url: string, options: { method?: string; body?: string | Buffer } = {}) => {
+      if (url.endsWith('/batches/index.json') && options.method === 'PUT') {
+        return { statusCode: 500, headers: {}, body: Buffer.alloc(0) };
+      }
+      return baseRequest(url, options);
+    });
+
+    await expect(center.removeWebDavBatch(batch.id)).rejects.toThrow('upload failed');
+    expect(remote.has(manifestUrl)).toBe(true);
+    request.mockImplementation(baseRequest);
+    await expect(center.removeWebDavBatch(batch.id)).resolves.toBe(true);
+    expect(await center.listWebDavBatches()).toEqual([]);
   });
 
   it('rejects a local module upload when its selected module does not match the artifact', async () => {
     const center = service();
-    const download = await center.createLocalBackup(7, 'nostar');
+    const download = await center.createLocalBackup(7, 'nodesk');
 
-    await expect(center.restoreLocalBackup(7, 'nomoney', download.body)).rejects.toThrow('does not match');
+    await expect(center.restoreLocalBackup(7, 'nono', download.body)).rejects.toThrow('does not match');
     expect(restoreCalls).toEqual([]);
   });
 });

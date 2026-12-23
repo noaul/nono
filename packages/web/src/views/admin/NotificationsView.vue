@@ -10,9 +10,7 @@ import {
   DatabaseBackup,
   ExternalLink,
   ShieldOff,
-  Star,
   Trash2,
-  WalletCards,
   X,
 } from '@lucide/vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
@@ -38,19 +36,23 @@ const workingActions = ref(new Set<string>());
 const sourceMeta = {
   links: { labelKey: 'notifications.sourceLinks', icon: Activity },
   nodesk: { labelKey: 'notifications.sourceNodesk', icon: CalendarDays },
-  nomoney: { labelKey: 'notifications.sourceNomoney', icon: WalletCards },
-  nostar: { labelKey: 'notifications.sourceNostar', icon: Star },
   backup: { labelKey: 'notifications.sourceBackup', icon: DatabaseBackup },
 } satisfies Record<AdminNotificationSource, { labelKey: MessageKey; icon: Component }>;
 
+function isSupportedSource(source: string): source is AdminNotificationSource {
+  return source in sourceMeta;
+}
+
+const supportedItems = computed(() => feed.value.items.filter((item) => isSupportedSource(item.source)));
+
 const sourceOptions = computed(() => {
   const counts = new Map<AdminNotificationSource, number>();
-  feed.value.items.forEach((item) => counts.set(item.source, (counts.get(item.source) || 0) + 1));
+  supportedItems.value.forEach((item) => counts.set(item.source, (counts.get(item.source) || 0) + 1));
   return (Object.keys(sourceMeta) as AdminNotificationSource[])
     .map((source) => ({ source, count: counts.get(source) || 0, ...sourceMeta[source] }));
 });
 
-const visibleItems = computed(() => feed.value.items.filter((item) => (
+const visibleItems = computed(() => supportedItems.value.filter((item) => (
   (activeFilter.value === 'all' || !item.read)
   && (activeSource.value === 'all' || item.source === activeSource.value)
 )));
@@ -190,8 +192,15 @@ function announceChange() {
   window.dispatchEvent(new CustomEvent('nono:notifications-changed'));
 }
 
-function isAdminRoute(item: AdminNotification) {
-  return item.href.startsWith('/admin');
+function resolveInternalHref(href: string) {
+  if (/^\/admin\/(?:site|notabs|folders|add-bookmark|links|bookmarks|import|automation|trash|notifications|account|llm|tokens)(?:[/?#]|$)/.test(href)) {
+    return `/dashboard${href.slice('/admin'.length)}`;
+  }
+  return href;
+}
+
+function isSpaRoute(item: AdminNotification) {
+  return item.href.startsWith('/dashboard') || item.href.startsWith('/admin');
 }
 
 function formatTime(item: AdminNotification) {
@@ -265,7 +274,7 @@ onMounted(load);
             <component :is="sourceMeta[item.source].icon" :size="18" />
           </span>
           <div class="notification-copy">
-            <RouterLink v-if="isAdminRoute(item)" :to="item.href" @click="markRead(item)">{{ item.title }}</RouterLink>
+            <RouterLink v-if="isSpaRoute(item)" :to="resolveInternalHref(item.href)" @click="markRead(item)">{{ item.title }}</RouterLink>
             <a v-else :href="item.href" target="_blank" rel="noreferrer" @click="markRead(item)">{{ item.title }}</a>
             <p>{{ item.description }}</p>
             <small>{{ t(sourceMeta[item.source].labelKey) }} · {{ formatTime(item) }}</small>
@@ -391,8 +400,6 @@ onMounted(load);
 
 .source-links { --source-color: var(--admin-status-danger); --source-soft: color-mix(in srgb, var(--admin-status-danger) 16%, transparent); }
 .source-nodesk { --source-color: var(--admin-link); --source-soft: color-mix(in srgb, var(--admin-link) 16%, transparent); }
-.source-nomoney { --source-color: var(--admin-status-ok); --source-soft: color-mix(in srgb, var(--admin-status-ok) 16%, transparent); }
-.source-nostar { --source-color: var(--admin-status-alt); --source-soft: color-mix(in srgb, var(--admin-status-alt) 16%, transparent); }
 .source-backup { --source-color: var(--admin-status-warn); --source-soft: color-mix(in srgb, var(--admin-status-warn) 16%, transparent); }
 
 .notification-source-icon {

@@ -1,3 +1,4 @@
+import type { SpaceScope } from './space.service.js';
 import type { BookmarkImportPlan, FolderRecord, LinkRecord, Repository } from './repository.js';
 import { createSortOrder } from '../utils/sort-order.js';
 
@@ -53,15 +54,15 @@ export function exportBookmarksHtml(folders: FolderRecord[], links: LinkRecord[]
 
 const FALLBACK_FOLDER_KEY = '__import_fallback__';
 
-export async function importBookmarks(repo: Repository, userId: number, html: string, selection?: BookmarkImportSelection) {
+export async function importBookmarks(repo: Repository, scope: SpaceScope, html: string, selection?: BookmarkImportSelection) {
   const parsed = parseBookmarksHtml(html);
   const selectedFolderTempIds = selectedIds(selection?.folderTempIds, parsed.folders.map((folder) => folder.tempId));
   const selectedLinkTempIds = selectedIds(selection?.linkTempIds, parsed.links.map((link) => link.tempId));
   const selectedFolders = parsed.folders.filter((folder) => selectedFolderTempIds.has(folder.tempId));
   const selectedLinks = parsed.links.filter((link) => selectedLinkTempIds.has(link.tempId));
   const folderByTempId = new Map(parsed.folders.map((folder) => [folder.tempId, folder]));
-  const folders = await repo.listFolders(userId);
-  const links = await repo.listLinks(userId);
+  const folders = await repo.listFolders(scope);
+  const links = await repo.listLinks(scope);
   const existingUrls = new Set(links.map((link) => link.url.toLowerCase()));
   const summary = { addedFolders: 0, addedLinks: 0, skippedDuplicates: 0, skippedInvalid: 0 };
   const plan: BookmarkImportPlan = { folders: [], links: [] };
@@ -109,15 +110,16 @@ export async function importBookmarks(repo: Repository, userId: number, html: st
     existingUrls.add(key);
   }
 
-  const written = plan.folders.length || plan.links.length ? await repo.importBookmarkPlan(userId, plan) : { folders: 0, links: 0 };
+  const written = plan.folders.length || plan.links.length ? await repo.importBookmarkPlan(scope, plan) : { folders: 0, links: 0 };
   summary.addedFolders = written.folders;
   summary.addedLinks = written.links;
+  summary.skippedDuplicates += plan.links.length - written.links;
   return summary;
 }
 
-export async function previewBookmarksImport(repo: Repository, userId: number, html: string): Promise<BookmarkImportPreview> {
+export async function previewBookmarksImport(repo: Repository, scope: SpaceScope, html: string): Promise<BookmarkImportPreview> {
   const parsed = parseBookmarksHtml(html);
-  const existingLinks = await repo.listLinks(userId);
+  const existingLinks = await repo.listLinks(scope);
   const existingUrls = new Set(existingLinks.map((link) => link.url.toLowerCase()));
   const links = parsed.links.map((item) => {
     const normalizedUrl = tryNormalizeUrl(item.url);

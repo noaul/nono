@@ -18,7 +18,6 @@ export function registerNotificationDispatchScheduler(app: FastifyInstance, serv
   const schedule = (delayMs: number) => {
     timer = setTimeout(async () => {
       try {
-        await services.notificationDispatcher.importLegacyChannels();
         await services.notificationDispatcher.runDue();
         await services.notificationDispatcher.runLinkDigests();
       } catch (error) {

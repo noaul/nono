@@ -104,18 +104,18 @@ describe('single-link lookups', () => {
 });
 
 describe('Prisma single-link lookups', () => {
-  it('queries one link scoped to the owner', async () => {
-    const prisma = { link: { findFirst: vi.fn().mockResolvedValue({ id: 4 }), findMany: vi.fn().mockResolvedValue([]) } };
+  it('queries one link scoped to the owner and space', async () => {
+    const prisma = { space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) }, link: { findFirst: vi.fn().mockResolvedValue({ id: 4 }), findMany: vi.fn().mockResolvedValue([]) } };
     const prismaRepo = createPrismaRepository(prisma as never);
 
     await expect(prismaRepo.getLink(7, 4)).resolves.toEqual({ id: 4 });
-    expect(prisma.link.findFirst).toHaveBeenCalledWith({ where: { id: 4, folder: { userId: 7 } } });
+    expect(prisma.link.findFirst).toHaveBeenCalledWith({ where: { id: 4, folder: { userId: 7, spaceId: 9 } } });
 
     await prismaRepo.getLinksByIds(7, [4, 5]);
-    expect(prisma.link.findMany).toHaveBeenCalledWith({ where: { id: { in: [4, 5] }, folder: { userId: 7 } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] });
+    expect(prisma.link.findMany).toHaveBeenCalledWith({ where: { id: { in: [4, 5] }, folder: { userId: 7, spaceId: 9 } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] });
 
     await prismaRepo.listFolderLinks(7, 3);
-    expect(prisma.link.findMany).toHaveBeenLastCalledWith({ where: { folderId: 3, folder: { userId: 7 } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] });
+    expect(prisma.link.findMany).toHaveBeenLastCalledWith({ where: { folderId: 3, folder: { userId: 7, spaceId: 9 } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] });
   });
 
   it('skips the query for an empty id list', async () => {

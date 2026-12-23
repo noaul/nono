@@ -2,26 +2,30 @@
 import '@/styles/admin.css';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  Bell,
+  ArrowLeftRight,
   Compass,
-  Home,
-  Layers,
+  Crown,
+  KeyRound,
+  LayoutDashboard,
   LogOut,
   Menu,
-  Settings,
   ScrollText,
-  User,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserPlus,
+  Users,
+  UsersRound,
   X,
 } from '@lucide/vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue';
 import ToastHost from '@/components/admin/ToastHost.vue';
-import NotificationBell from '@/components/admin/NotificationBell.vue';
 import ColorModeControl from '@/components/ColorModeControl.vue';
 import LanguageControl from '@/components/LanguageControl.vue';
 import { useModalBehavior } from '@/composables/useModalBehavior';
 import type { Component } from 'vue';
+import type { PlatformPermission } from '@/api/types';
 import { useI18n } from '@/composables/useI18n';
 import { useConfirm } from '@/composables/useConfirm';
 import { notifyError } from '@/composables/useToasts';
@@ -42,47 +46,55 @@ const userMenuRef = ref<HTMLElement | null>(null);
 const mobileNavRef = ref<HTMLElement | null>(null);
 const mobileNavCloseRef = ref<HTMLButtonElement | null>(null);
 
-// Nav entries carry catalogue keys; labels/titles resolve per render so switching language
-// updates the sidebar without a reload.
-type NavItem = { to: string; labelKey: MessageKey; titleKey: MessageKey; icon: Component; matches?: string[]; adminOnly?: boolean };
+type NavItem = {
+  to: string;
+  labelKey: MessageKey;
+  titleKey: MessageKey;
+  icon: Component;
+  permission?: PlatformPermission;
+  ownerOnly?: boolean;
+};
 type NavSection = { labelKey: MessageKey; items: NavItem[] };
 
 const navSections: NavSection[] = [
   {
-    labelKey: 'admin.sectionOperations',
+    labelKey: 'platform.sectionDirectory',
     items: [
-      { to: '/admin', labelKey: 'admin.navDashboard', titleKey: 'admin.titleDashboard', icon: Home },
-      { to: '/admin/site', labelKey: 'admin.navSite', titleKey: 'admin.titleSite', icon: Settings },
-      {
-        to: '/admin/notabs',
-        labelKey: 'admin.navContentManagement',
-        titleKey: 'admin.titleNotabs',
-        icon: Layers,
-        matches: ['/admin/notabs', '/admin/folders', '/admin/links', '/admin/import', '/admin/trash'],
-      },
+      { to: '/admin', labelKey: 'platform.navOverview', titleKey: 'platform.titleOverview', icon: LayoutDashboard },
+      { to: '/admin/users', labelKey: 'platform.navUsers', titleKey: 'platform.titleUsers', icon: Users, permission: 'users:read' },
+      { to: '/admin/groups', labelKey: 'platform.navGroups', titleKey: 'platform.titleGroups', icon: UsersRound, permission: 'users:read' },
+      { to: '/admin/plans', labelKey: 'platform.navPlans', titleKey: 'platform.titlePlans', icon: Crown, permission: 'users:read' },
+      { to: '/admin/attributes', labelKey: 'platform.navAttributes', titleKey: 'platform.titleAttributes', icon: SlidersHorizontal, permission: 'users:read' },
     ],
   },
   {
-    labelKey: 'admin.sectionSystem',
+    labelKey: 'platform.sectionGovernance',
     items: [
-      { to: '/admin/notifications', labelKey: 'admin.navNotifications', titleKey: 'admin.titleNotifications', icon: Bell },
-      { to: '/admin/account', labelKey: 'admin.navAccount', titleKey: 'admin.titleAccount', icon: User },
-      { to: '/admin/audit', labelKey: 'admin.navAudit', titleKey: 'admin.titleAudit', icon: ScrollText, adminOnly: true },
+      { to: '/admin/permissions', labelKey: 'platform.navPermissions', titleKey: 'platform.titlePermissions', icon: ShieldCheck, permission: 'users:read' },
+      { to: '/admin/registration', labelKey: 'platform.navRegistration', titleKey: 'platform.titleRegistration', icon: UserPlus, ownerOnly: true },
+      { to: '/admin/login', labelKey: 'platform.navLoginPolicy', titleKey: 'platform.titleLoginPolicy', icon: KeyRound, ownerOnly: true },
+      { to: '/admin/audit', labelKey: 'admin.navAudit', titleKey: 'admin.titleAudit', icon: ScrollText, permission: 'audit:read' },
     ],
   },
 ];
 
+function isVisibleItem(entry: NavItem) {
+  if (entry.ownerOnly) return auth.isPlatformOwner;
+  if (entry.permission) return auth.hasPlatformPermission(entry.permission);
+  return true;
+}
+
 const visibleNavSections = computed(() =>
   navSections
-    .map((section) => ({ ...section, items: section.items.filter((entry) => !entry.adminOnly || auth.isAdmin) }))
+    .map((section) => ({ ...section, items: section.items.filter(isVisibleItem) }))
     .filter((section) => section.items.length),
 );
 const flatNavItems = computed(() => visibleNavSections.value.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
-const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'admin.titleDashboard');
+const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'platform.titleOverview');
 const pageTitle = computed(() => props.title || t(routeTitleKey.value));
-const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.matches?.includes(route?.path || '') || item.titleKey === routeTitleKey.value) || flatNavItems.value[0]);
+const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.titleKey === routeTitleKey.value) || flatNavItems.value[0]);
 const operatorName = computed(() => auth.user?.displayName || auth.user?.username || 'NoNo Admin');
-const operatorRole = computed(() => t(auth.isAdmin ? 'admin.roleAdmin' : 'admin.roleMember'));
+const operatorRole = computed(() => t(auth.isOwner ? 'admin.roleOwner' : 'admin.roleAdmin'));
 const operatorInitial = computed(() => operatorName.value.trim().charAt(0).toUpperCase() || 'N');
 
 useModalBehavior({
@@ -107,11 +119,7 @@ function closeMobileNavigationAtDesktop() {
   if (window.innerWidth >= 768) mobileNavOpen.value = false;
 }
 
-/**
- * Each admin page is its own chunk, so the first visit to one used to leave the stage blank while
- * it downloaded. Once the shell is idle, fetch them all; later navigation then renders at once.
- */
-function prefetchAdminPages() {
+function prefetchPlatformPages() {
   for (const record of router?.getRoutes?.() ?? []) {
     const load = record.components?.default;
     if (record.path.startsWith('/admin/') && typeof load === 'function') {
@@ -124,8 +132,8 @@ onMounted(() => {
   document.addEventListener('click', onDocumentClick);
   document.addEventListener('keydown', onDocumentKeydown);
   window.addEventListener('resize', closeMobileNavigationAtDesktop);
-  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(prefetchAdminPages, { timeout: 3000 });
-  else window.setTimeout(prefetchAdminPages, 2000);
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(prefetchPlatformPages, { timeout: 3000 });
+  else window.setTimeout(prefetchPlatformPages, 2000);
 });
 
 onBeforeUnmount(() => {
@@ -155,8 +163,6 @@ async function logout() {
 </script>
 
 <template>
-  <!-- One shell class. The five stacked skins this replaced fought each other by specificity;
-       every primitive now has a single definition in admin.css, driven by the UI contract. -->
   <div class="admin-shell" data-testid="admin-shell">
     <aside
       ref="mobileNavRef"
@@ -168,10 +174,10 @@ async function logout() {
       :aria-label="mobileNavOpen ? t('admin.nav') : undefined"
       :tabindex="mobileNavOpen ? -1 : undefined"
     >
-      <!-- The brand is not a heading: the topbar owns the page's single h1. -->
-      <RouterLink class="sidebar-brand" to="/">
+      <RouterLink class="sidebar-brand" to="/admin">
         <div class="brand-logo">N</div>
         <span class="brand-name">NoNo</span>
+        <span class="brand-badge">{{ t('platform.brandSubtitle') }}</span>
       </RouterLink>
       <button ref="mobileNavCloseRef" class="sidebar-mobile-close" type="button" :aria-label="t('admin.closeNav')" @click="mobileNavOpen = false">
         <X :size="18" />
@@ -184,7 +190,7 @@ async function logout() {
             v-for="item in section.items"
             :key="item.to"
             class="nav-button nav-button-plain"
-            :class="{ 'router-link-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
+            :class="{ 'router-link-active': route?.path === item.to }"
             :to="item.to"
             active-class="nav-route-match"
             exact-active-class="nav-route-exact"
@@ -194,6 +200,11 @@ async function logout() {
           </RouterLink>
         </section>
       </nav>
+
+      <RouterLink class="console-switch-link" data-testid="switch-to-personal" to="/dashboard">
+        <ArrowLeftRight :size="15" />
+        <span>{{ t('admin.switchToPersonal') }}</span>
+      </RouterLink>
 
       <section class="operator-card operator-row">
         <span class="operator-avatar" aria-hidden="true">{{ operatorInitial }}</span>
@@ -217,14 +228,13 @@ async function logout() {
             <Menu v-else :size="18" />
           </button>
           <div class="page-title">
-            <p><strong>{{ t(activeNavItem?.sectionLabelKey || 'admin.sectionOperations') }}</strong></p>
+            <p><strong>{{ t(activeNavItem?.sectionLabelKey || 'platform.sectionDirectory') }}</strong></p>
             <h1>{{ pageTitle }}</h1>
           </div>
         </div>
         <div class="topbar-actions">
           <LanguageControl class="admin-language" />
           <ColorModeControl class="admin-color-mode" />
-          <NotificationBell />
           <div ref="userMenuRef" class="topbar-user">
             <button
               class="topbar-avatar"
@@ -242,6 +252,9 @@ async function logout() {
                 <strong>{{ operatorName }}</strong>
                 <small>{{ operatorRole }} · {{ auth.user?.username || 'admin' }}</small>
               </div>
+              <RouterLink class="user-menu-item" role="menuitem" to="/dashboard" @click="userMenuOpen = false">
+                <ArrowLeftRight :size="16" /> {{ t('admin.switchToPersonal') }}
+              </RouterLink>
               <RouterLink class="user-menu-item" role="menuitem" to="/" @click="userMenuOpen = false">
                 <Compass :size="16" /> {{ t('admin.viewHome') }}
               </RouterLink>

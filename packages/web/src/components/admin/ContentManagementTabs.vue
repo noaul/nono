@@ -9,10 +9,10 @@ defineProps<{ active: 'notabs' | 'links' | 'import' | 'trash' }>();
 const { t } = useI18n();
 
 const items = computed(() => [
-  { id: 'notabs', to: '/admin/notabs', label: t('admin.navNotabs'), icon: Layers },
-  { id: 'links', to: '/admin/links', label: t('admin.navLinks'), icon: Link2 },
-  { id: 'import', to: '/admin/import', label: t('admin.navImport'), icon: ArrowUpDown },
-  { id: 'trash', to: '/admin/trash', label: t('admin.navTrash'), icon: Trash2 },
+  { id: 'notabs', to: '/dashboard/notabs', label: t('admin.navNotabs'), icon: Layers },
+  { id: 'links', to: '/dashboard/links', label: t('admin.navLinks'), icon: Link2 },
+  { id: 'import', to: '/dashboard/import', label: t('admin.navImport'), icon: ArrowUpDown },
+  { id: 'trash', to: '/dashboard/trash', label: t('admin.navTrash'), icon: Trash2 },
 ]);
 </script>
 

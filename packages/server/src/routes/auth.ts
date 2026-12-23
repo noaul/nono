@@ -1,8 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../types.js';
-import { sendError, sendOk } from '../plugins/responses.js';
-import { isBearerRequest, requireInternalToken, resolveUser, tokensMatch } from '../plugins/auth.js';
+import { loginMethods, effectiveLoginMethods, registrationIsOpen, readLoginPolicy } from '../services/login-policy.service.js';
+import { setAuditContext } from '../plugins/audit.js';
+import { webAuthnContext } from './passkeys.js';
+import { sendOk } from '../plugins/responses.js';
+import { requireAdminSession, resolveUser, tokensMatch } from '../plugins/auth.js';
 import { assertStrongPassword, loginUser, registerUser, setupAdmin } from '../services/auth.service.js';
 import { publicUser, type UserRecord } from '../services/repository.js';
 import { clearBrowserSession, currentSessionId, issueBrowserSession } from '../services/session.service.js';
@@ -14,13 +17,15 @@ const authSchema = z.object({
   password: z.string().min(1),
   bootstrapToken: z.string().optional(),
 });
+const registrationSchema = authSchema.extend({ email: z.string().email() });
+const loginPolicySchema = z.object({ loginMethods: z.array(z.enum(loginMethods)).min(1).max(2) }).strict();
 
 export async function authRoutes(app: FastifyInstance, services: AppServices) {
   app.post('/api/auth/setup', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
     const input = authSchema.parse(request.body);
     assertBootstrapToken(services.bootstrapToken, input.bootstrapToken);
     assertStrongPassword(input.password);
-    const user = await setupAdmin(services.repo, input as any);
+    const user = await setupAdmin(services.repo, input);
     await issueBrowserSession(services.repo, user.id, request, reply);
     await recordUserCreation(services, request, user, 'setup');
     return sendOk(reply, { user: publicUser(user) });
@@ -28,20 +33,35 @@ export async function authRoutes(app: FastifyInstance, services: AppServices) {
 
   app.post('/api/auth/register', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
     const config = await services.repo.getConfig();
-    if (!config.allowRegistration) throw Object.assign(new Error('Registration is closed'), { statusCode: 403 });
-    const input = authSchema.required({ email: true }).parse(request.body);
+    if (!registrationIsOpen(config)) throw Object.assign(new Error('Registration is closed'), { statusCode: 403 });
+    const input = registrationSchema.parse(request.body);
     assertStrongPassword(input.password);
-    // Self-registration is never an administrator grant. Promotion remains an authenticated
-    // action in the user-management screen even if an old database still stores defaultRole=admin.
-    const user = await registerUser(services.repo, input as any, 'user');
+    const user = await registerUser(services.repo, input);
     await recordUserCreation(services, request, user, 'registration');
     return sendOk(reply, { user: publicUser(user) });
+  });
+
+  app.get('/api/admin/login-policy', async (request, reply) => {
+    const user = await requireAdminSession(request, reply, services);
+    if (!user) return;
+    return sendOk(reply, await readLoginPolicy(services.repo, user.id));
+  });
+
+  app.put('/api/admin/login-policy', async (request, reply) => {
+    const user = await requireAdminSession(request, reply, services);
+    if (!user) return;
+    const input = loginPolicySchema.parse(request.body);
+    const chosen = loginMethods.filter((method) => input.loginMethods.includes(method));
+    if (!chosen.includes('password')) webAuthnContext(request, services);
+    await services.repo.updateLoginMethods(user.id, chosen);
+    setAuditContext(request, { action: 'update', resourceType: 'system', resourceId: 'login-policy', details: { loginMethods: chosen } });
+    return sendOk(reply, await readLoginPolicy(services.repo, user.id));
   });
 
   app.post('/api/auth/login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
     const input = authSchema.pick({ username: true, password: true }).parse(request.body);
     const { user } = await loginUser(services.repo, input);
-    await issueBrowserSession(services.repo, user.id, request, reply);
+    await issueBrowserSession(services.repo, user.id, request, reply, 'password');
     return sendOk(reply, { user: publicUser(user) });
   });
 
@@ -53,20 +73,17 @@ export async function authRoutes(app: FastifyInstance, services: AppServices) {
     return sendOk(reply, { ok: true });
   });
 
-  // NoMoney has no accounts; it forwards the browser's NoNo cookie here to learn who
-  // is signed in. Only the cookie counts: an API token must not unlock the products.
-  app.get('/api/internal/auth/session', async (request, reply) => {
-    if (!requireInternalToken(request, reply, services)) return;
-    if (isBearerRequest(request)) return sendError(reply, 401, 'A browser session is required');
-    const user = await resolveUser(request, services);
-    if (!user) return sendError(reply, 401, 'Authentication required');
-    return sendOk(reply, { user });
-  });
-
   app.get('/api/auth/session', async (request, reply) => {
     const user = await resolveUser(request, services);
     const config = await services.repo.getConfig();
-    return sendOk(reply, { authenticated: Boolean(user), setupRequired: !config.initializedAt, user });
+    return sendOk(reply, {
+      authenticated: Boolean(user),
+      setupRequired: !config.initializedAt,
+      allowRegistration: config.allowRegistration,
+      registrationOpen: registrationIsOpen(config),
+      loginMethods: effectiveLoginMethods(config),
+      user,
+    });
   });
 }
 

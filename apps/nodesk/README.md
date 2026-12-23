@@ -17,6 +17,8 @@ pnpm dev:nodesk
 
 推荐在仓库根目录运行 `docker compose up -d --build`，通过 `http://localhost:3000/nodesk` 访问。NoDesk 与 NoNo 共用业务容器及管理员会话；PostgreSQL 独立运行，NoDesk 内容保存在持久化卷中。
 
+NoNo 网址导航位于 `/`，书签后台位于 `/dashboard`，书签管理页位于 `/dashboard/links`，平台用户管理位于 `/admin`。NoDesk 备份中心提供 NoNo 和 NoDesk 的完整及分模块备份。
+
 `NEXT_PUBLIC_BASE_PATH=/nodesk` 设置集成路径，`NEXT_PUBLIC_SITE_URL` 设置站点规范地址，`NEXT_PUBLIC_NONO_URL` 设置返回网址导航的默认地址。环境变量示例见 `.env.example`。
 
 现有服务器内容随持久化卷保留。朋友、图片、项目、分享、片段和关于页面的仓库 JSON 与图片仅作为初始内容。

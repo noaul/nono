@@ -78,60 +78,24 @@ describe('AccountView security controls', () => {
     expect(passkey.text()).toContain('09:00');
   });
 
-  it('lets an administrator close registration and update a member role', async () => {
-    const admin = { id: 1, username: 'admin', displayName: 'Admin', email: 'admin@example.com', role: 'admin' as const };
-    useAuthStore().user = admin;
-    const original = apiRequest.getMockImplementation()!;
-    const member = { id: 2, username: 'member', displayName: 'Member', email: 'member@example.com', role: 'user' };
-    apiRequest.mockImplementation(async (url: string, options?: { method?: string; body?: string }) => {
-      if (url === '/api/admin/users') return [admin, member];
-      if (url === '/api/admin/config') return options?.method ? { allowRegistration: false } : { allowRegistration: true };
-      if (url === '/api/admin/users/2') return { ...member, role: 'admin' };
-      return original(url, options);
-    });
+  it('shows personal identity and membership tier without embedding platform user management', async () => {
+    useAuthStore().user = {
+      id: 1,
+      username: 'alice',
+      displayName: 'Alice',
+      email: 'alice@example.com',
+      role: 'admin',
+      isOwner: true,
+      membership: 'vip',
+      vipExpiresAt: null,
+    };
     const wrapper = mount(AccountView);
     await settle();
-    await wrapper.get('[data-testid="allow-registration"]').setValue(false);
-    await wrapper.get('[data-testid="registration-form"]').trigger('submit');
-    await settle();
-    expect(apiRequest).toHaveBeenCalledWith('/api/admin/config', { method: 'PUT', body: JSON.stringify({ allowRegistration: false }) });
-    await wrapper.get('[data-testid="user-role-2"]').setValue('admin');
-    await wrapper.get('[data-testid="user-form-2"]').trigger('submit');
-    await settle();
-    expect(apiRequest).toHaveBeenCalledWith('/api/admin/users/2', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ role: 'admin', displayName: 'Member', email: 'member@example.com' }) }));
-  });
 
-  it('requires confirmation to delete a member and retains them when deletion fails', async () => {
-    const admin = { id: 1, username: 'admin', displayName: 'Admin', email: 'admin@example.com', role: 'admin' as const };
-    useAuthStore().user = admin;
-    const original = apiRequest.getMockImplementation()!;
-    apiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
-      if (url === '/api/admin/users') return [admin, { ...admin, id: 2, username: 'member', role: 'user' }];
-      if (url === '/api/admin/config') return { allowRegistration: false };
-      if (url === '/api/admin/users/2' && options?.method === 'DELETE') throw new Error('Deletion unavailable');
-      return original(url, options);
-    });
-    const wrapper = mount(AccountView);
-    await settle();
-    expect(wrapper.get('[data-testid="user-form-1"]').find('button.danger').exists()).toBe(false);
-    const remove = wrapper.get('[data-testid="user-form-2"] button.danger');
-    await remove.trigger('click');
-    useConfirm().cancel();
-    await settle();
-    expect(apiRequest.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(false);
-    await remove.trigger('click');
-    useConfirm().accept();
-    await settle();
-    expect(apiRequest).toHaveBeenCalledWith('/api/admin/users/2', { method: 'DELETE' });
-    expect(wrapper.text()).toContain('Deletion unavailable');
-    expect(wrapper.find('[data-testid="user-form-2"]').exists()).toBe(true);
-  });
-
-  it('does not expose user administration or request its data for a regular member', async () => {
-    useAuthStore().user = { id: 2, username: 'member', displayName: 'Member', email: 'member@example.com', role: 'user' };
-    const wrapper = mount(AccountView);
-    await settle();
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '访问与集成']);
     expect(wrapper.find('[data-testid="registration-form"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="account-profile-summary"]').text()).toContain('/alice');
+    expect(wrapper.get('[data-testid="account-profile-summary"]').text()).toContain('VIP');
     expect(apiRequest.mock.calls.some(([url]) => url === '/api/admin/users' || url === '/api/admin/config')).toBe(false);
   });
 
@@ -167,30 +131,24 @@ describe('AccountView security controls', () => {
     expect(wrapper.get('[data-testid="account-access-card"]').find('[data-testid="api-token-section"]').exists()).toBe(true);
   });
 
-  it('splits the account page into tabs and opens the access tab from older #api-tokens links', async () => {
+  it('splits the account page into personal security and access tabs and opens access from #api-tokens links', async () => {
     useAuthStore().user = { id: 1, username: 'admin', displayName: 'Admin', email: 'admin@example.com', role: 'admin' };
-    const original = apiRequest.getMockImplementation()!;
-    apiRequest.mockImplementation(async (url: string, options?: { method?: string }) => {
-      if (url === '/api/admin/users') return [];
-      if (url === '/api/admin/config') return { allowRegistration: true };
-      return original(url, options);
-    });
     window.location.hash = '#api-tokens';
     onTestFinished(() => { window.location.hash = ''; });
     const wrapper = mount(AccountView);
     await settle();
 
-    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '访问与集成', '用户与注册']);
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['登录与安全', '访问与集成']);
     expect(wrapper.get('[data-testid="admin-tab-access"]').attributes('aria-selected')).toBe('true');
     expect(wrapper.get<HTMLElement>('[data-testid="account-access-card"]').element.style.display).toBe('');
     expect(wrapper.get<HTMLElement>('[data-testid="account-security-card"]').element.style.display).toBe('none');
 
-    await wrapper.get('[data-testid="admin-tab-users"]').trigger('click');
-    expect(wrapper.get<HTMLElement>('#user-management').element.style.display).toBe('');
+    await wrapper.get('[data-testid="admin-tab-security"]').trigger('click');
+    expect(wrapper.get<HTMLElement>('[data-testid="account-security-card"]').element.style.display).toBe('');
     expect(wrapper.get<HTMLElement>('[data-testid="account-access-card"]').element.style.display).toBe('none');
   });
 
-  it('hides the user management tab from non-administrators', async () => {
+  it('keeps the same two personal tabs for regular members', async () => {
     const wrapper = mount(AccountView);
     await settle();
 

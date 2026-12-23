@@ -9,7 +9,7 @@ type I18nContextValue = {
 	language: Language
 	setLanguage: (language: Language) => void
 	toggleLanguage: () => void
-	/** Inline pair rather than a key catalogue, matching how apps/nomoney does it. */
+	/** Inline Chinese and English copy. */
 	copy: (zh: string, en: string) => string
 }
 

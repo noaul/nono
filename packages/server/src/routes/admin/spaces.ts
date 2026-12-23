@@ -1,0 +1,64 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { parseSpaceId, requireBrowserSession } from '../../plugins/auth.js';
+import { setAuditContext } from '../../plugins/audit.js';
+import { sendOk } from '../../plugins/responses.js';
+import type { SpaceRecord } from '../../services/space.service.js';
+import type { AppServices } from '../../types.js';
+
+const name = z.string().trim().min(1).max(120);
+const createSchema = z.object({
+  name,
+  slug: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_-]{0,39}$/).optional(),
+}).strict();
+
+const patchSchema = z.object({
+  name: name.optional(),
+  visibility: z.enum(['private', 'public']).optional(),
+  listed: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  makeDefault: z.boolean().optional(),
+  makeHome: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
+  isHome: z.boolean().optional(),
+}).strict();
+
+export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
+  app.get('/api/admin/spaces', async (request, reply) => {
+    const user = await requireBrowserSession(request, reply, services);
+    if (!user) return;
+    const spaces = await services.repo.listSpaces(user.id);
+    return sendOk(reply.header('cache-control', 'private, no-store'), {
+      items: spaces.map(publicSpace),
+      defaultSpaceId: spaces.find((space) => space.isDefault)?.id ?? null,
+    });
+  });
+
+  app.post('/api/admin/spaces', async (request, reply) => {
+    const user = await requireBrowserSession(request, reply, services);
+    if (!user) return;
+    const space = await services.repo.createSpace(user.id, createSchema.parse(request.body));
+    setAuditContext(request, { action: 'create', resourceType: 'space', resourceId: space.id, hideResourceContent: true, details: {} });
+    return sendOk(reply, publicSpace(space));
+  });
+
+  app.patch('/api/admin/spaces/:id', async (request, reply) => {
+    const user = await requireBrowserSession(request, reply, services);
+    if (!user) return;
+    const { id } = request.params as { id: string };
+    const { isDefault, isHome, ...patch } = patchSchema.parse(request.body);
+    const space = await services.repo.updateSpace({ userId: user.id, spaceId: parseSpaceId(id) }, {
+      ...patch,
+      makeDefault: patch.makeDefault ?? isDefault,
+      makeHome: patch.makeHome ?? isHome,
+    });
+    setAuditContext(request, { action: 'update', resourceType: 'space', resourceId: space.id, hideResourceContent: true,
+      details: { visibility: space.visibility, listed: space.listed, isDefault: space.isDefault, isHome: space.isHome, archived: Boolean(space.archivedAt) } });
+    return sendOk(reply, publicSpace(space));
+  });
+}
+
+export function publicSpace(space: SpaceRecord) {
+  const { id, name, slug, visibility, listed, isDefault, isHome, archivedAt, createdAt, updatedAt } = space;
+  return { id, name, slug, visibility, listed, isDefault, isHome, archived: Boolean(archivedAt), archivedAt, createdAt, updatedAt };
+}

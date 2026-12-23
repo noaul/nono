@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../src/app.js';
-import type { BackupCenterService } from '../src/services/backup-center.service.js';
+import { BACKUP_MODULES, RETIRED_BACKUP_MODULES, type BackupCenterService } from '../src/services/backup-center.service.js';
 import { MemoryRepository } from '../src/services/repository.js';
 
 const sessionSecret = 'test-session-secret-that-is-long-enough';
@@ -25,9 +25,9 @@ describe('backup center routes', () => {
       backupToWebDav: vi.fn(),
       listWebDavBatches: vi.fn(async () => []),
       removeWebDavBatch: vi.fn(),
-      restoreWebDavBatch: vi.fn(async (_userId, batchId, modules) => ({ batchId, restored: [...(modules || [])] })),
+      restoreWebDavBatch: vi.fn(async (_userId, batchId, modules = BACKUP_MODULES) => ({ batchId, restored: BACKUP_MODULES.filter((module) => modules.includes(module)) })),
       createLocalBackup: vi.fn(),
-      restoreLocalBackup: vi.fn(async (_userId, module) => ({ restored: module === 'all' ? ['nono', 'nodesk', 'nostar', 'nomoney'] : [module] })),
+      restoreLocalBackup: vi.fn(async (_userId, module) => ({ restored: BACKUP_MODULES.filter((item) => module === 'all' || module === item) })),
     } as BackupCenterService;
     const repo = new MemoryRepository(false);
     app = await buildApp({ repo, sessionSecret, encryptionKey, backupCenterService: center } as any);
@@ -49,39 +49,44 @@ describe('backup center routes', () => {
       method: 'POST',
       url: '/api/admin/backup-center/webdav/restore',
       headers: { cookie: adminCookie, 'idempotency-key': `${Date.now()}_webdav-restore` },
-      payload: { batchId, modules: ['nomoney', 'nostar'] },
+      payload: { batchId, modules: ['nono', 'nodesk'] },
     });
 
     expect(response.statusCode).toBe(202);
     await new Promise(resolve => setImmediate(resolve));
     const polled = await app.inject({ url: `/api/admin/backup-center/jobs/${response.json().data.id}`, headers: { cookie: adminCookie } });
-    expect(polled.json().data.result).toEqual({ batchId, restored: ['nomoney', 'nostar'] });
-    expect(center.restoreWebDavBatch).toHaveBeenCalledWith(expect.any(Number), batchId, ['nomoney', 'nostar']);
+    expect(polled.json().data.result).toEqual({ batchId, restored: ['nono', 'nodesk'] });
+    expect(center.restoreWebDavBatch).toHaveBeenCalledWith(expect.any(Number), batchId, ['nono', 'nodesk']);
   });
 
-  it('drops the retired Yumi module from a stored module selection instead of rejecting it', async () => {
+  it('passes retired module selections to the restore service for explicit reporting', async () => {
     const batchId = '20260814T123456Z-a1b2c3';
+    vi.mocked(center.restoreWebDavBatch).mockResolvedValue({ batchId, restored: ['nono'], skippedRetiredModules: ['yumi'] });
     const restore = await app.inject({
       method: 'POST',
       url: '/api/admin/backup-center/webdav/restore',
       headers: { cookie: adminCookie, 'idempotency-key': `${Date.now()}_webdav-restore-legacy` },
-      payload: { batchId, modules: ['nomoney', 'yumi'] },
+      payload: { batchId, modules: ['nono', 'yumi'] },
     });
     expect(restore.statusCode).toBe(202);
     await new Promise(resolve => setImmediate(resolve));
-    expect(center.restoreWebDavBatch).toHaveBeenCalledWith(expect.any(Number), batchId, ['nomoney']);
+    const polled = await app.inject({ url: `/api/admin/backup-center/jobs/${restore.json().data.id}`, headers: { cookie: adminCookie } });
+    expect(polled.json().data.result).toEqual({ batchId, restored: ['nono'], skippedRetiredModules: ['yumi'] });
+    expect(center.restoreWebDavBatch).toHaveBeenCalledWith(expect.any(Number), batchId, ['nono', 'yumi']);
+  });
 
-    const onlyYumi = await app.inject({
+  it.each(RETIRED_BACKUP_MODULES)('rejects new WebDAV and local backups for %s', async (module) => {
+    const webdav = await app.inject({
       method: 'POST',
       url: '/api/admin/backup-center/webdav/backups',
-      headers: { cookie: adminCookie, 'idempotency-key': `${Date.now()}_webdav-only-yumi` },
-      payload: { modules: ['yumi'] },
+      headers: { cookie: adminCookie, 'idempotency-key': `${Date.now()}_webdav-${module}` },
+      payload: { modules: [module] },
     });
-    expect(onlyYumi.statusCode).toBe(400);
+    expect(webdav.statusCode).toBe(400);
     const local = await app.inject({
       method: 'POST',
-      url: '/api/admin/backup-center/local/yumi',
-      headers: { cookie: adminCookie, 'idempotency-key': `${Date.now()}_local-yumi` },
+      url: `/api/admin/backup-center/local/${module}`,
+      headers: { cookie: adminCookie, 'idempotency-key': `${Date.now()}_local-${module}` },
     });
     expect(local.statusCode).toBe(400);
     expect(center.backupToWebDav).not.toHaveBeenCalled();
@@ -89,11 +94,11 @@ describe('backup center routes', () => {
   });
 
   it('does not impose a small route-level quota on manual WebDAV backups', async () => {
-    vi.mocked(center.backupToWebDav).mockImplementation(async (_userId, modules = ['nono', 'nodesk', 'nostar', 'nomoney']) => ({
+    vi.mocked(center.backupToWebDav).mockImplementation(async (_userId, modules = BACKUP_MODULES) => ({
       kind: 'nono.webdav-backup-batch',
       version: 1,
       id: `20260824T12000${vi.mocked(center.backupToWebDav).mock.calls.length}Z-a1b2c3`,
-      scope: modules.length === 4 ? 'full' : 'module',
+      scope: modules.length === BACKUP_MODULES.length ? 'full' : 'module',
       createdAt: '2026-08-24T12:00:00.000Z',
       sourceCommit: 'test',
       modules: {},
@@ -114,10 +119,10 @@ describe('backup center routes', () => {
   });
 
   it('passes the uploaded local JSON body to the selected restore adapter', async () => {
-    const payload = { kind: 'nono.local-module-backup', version: 1, module: 'nostar', artifact: { body: 'test' } };
+    const payload = { kind: 'nono.local-module-backup', version: 1, module: 'nodesk', artifact: { body: 'test' } };
     const response = await app.inject({
       method: 'POST',
-      url: '/api/admin/backup-center/local/nostar/restore',
+      url: '/api/admin/backup-center/local/nodesk/restore',
       headers: { cookie: adminCookie, 'idempotency-key': `${Date.now()}_local-restore` },
       payload,
     });
@@ -125,7 +130,7 @@ describe('backup center routes', () => {
     expect(response.statusCode).toBe(202);
     await new Promise(resolve => setImmediate(resolve));
     const call = vi.mocked(center.restoreLocalBackup).mock.calls[0];
-    expect(call[1]).toBe('nostar');
+    expect(call[1]).toBe('nodesk');
     expect(JSON.parse(call[2].toString())).toEqual(payload);
   });
 });
@@ -169,7 +174,7 @@ describe('backup center credentials', () => {
     });
 
     expect(response.statusCode).toBe(403);
-    expect(response.json().message).toBe('Backup and restore require an administrator session');
+    expect(response.json().message).toBe('A browser session is required');
   });
 
   it('refuses a local restore presented with an API token', async () => {

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const readView = (name: string) => fs.readFileSync(path.resolve(process.cwd(), `src/views/admin/${name}.vue`), 'utf8');
 const readAdminCss = () => fs.readFileSync(path.resolve(process.cwd(), 'src/styles/admin.css'), 'utf8');
-const readLayout = () => fs.readFileSync(path.resolve(process.cwd(), 'src/components/AdminLayout.vue'), 'utf8');
+const readLayout = () => fs.readFileSync(path.resolve(process.cwd(), 'src/components/DashboardLayout.vue'), 'utf8');
 
 describe('shared admin page structure', () => {
   it.each([
@@ -76,7 +76,7 @@ describe('shared admin page structure', () => {
     const source = readLayout();
 
     expect(source).toContain("labelKey: 'admin.navContentManagement'");
-    expect(source).toContain("matches: ['/admin/notabs', '/admin/folders', '/admin/links', '/admin/import', '/admin/trash']");
+    expect(source).toContain("matches: ['/dashboard/notabs', '/dashboard/folders', '/dashboard/links', '/dashboard/import', '/dashboard/trash']");
     expect(source).not.toContain("labelKey: 'admin.navFolders'");
     expect(source).not.toContain("labelKey: 'admin.navLinks'");
   });

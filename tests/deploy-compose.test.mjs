@@ -314,9 +314,10 @@ test('safety snapshot bypasses CLI retention so pre-upgrade backups cannot be pr
 
 const safetyRecord = (id, createdAt) => ({ id, createdAt, status: 'verified' });
 
-test('a successful deploy keeps only the newest deployment safety backups', async (t) => {
+test('a successful deploy rotates recent NoNo snapshots and preserves the combined-site backup', async (t) => {
   const safetyBackups = [
     safetyRecord('20260905T120000Z', '2026-09-05T12:00:00.000Z'),
+    { ...safetyRecord('20260801T000000Z', '2026-08-01T00:00:00.000Z'), components: ['postgres', 'nodesk', 'nomoney'] },
     ...Array.from({ length: 7 }, (_, index) => safetyRecord(`2026090${index + 1}T000000Z`, `2026-09-0${index + 1}T00:00:00.000Z`)),
   ];
   const { options, calls } = deploymentFixture(t, { safetyBackups });

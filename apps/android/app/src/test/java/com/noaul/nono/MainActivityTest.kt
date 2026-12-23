@@ -76,7 +76,7 @@ class MainActivityTest {
                 val client = shadowOf(webView).webViewClient
                 val app = shadowOf(activity.application)
 
-                assertEquals(false, client.shouldOverrideUrlLoading(webView, request("$base/nomoney/")))
+                assertEquals(false, client.shouldOverrideUrlLoading(webView, request("$base/dashboard/")))
                 assertNull(app.nextStartedActivity)
 
                 assertEquals(true, client.shouldOverrideUrlLoading(webView, request("https://github.com/noaul/nono")))
@@ -114,11 +114,11 @@ class MainActivityTest {
     fun restartRestoresOnlySafeGetPathWithoutQueryOrFormData() {
         launch().use { scenario ->
             scenario.onActivity {
-                shadowOf(webViewOf(it)).webViewClient.onPageFinished(webViewOf(it), "$base/nomoney/domains?secret=private")
+                shadowOf(webViewOf(it)).webViewClient.onPageFinished(webViewOf(it), "$base/dashboard/links?secret=private")
             }
         }
         launch().use { scenario ->
-            scenario.onActivity { assertEquals("$base/nomoney/domains", shadowOf(webViewOf(it)).lastLoadedUrl) }
+            scenario.onActivity { assertEquals("$base/dashboard/links", shadowOf(webViewOf(it)).lastLoadedUrl) }
         }
     }
 

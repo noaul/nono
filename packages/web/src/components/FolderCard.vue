@@ -12,6 +12,7 @@ import { useI18n } from '@/composables/useI18n';
 const props = withDefaults(defineProps<{
   folder: Folder;
   username?: string;
+  spaceSlug?: string;
   depth?: number;
   highlight?: string;
   editable?: boolean;
@@ -26,6 +27,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   depth: 0,
   username: 'admin',
+  spaceSlug: '',
   highlight: '',
   editable: false,
   organizing: false,
@@ -153,7 +155,8 @@ function onBookmarkPointerEnd(linkId: number) {
 
 function onBookmarkClick(linkId: number, event: MouseEvent) {
   if (!props.organizing && suppressClickLinkId !== linkId) {
-    void fetch(`/api/navigation/${encodeURIComponent(props.username)}/links/${linkId}/click`, {
+    const suffix = props.spaceSlug ? `?space=${encodeURIComponent(props.spaceSlug)}` : '';
+    void fetch(`/api/navigation/${encodeURIComponent(props.username)}/links/${linkId}/click${suffix}`, {
       method: 'POST',
       credentials: 'same-origin',
       keepalive: true,

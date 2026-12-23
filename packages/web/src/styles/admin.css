@@ -97,8 +97,64 @@
   letter-spacing: 0;
 }
 
+.brand-badge {
+  background: var(--ui-accent-soft);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-left: auto;
+  padding: 2px 6px;
+}
+
+.console-switch-link {
+  align-items: center;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text);
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  gap: var(--ui-space-2);
+  height: var(--ui-control-h-sm);
+  margin: var(--ui-space-2) var(--ui-space-3) 0;
+  padding: 0 var(--ui-space-3);
+  text-decoration: none;
+  transition:
+    background-color var(--ui-dur-base) var(--ui-ease),
+    border-color var(--ui-dur-base) var(--ui-ease),
+    color var(--ui-dur-base) var(--ui-ease);
+}
+
+.console-switch-link:hover {
+  background: var(--ui-surface-sunken);
+  border-color: var(--ui-border-strong);
+  color: var(--ui-accent);
+}
+
 .sidebar-mobile-close {
   display: none;
+}
+
+.sidebar-space-picker {
+  border-bottom: 1px solid var(--ui-border);
+  display: grid;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: var(--ui-space-2) var(--ui-space-3);
+}
+
+.sidebar-space-label {
+  color: var(--ui-text-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.sidebar-space-select {
+  min-height: var(--ui-control-h-sm) !important;
 }
 
 .admin-nav {

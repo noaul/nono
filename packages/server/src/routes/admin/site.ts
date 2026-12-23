@@ -1,41 +1,52 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppServices } from '../../types.js';
-import { requireAuth, requireBrowserSession } from '../../plugins/auth.js';
+import { requireBrowserSession, selectedSpace } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
-import { isAdminOnlySlug, siteUpdateSchema } from '../../utils/site-settings.js';
+import { accountAddress, isReservedSlug, siteUpdateSchema } from '../../utils/site-settings.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { backgroundLocation } from '../../utils/background.js';
+import { spaceContext } from '../../services/space.service.js';
+import { spaceSite } from '../../services/space-site.service.js';
+import { spaceRoutes } from './spaces.js';
 import { hashPassword } from '../../utils/crypto.js';
 
 export async function siteRoutes(app: FastifyInstance, services: AppServices) {
+  await spaceRoutes(app, services);
   app.get('/api/admin/site', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
+    const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
-    const site = await services.repo.getSite(user.id);
-    return sendOk(reply, site ? publicAdminSite(site) : null);
+    const space = await selectedSpace(request, services, user);
+    const site = await spaceSite(services.repo, space, user.username);
+    return sendOk(reply, publicAdminSite(site));
   });
 
   app.put('/api/admin/site', async (request, reply) => {
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
     const input = siteUpdateSchema.parse(request.body);
-    const current = await services.repo.getSite(user.id);
-    const before = current ? siteAuditSnapshot(current) : null;
+    const space = await selectedSpace(request, services, user);
+    const current = await spaceSite(services.repo, space, user.username);
+    const before = siteAuditSnapshot(current);
     const { guestAccessPassword, settings, ...siteInput } = input;
-    if (siteInput.slug !== undefined && siteInput.slug !== current?.slug && user.role !== 'admin' && isAdminOnlySlug(siteInput.slug)) {
-      throw Object.assign(new Error('This site address is reserved'), { statusCode: 409 });
+    if (siteInput.slug !== undefined && siteInput.slug !== current.slug) {
+      if (space.ordinal !== 1 || space.visibility !== 'legacy') throw Object.assign(new Error('This site address is fixed'), { statusCode: 409 });
+      if (isReservedSlug(siteInput.slug)) throw Object.assign(new Error('This site address is reserved'), { statusCode: 409 });
+      accountAddress.parse(siteInput.slug);
     }
     const guestAccessPasswordHash = guestAccessPassword
       ? await hashPassword(guestAccessPassword)
-      : current?.guestAccessPasswordHash;
+      : current.guestAccessPasswordHash;
     if (siteInput.guestAccessEnabled && !guestAccessPasswordHash) {
       throw Object.assign(new Error('Set a guest access password before enabling protection'), { statusCode: 400 });
     }
-    const updated = await services.repo.updateSite(user.id, {
+    const changes = {
       ...siteInput,
-      ...(settings ? { settings: mergeSiteSettings(current?.settings, settings) } : {}),
+      ...(settings ? { settings: mergeSiteSettings(current.settings, settings) } : {}),
       ...(guestAccessPassword ? { guestAccessPasswordHash } : {}),
-    });
+    };
+    const updated = space.ordinal === 1
+      ? await services.repo.updateSite(user.id, changes, spaceContext(space))
+      : await spaceSite(services.repo, await services.repo.updateSpaceAppearance(spaceContext(space), changes), user.username);
     setAuditContext(request, {
       action: 'update',
       resourceType: 'site',
@@ -78,6 +89,6 @@ function siteAuditSnapshot(site: Awaited<ReturnType<AppServices['repo']['getSite
     localSearchFirst: site.localSearchFirst,
     guestAccessEnabled: site.guestAccessEnabled,
     guestAccessPasswordSet: Boolean(site.guestAccessPasswordHash),
-    settings: site.settings,
+    settings: Object.fromEntries(Object.entries(site.settings).filter(([key]) => !SERVER_OWNED_SETTINGS.includes(key))),
   };
 }

@@ -9,8 +9,6 @@ describe('backup service', () => {
   let root: string;
   let backupDir: string;
   let nodeskContentDir: string;
-  let nomoneyDataDir: string;
-  let yumiDataDir: string;
   let calls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv }>;
   let run: ReturnType<typeof vi.fn>;
 
@@ -18,14 +16,8 @@ describe('backup service', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'nono-backup-service-'));
     backupDir = path.join(root, 'backups');
     nodeskContentDir = path.join(root, 'nodesk');
-    nomoneyDataDir = path.join(root, 'nomoney');
-    yumiDataDir = path.join(root, 'yumi');
     fs.mkdirSync(nodeskContentDir, { recursive: true });
-    fs.mkdirSync(nomoneyDataDir, { recursive: true });
-    fs.mkdirSync(yumiDataDir, { recursive: true });
     fs.writeFileSync(path.join(nodeskContentDir, 'content.md'), '# NoDesk');
-    fs.writeFileSync(path.join(nomoneyDataDir, 'app.db'), 'sqlite-database');
-    fs.writeFileSync(path.join(yumiDataDir, 'app.db'), 'yumi-sqlite-database');
     calls = [];
     run = vi.fn(async (command: string, args: string[], options: { env?: NodeJS.ProcessEnv } = {}) => {
       calls.push({ command, args: [...args], env: options.env });
@@ -38,7 +30,6 @@ describe('backup service', () => {
         const output = args[args.indexOf('-czf') + 1];
         fs.writeFileSync(output, output.includes('nodesk') ? 'nodesk-archive' : 'full-archive');
       }
-      if (command === 'sqlite3') return { stdout: 'ok\n', stderr: '' };
       if (command === 'pg_restore' && args.includes('--list')) return { stdout: 'toc\n', stderr: '' };
       return { stdout: '', stderr: '' };
     });
@@ -53,8 +44,6 @@ describe('backup service', () => {
     return createBackupService({
       backupDir,
       nodeskContentDir,
-      nomoneyDataDir,
-      yumiDataDir,
       databaseUrl: 'postgresql://nono:secret-password@postgres:5432/nono?schema=public',
       sourceCommit: 'abcdef1234567890',
       now: () => new Date('2026-07-18T12:34:56.000Z'),
@@ -67,16 +56,19 @@ describe('backup service', () => {
     const backup = await service.create();
 
     expect(backup).toMatchObject({
-      version: 3,
+      version: 4,
       id: '20260718T123456Z',
       createdAt: '2026-07-18T12:34:56.000Z',
       sourceCommit: 'abcdef1234567890',
-      components: ['postgres', 'nodesk', 'nomoney'],
+      components: ['postgres', 'nodesk'],
       size: Buffer.byteLength('full-archive'),
     });
-    // Yumi is retired: its database is neither copied nor checked any more.
-    expect(Object.keys(backup.componentRecords)).toEqual(['postgres', 'nodesk', 'nomoney']);
-    expect(calls.filter((call) => call.command === 'sqlite3').map((call) => path.basename(call.args[0]))).toEqual(['nomoney.db']);
+    expect(backup.componentRecords).toMatchObject({
+      postgres: { filename: 'postgres.dump' },
+      nodesk: { filename: 'nodesk.tar.gz' },
+    });
+    expect(Object.keys(backup.componentRecords)).toEqual(['postgres', 'nodesk']);
+    expect(calls.map((call) => call.command)).toEqual(['pg_dump', 'pg_restore', 'tar', 'tar']);
     expect(backup.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(fs.existsSync(path.join(backupDir, 'nono-backup-20260718T123456Z.tar.gz'))).toBe(true);
     expect(fs.existsSync(path.join(backupDir, 'nono-backup-20260718T123456Z.json'))).toBe(true);
@@ -90,14 +82,23 @@ describe('backup service', () => {
       PGPASSWORD: 'secret-password',
       PGDATABASE: 'nono',
     });
-    expect(calls.some((call) => call.command === 'sqlite3' && call.args.at(-1) === 'PRAGMA integrity_check;')).toBe(true);
     expect(calls.some((call) => call.command === 'pg_restore' && call.args.includes('--list'))).toBe(true);
   });
 
-  it('no longer needs a Yumi database to create a backup', async () => {
-    fs.rmSync(yumiDataDir, { recursive: true, force: true });
-    const service = await makeService();
-    await expect(service.create()).resolves.toMatchObject({ status: 'verified', components: ['postgres', 'nodesk', 'nomoney'] });
+  it('writes and verifies the v4 layout with real tar archives', async () => {
+    const { createBackupService, runBackupCommand } = await import(serviceModulePath);
+    const service = createBackupService({
+      backupDir,
+      nodeskContentDir,
+      databaseUrl: 'postgresql://nono@postgres/nono',
+      run: (command, args, options) => command === 'tar' ? runBackupCommand(command, args, options) : run(command, args, options),
+    });
+    const backup = await service.create();
+    const archive = path.join(backupDir, backup.filename);
+    const listing = await runBackupCommand('tar', ['-tzf', archive]);
+    expect(listing.stdout.trim().split('\n').map((entry) => entry.replace(/^\.\//, '')).filter(Boolean).sort())
+      .toEqual(['manifest.json', 'nodesk.tar.gz', 'postgres.dump']);
+    await expect(service.verify(backup.id)).resolves.toEqual(backup);
   });
 
   it('lists created backups newest first', async () => {

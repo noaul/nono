@@ -239,20 +239,25 @@ function normalizeSearchEngineId(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 }
 
-/**
- * `/` loads the navigation at `/admin`, so only an administrator may hold that username or site
- * slug. Matched case-insensitively so look-alike names cannot be registered either.
- */
-export function isAdminOnlySlug(value: string) {
-  return value.trim().toLowerCase() === 'admin';
+const reservedSlugs = new Set([
+  'admin', 'dashboard', 'api', 'register', 'login', 'setup', 'privacy', 's', 'mobile',
+  'mcp', 'oauth', 'nodesk', 'nostar', 'nomoney', 'yumi', 'clipper', 'health', 'healthz', 'livez', 'ready', 'readyz',
+  'assets', 'static', 'favicon', 'robots', 'manifest', 'well-known',
+]);
+
+export function isReservedSlug(value: string) {
+  return reservedSlugs.has(value.trim().toLowerCase());
 }
+
+export const addressPattern = /^[a-z0-9][a-z0-9_-]{1,39}$/;
+export const accountAddress = z.string().trim().regex(addressPattern);
 
 const optionalWebLocation = safeWebLocation.nullable().optional();
 
 export const siteUpdateSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().max(1000).optional(),
-  slug: z.string().trim().min(1).max(120).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+  slug: z.string().trim().min(1).max(120).optional(),
   backgroundImage: optionalWebLocation,
   backgroundColor: z.string().trim().max(32).optional(),
   fontColor: z.string().trim().max(32).optional(),

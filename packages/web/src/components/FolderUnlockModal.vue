@@ -6,7 +6,7 @@ import type { Folder, Link } from '@/api/types';
 import { apiRequest, jsonBody } from '@/api/client';
 import { useI18n } from '@/composables/useI18n';
 
-const props = defineProps<{ folder: Folder; username: string }>();
+const props = defineProps<{ folder: Folder; username: string; spaceSlug?: string }>();
 const emit = defineEmits<{ close: []; verified: [links: Link[], subtree: Record<number, Link[]>] }>();
 useMobileBackLayer(() => true, () => emit('close'));
 
@@ -19,8 +19,9 @@ const error = ref('');
 async function verify() {
   error.value = '';
   try {
+    const suffix = props.spaceSlug ? `?space=${encodeURIComponent(props.spaceSlug)}` : '';
     const result = await apiRequest<{ verified: boolean; links: Link[]; subtree?: Record<number, Link[]> }>(
-      `/api/navigation/${props.username}/folder/${props.folder.id}/verify`,
+      `/api/navigation/${encodeURIComponent(props.username)}/folder/${props.folder.id}/verify${suffix}`,
       { method: 'POST', body: jsonBody({ password: password.value }) },
     );
     if (!result.verified) {

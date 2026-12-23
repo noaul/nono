@@ -13,8 +13,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "tsx prisma/seed.ts",
-    "migrate:json": "tsx src/scripts/migrate-from-json.ts",
-    "migrate:nostar": "tsx src/scripts/migrate-nostar-sqlite.ts"
+    "migrate:json": "tsx src/scripts/migrate-from-json.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",
@@ -22,6 +21,7 @@
     "@fastify/helmet": "^13.2.0",
     "@fastify/rate-limit": "^11.2.1",
     "@fastify/static": "^10.1.7",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@simplewebauthn/server": "^14.0.3",

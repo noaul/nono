@@ -5,6 +5,7 @@ import { ArrowUpRight, Bell, Check, CheckCheck, ChevronDown, X } from 'lucide-re
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { islandColumns, islandPages, nextSeenKeys, readSeenKeys, SEEN_STORAGE_KEY, type IslandNotification } from './notification-island-model'
+import { NOTIFICATION_SOURCE_LABELS, type NotificationSource } from './notification-center-model'
 
 export type NotificationItem = IslandNotification & {
 	source: NotificationSource
@@ -13,8 +14,6 @@ export type NotificationItem = IslandNotification & {
 	occurredAt: string
 }
 
-export const NOTIFICATION_SOURCE_LABELS = { nodesk: 'NoDesk', nomoney: 'NoMoney', nostar: 'NoStar', links: '书签', backup: '备份' } as const
-export type NotificationSource = keyof typeof NOTIFICATION_SOURCE_LABELS
 const ROTATE_MS = 4_000
 const FRESH_MS = 4_000
 /** The bell summary and the expand button take this much of the strip; the rest is shared by the columns. */

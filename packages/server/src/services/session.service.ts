@@ -1,12 +1,14 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { LoginMethod } from './login-policy.service.js';
 import type { Repository } from './repository.js';
 
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
-export async function issueBrowserSession(repo: Repository, userId: number, request: FastifyRequest, reply: FastifyReply) {
+export async function issueBrowserSession(repo: Repository, userId: number, request: FastifyRequest, reply: FastifyReply, method?: LoginMethod) {
   const session = await repo.createSession(userId, {
     userAgent: request.headers['user-agent']?.slice(0, 500) || null,
     ipAddress: request.ip?.slice(0, 80) || null,
+    method,
     expiresAt: new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
   });
   reply.setCookie('nono_session', session.token, sessionCookieOptions());

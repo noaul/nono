@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../../types.js';
-import { requireBrowserSession } from '../../plugins/auth.js';
+import { requireBookmarkSpace } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import type { FolderRecord, FolderShareRecord, LinkRecord } from '../../services/repository.js';
@@ -18,23 +18,26 @@ const shareCreateSchema = z.object({
 
 export async function shareRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/admin/folders/:id/shares', async (request, reply) => {
-    const user = await requireBrowserSession(request, reply, services);
-    if (!user) return;
-    const folder = await services.repo.getFolder(user.id, numericParam(request));
+    const context = await requireBookmarkSpace(request, reply, services, true);
+    if (!context) return;
+    const folder = await services.repo.getFolder(context, numericParam(request));
     if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
-    const shares = await services.repo.listFolderShares(user.id, folder.id);
+    const shares = await services.repo.listFolderShares(context, folder.id);
     return sendOk(reply, shares.map((share) => publicShare(share, services.encryptionKey)));
   });
 
   app.post('/api/admin/folders/:id/shares', async (request, reply) => {
-    const user = await requireBrowserSession(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services, true);
+    if (!context) return;
     const input = shareCreateSchema.parse(request.body || {});
-    const folder = await services.repo.getFolder(user.id, numericParam(request));
+    const folder = await services.repo.getFolder(context, numericParam(request));
     if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+    if (!canShareFolder(await services.repo.listFolders(context), folder.id)) {
+      throw Object.assign(new Error('Folder cannot be shared'), { statusCode: 403 });
+    }
     const token = randomBytes(18).toString('base64url');
     const share = await services.repo.createFolderShare({
-      userId: user.id,
+      ...context,
       folderId: folder.id,
       tokenHash: hashApiToken(token),
       tokenEncrypted: encryptSecret(token, services.encryptionKey),
@@ -45,10 +48,10 @@ export async function shareRoutes(app: FastifyInstance, services: AppServices) {
   });
 
   app.delete('/api/admin/shares/:id', async (request, reply) => {
-    const user = await requireBrowserSession(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services, true);
+    if (!context) return;
     const id = numericParam(request);
-    if (!await services.repo.deleteFolderShare(user.id, id)) throw Object.assign(new Error('Share not found'), { statusCode: 404 });
+    if (!await services.repo.deleteFolderShare(context, id)) throw Object.assign(new Error('Share not found'), { statusCode: 404 });
     setAuditContext(request, { action: 'delete', resourceType: 'folder_share', resourceId: id });
     return sendOk(reply, { ok: true });
   });
@@ -59,14 +62,17 @@ export async function shareRoutes(app: FastifyInstance, services: AppServices) {
   }, async (request, reply) => {
     const token = String((request.params as { token?: string }).token || '');
     const share = SHARE_TOKEN_PATTERN.test(token) ? await services.repo.findFolderShareByHash(hashApiToken(token)) : null;
-    if (!share || (share.expiresAt && share.expiresAt <= new Date())) {
+    if (!share?.spaceId || (share.expiresAt && share.expiresAt <= new Date())) {
       throw Object.assign(new Error('Share not found'), { statusCode: 404 });
     }
-    const folders = await services.repo.listFolders(share.userId);
-    const shared = sharedSubtree(folders, share.folderId);
+    const context = { userId: share.userId, spaceId: share.spaceId };
+    const space = await services.repo.getSpace(context);
+    if (!space) throw Object.assign(new Error('Share not found'), { statusCode: 404 });
+    const folders = await services.repo.listFolders(context);
+    const shared = sharedSubtree(folders, share.folderId, space.visibility === 'legacy');
     if (!shared.length) throw Object.assign(new Error('Share not found'), { statusCode: 404 });
     const links: LinkRecord[] = [];
-    for (const folder of shared) links.push(...await services.repo.listFolderLinks(share.userId, folder.id));
+    for (const folder of shared) links.push(...await services.repo.listFolderLinks(context, folder.id));
     await services.repo.recordFolderShareView(share.id);
     return reply
       .header('cache-control', 'no-store')
@@ -87,10 +93,11 @@ export async function shareRoutes(app: FastifyInstance, services: AppServices) {
 
 /**
  * The shared folder first, then its descendants in tree order. Sharing opens the shared folder
- * itself even if it has a password; a sub-folder with its own password is left out with
- * everything below it.
+ * itself even if it has a password. A child's own password or private visibility keeps its
+ * entire subtree out. Modern spaces require children to be marked public before sharing them.
  */
-export function sharedSubtree(folders: FolderRecord[], rootId: number) {
+export function sharedSubtree(folders: FolderRecord[], rootId: number, includeInherited = true) {
+  if (!canShareFolder(folders, rootId)) return [];
   const root = folders.find((folder) => folder.id === rootId);
   if (!root) return [];
   const children = new Map<number, FolderRecord[]>();
@@ -102,10 +109,24 @@ export function sharedSubtree(folders: FolderRecord[], rootId: number) {
   const visit = (folder: FolderRecord) => {
     result.push(folder);
     const ordered = (children.get(folder.id) || []).sort((a, b) => b.sortOrder - a.sortOrder || a.id - b.id);
-    for (const child of ordered) if (!child.passwordHash && !result.includes(child)) visit(child);
+    for (const child of ordered) {
+      const allowed = child.visibility === 'public' || includeInherited && child.visibility !== 'private';
+      if (allowed && !child.passwordHash && !child.isInbox && !result.includes(child)) visit(child);
+    }
   };
   visit(root);
   return result;
+}
+
+function canShareFolder(folders: FolderRecord[], id: number) {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const seen = new Set<number>();
+  for (let folder = byId.get(id); folder; folder = byId.get(folder.parentId ?? 0)) {
+    if (folder.isInbox || folder.visibility === 'private' || seen.has(folder.id)) return false;
+    if (!folder.parentId) return true;
+    seen.add(folder.id);
+  }
+  return false;
 }
 
 function publicShare(share: FolderShareRecord, encryptionKey: string) {

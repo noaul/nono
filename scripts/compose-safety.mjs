@@ -4,8 +4,18 @@ export const BACKUP_CLI = '/app/nono/packages/server/dist/cli/backup.js';
 export const MAINTENANCE_FILE = '/app/backups/.deployment-maintenance.json';
 export const BACKUP_ID_PATTERN = /^\d{8}T\d{6}Z(?:-[a-f0-9]{6})?$/;
 
-export async function inspectImage(run, options, imageRepository = 'nono-app') {
+export async function inspectCurrentApp(run, options) {
   const id = (await run('docker', ['compose', 'ps', '-a', '-q', 'app'], { ...options, capture: true })).stdout.trim();
+  if (!id) return '';
+  const mounts = (await run('docker', ['inspect', '--format', '{{range .Mounts}}{{println .Destination}}{{end}}', id], { ...options, capture: true })).stdout;
+  if (mounts.split(/\r?\n/).some((mount) => ['/app/nomoney-data', '/app/yumi-data'].includes(mount.trim()))) {
+    throw new Error('The existing app uses retired volumes. Use its matching Compose release for backup and recovery, and follow the dedicated product cutover before deploying this release.');
+  }
+  return id;
+}
+
+export async function inspectImage(run, options, imageRepository = 'nono-app') {
+  const id = await inspectCurrentApp(run, options);
   if (!id) return '';
   const image = (await run('docker', ['inspect', '--format', '{{.Image}}', id], { ...options, capture: true })).stdout.trim();
   if (!/^sha256:[a-f0-9]{64}$/i.test(image)) throw new Error('Cannot determine immutable application image');
@@ -18,14 +28,14 @@ export function backup(run, options, args, safety = false) {
   return run('docker', ['compose', 'run', '--rm', '--no-deps', '-T', ...(safety ? ['--env', 'BACKUP_DIR=/app/backups/deployment-safety'] : []), '--entrypoint', 'node', 'app', BACKUP_CLI, ...args], { ...options, capture: true });
 }
 
-/** Every deploy adds a ~200 MB snapshot; keep this many (including the newest) and delete the rest. */
+/** Keep recent NoNo deployment snapshots and preserve the original combined-site snapshots. */
 export const SAFETY_BACKUPS_KEPT = 5;
 
 export async function pruneSafetyBackups(run, options, protectedId = '', keep = SAFETY_BACKUPS_KEPT) {
   const output = await backup(run, options, ['list'], true);
   const { backups = [] } = JSON.parse(output.stdout.trim().split(/\r?\n/).at(-1) || '{}');
   const stale = backups
-    .filter((record) => record.id !== protectedId)
+    .filter((record) => record.id !== protectedId && !record.components?.some((name) => name === 'nomoney' || name === 'yumi'))
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
     .slice(Math.max(0, keep - (protectedId ? 1 : 0)));
   for (const record of stale) await backup(run, options, ['delete', '--id', record.id], true);

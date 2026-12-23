@@ -23,7 +23,6 @@ test('refuses to start when any required secret is unset', () => {
     'SESSION_SECRET',
     'BOOTSTRAP_TOKEN',
     'ENCRYPTION_KEY',
-    'NOMONEY_INTERNAL_TOKEN',
   ]) {
     assert.match(
       compose,
@@ -32,10 +31,6 @@ test('refuses to start when any required secret is unset', () => {
     );
   }
 
-  // The one deliberate exception: it falls back to ENCRYPTION_KEY inside the app.
-  assert.match(compose, /NOMONEY_ENCRYPTION_KEY:\s*\$\{NOMONEY_ENCRYPTION_KEY:-\}/);
-  // Yumi is retired, so its key is no longer demanded.
-  assert.doesNotMatch(compose, /YUMI_ENCRYPTION_KEY/);
 });
 
 test('binds PostgreSQL locally by default and documents required variables', () => {
@@ -69,7 +64,7 @@ test('drops root privileges before migrations and application services start', (
   const dockerfile = fs.readFileSync('Dockerfile', 'utf8');
 
   assert.match(dockerfile, /adduser[^\n]*nono/);
-  assert.match(dockerfile, /chown -R nono:nono \/app\/nodesk-content \/app\/nomoney-data \/app\/yumi-data \/app\/backups/);
+  assert.match(dockerfile, /chown -R nono:nono \/app\/nodesk-content \/app\/backups/);
   assert.match(dockerfile, /su-exec nono:nono \.\/nono\/node_modules\/\.bin\/prisma migrate deploy/);
   assert.match(dockerfile, /exec su-exec nono:nono node \.\/gateway\.mjs/);
 });

@@ -1,31 +1,12 @@
 import type { NavigationEntry } from '@/api/types';
 
-export const defaultNavigationEntries: NavigationEntry[] = [
-  {
-    id: 'nomoney',
-    label: 'NoMoney',
-    url: '/nomoney',
-    icon: 'wallet-cards',
-    enabled: true,
-    openInNewTab: true,
-  },
-  {
-    id: 'nostar',
-    label: 'NoStar',
-    url: '/nostar',
-    icon: 'star',
-    enabled: true,
-    openInNewTab: true,
-  },
-];
+export const defaultNavigationEntries: NavigationEntry[] = [];
 
-// Version 5 drops the legacy `home` shortcut. The public navigation already is the bookmark page,
-// so sending people back to `/` from that same strip is redundant.
-export const navigationEntriesVersion = 5;
+// Version 6 drops retired standalone product shortcuts (NoMoney, NoStar) alongside legacy entries.
+export const navigationEntriesVersion = 6;
 
-// Apps that no longer exist. Saved shortcuts to them are dropped when read: clipping was retired, and
-// Yumi was folded back into NoMoney (the gateway redirects `/yumi` there).
-const RETIRED_APP_URL = /^\/(?:clipper|yumi)(?:[/?#]|$)/i;
+// Apps that were retired or split into independent services. Saved shortcuts to them are dropped when read.
+const RETIRED_APP_URL = /^\/(?:clipper|yumi|nomoney|nostar)(?:[/?#]|$)/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -62,14 +43,7 @@ export function getNavigationEntries(settings: unknown): NavigationEntry[] {
         && safeLocation(value.url) === '/'
       )) || null
     : saved;
-  const savedIds = new Set((migratedSaved || []).map((value, index) => isRecord(value) ? normalizeId(value.id, index) : ''));
-  const source = saved
-    ? savedVersion >= navigationEntriesVersion
-      ? saved
-      : savedVersion === navigationEntriesVersion - 1
-        ? migratedSaved || []
-        : [...(migratedSaved || []), ...defaultNavigationEntries.filter((entry) => !savedIds.has(entry.id))]
-    : defaultNavigationEntries;
+  const source = migratedSaved ?? defaultNavigationEntries;
   const used = new Set<string>();
   return source.flatMap((value, index) => {
     if (!isRecord(value)) return [];
@@ -87,9 +61,7 @@ export function getNavigationEntries(settings: unknown): NavigationEntry[] {
       url,
       icon: typeof value.icon === 'string' ? value.icon.trim().slice(0, 40) : 'link',
       enabled: typeof value.enabled === 'boolean' ? value.enabled : true,
-      openInNewTab: id === 'nomoney' || id === 'nostar'
-        ? true
-        : typeof value.openInNewTab === 'boolean' ? value.openInNewTab : false,
+      openInNewTab: typeof value.openInNewTab === 'boolean' ? value.openInNewTab : false,
     }];
   });
 }

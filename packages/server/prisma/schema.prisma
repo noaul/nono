@@ -14,6 +14,16 @@ model User {
   displayName              String
   passwordHash             String
   role                     String                    @default("user")
+  isOwner                  Boolean                   @default(false)
+  status                   String                    @default("active")
+  membership               String                    @default("standard")
+  vipExpiresAt             DateTime?
+  emailVerifiedAt          DateTime?
+  platformPermissions      String[]                  @default([])
+  groupMemberships         Json                      @default("[]")
+  attributes               Json                      @default("{}")
+  businessRules            Json                      @default("{}")
+  quotaOverrides           Json                      @default("{}")
   llmProvider              String?
   llmApiKey                String?
   llmModel                 String?
@@ -22,6 +32,8 @@ model User {
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   sites                    Site[]
+  spaces                   Space[]
+  spaceOrdinalHighWatermark Int                       @default(1)
   folders                  Folder[]
   trashItems               TrashItem[]
   apiTokens                ApiToken[]
@@ -230,7 +242,7 @@ model WebAuthnChallenge {
 
 model Site {
   id                Int      @id @default(autoincrement())
-  userId            Int
+  userId            Int      @unique
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   name              String
   description       String
@@ -247,12 +259,42 @@ model Site {
   updatedAt         DateTime @updatedAt
 }
 
+model Space {
+  mcpGrants McpGrant[]
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ordinal      Int
+  slug         String
+  legacySlug   String?   @unique
+  name         String
+  visibility   String    @default("private")
+  listed       Boolean   @default(false)
+  isDefault    Boolean   @default(false)
+  isHome       Boolean   @default(false)
+  appearance   Json      @default("{}")
+  archivedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  folders      Folder[]
+  shares       FolderShare[]
+  trashItems   TrashItem[]
+  tokens       ApiToken[]
+  mobileBookmarkRequests MobileBookmarkRequest[]
+
+  @@unique([id, userId])
+  @@unique([userId, ordinal])
+  @@unique([userId, slug])
+}
+
 model Folder {
   id           Int      @id @default(autoincrement())
   userId       Int
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId      Int      @default(dbgenerated("0"))
+  space        Space    @relation(fields: [spaceId, userId], references: [id, userId], onDelete: Cascade)
   parentId     Int?
-  parent       Folder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  parent       Folder?  @relation("FolderTree", fields: [parentId, userId, spaceId], references: [id, userId, spaceId], onDelete: Cascade)
   children     Folder[] @relation("FolderTree")
   name         String
   icon         String?
@@ -260,12 +302,15 @@ model Folder {
   sortOrder    Int      @default(0)
   passwordHash String?
   passwordHint String?
+  visibility   String   @default("inherited")
+  isInbox      Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   links        Link[]
   shares       FolderShare[]
 
-  @@index([userId, parentId, sortOrder])
+  @@unique([id, userId, spaceId])
+  @@index([userId, spaceId, parentId, sortOrder])
 }
 
 /// A read-only public link to one folder and its sub-folders. The token is looked up by hash and
@@ -274,8 +319,10 @@ model FolderShare {
   id             Int       @id @default(autoincrement())
   userId         Int
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId      Int      @default(dbgenerated("0"))
+  space        Space    @relation(fields: [spaceId, userId], references: [id, userId], onDelete: Cascade)
   folderId       Int
-  folder         Folder    @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  folder         Folder    @relation(fields: [folderId, userId, spaceId], references: [id, userId, spaceId], onDelete: Cascade)
   tokenHash      String    @unique
   tokenEncrypted String
   expiresAt      DateTime?
@@ -283,7 +330,7 @@ model FolderShare {
   lastViewedAt   DateTime?
   createdAt      DateTime  @default(now())
 
-  @@index([userId, folderId])
+  @@index([userId, spaceId, folderId])
 }
 
 model Link {
@@ -328,6 +375,8 @@ model MobileBookmarkRequest {
   id          Int      @id @default(autoincrement())
   userId      Int
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId      Int      @default(dbgenerated("0"))
+  space        Space    @relation(fields: [spaceId, userId], references: [id, userId], onDelete: Cascade)
   requestId   String
   contentHash String
   /// Not a foreign key: the bookmark may go to the trash and come back with the same id.
@@ -336,7 +385,7 @@ model MobileBookmarkRequest {
   outcome     String
   createdAt   DateTime @default(now())
 
-  @@unique([userId, requestId])
+  @@unique([spaceId, requestId])
   @@index([createdAt])
 }
 
@@ -344,19 +393,23 @@ model TrashItem {
   id        String   @id @default(uuid())
   userId    Int
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId      Int      @default(dbgenerated("0"))
+  space        Space    @relation(fields: [spaceId, userId], references: [id, userId], onDelete: Cascade)
   kind      String
   entityId  Int
   label     String
   payload   Json
   deletedAt DateTime @default(now())
 
-  @@index([userId, deletedAt])
+  @@index([userId, spaceId, deletedAt])
 }
 
 model ApiToken {
   id          Int       @id @default(autoincrement())
   userId      Int
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaceId      Int      @default(dbgenerated("0"))
+  space        Space    @relation(fields: [spaceId, userId], references: [id, userId], onDelete: Cascade)
   tokenHash   String    @unique @map("token")
   tokenPrefix String
   name        String
@@ -374,6 +427,8 @@ model AppConfig {
   defaultRole       String  @default("user")
   settings          Json    @default("{}")
   initializedAt     DateTime?
+  accessPolicy      Json?
+  loginMethods      String[] @default(["password", "passkey"])
   /// Set once NoMoney/Yumi channel settings have been imported into NotificationChannel.
   notificationChannelsImportedAt DateTime?
 }
@@ -635,4 +690,24 @@ model NoStarVectorSearchConfig {
   lastSyncAt         DateTime?
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
+}
+
+model McpGrant {
+  id           String    @id
+  userId       Int
+  spaceId      Int
+  space        Space     @relation(fields: [spaceId, userId], references: [id, userId], onDelete: Cascade)
+  clientId     String
+  redirectUri  String
+  resource     String
+  scopes       String[]
+  challenge    String
+  codeHash     String?   @unique
+  accessHash   String?   @unique
+  refreshHash  String?   @unique
+  accessUntil  DateTime?
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, expiresAt])
 }

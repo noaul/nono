@@ -1,61 +1,44 @@
-import { BING_BACKGROUND } from '../src/utils/background.js';
 import { hashPassword } from '../src/utils/crypto.js';
 import { requiredEnv } from '../src/utils/required-env.js';
 import { createPrismaClient } from '../src/services/prisma-client.js';
+import { defaultSite } from '../src/services/repository.js';
 
 const prisma = createPrismaClient();
 
 async function main() {
-  await prisma.appConfig.upsert({
-    where: { id: 1 },
-    update: {},
-    create: { id: 1, allowRegistration: process.env.ALLOW_REGISTRATION === 'true', defaultRole: 'user', settings: {} },
-  });
-
   const passwordHash = await hashPassword(requiredEnv('SEED_ADMIN_PASSWORD'));
-  const admin = await prisma.user.upsert({
-    where: { username: 'admin' },
-    update: {},
-    create: {
-      username: 'admin',
-      email: 'admin@nono.local',
-      displayName: 'NoNo Admin',
-      passwordHash,
-      role: 'admin',
-    },
-  });
+  await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(1313820239)::text`;
+    const owner = await transaction.user.findFirst({ where: { isOwner: true } });
+    const config = await transaction.appConfig.findUnique({ where: { id: 1 } });
+    if (config?.initializedAt) return;
+    const username = owner?.username ?? 'admin';
+    const admin = await transaction.user.upsert({
+      where: { username },
+      update: { isOwner: true, ...(!owner?.passwordHash ? { passwordHash } : {}) },
+      create: { username, email: 'admin@nono.local', displayName: 'NoNo Admin', passwordHash, role: 'admin', isOwner: true },
+    });
+    if (admin.role !== 'admin' || !admin.passwordHash) throw new Error('Seed account must be an administrator');
 
-  await prisma.site.upsert({
-    where: { slug: 'admin' },
-    update: {},
-    create: {
-      userId: admin.id,
-      name: 'NoNo',
-      description: '一个可自托管的网址导航主页',
-      slug: 'admin',
-      backgroundImage: BING_BACKGROUND,
-      backgroundColor: '#000000',
-      fontColor: '#ffffff',
-      searchUrlTemplate: 'https://www.google.com/search?q={query}',
-      localSearchFirst: true,
-      settings: {},
-    },
+    const site = defaultSite(admin.id, admin.username);
+    await transaction.site.upsert({
+      where: { userId: admin.id },
+      update: {},
+      create: {
+        userId: admin.id,
+        slug: site.slug,
+        name: site.name,
+        description: site.description,
+        backgroundImage: site.backgroundImage,
+      },
+    });
+    await transaction.space.updateMany({ where: { userId: admin.id, ordinal: 1 }, data: { isHome: true } });
+    await transaction.appConfig.upsert({
+      where: { id: 1 },
+      update: { initializedAt: new Date() },
+      create: { initializedAt: new Date(), allowRegistration: process.env.ALLOW_REGISTRATION === 'true', defaultRole: 'user', settings: {} },
+    });
   });
-
-  const folder = await prisma.folder.upsert({
-    where: { id: 1 },
-    update: {},
-    create: { userId: admin.id, name: '常用工具', icon: 'star', description: '', sortOrder: 100 },
-  });
-
-  await prisma.link.upsert({
-    where: { id: 1 },
-    update: {},
-    create: { folderId: folder.id, name: 'GitHub', url: 'https://github.com/', icon: 'github', description: '', sortOrder: 100 },
-  });
-  if (admin.role !== 'admin' || !admin.passwordHash) throw new Error('Seed administrator was not initialized');
-
-  await prisma.appConfig.update({ where: { id: 1 }, data: { initializedAt: new Date() } });
 }
 
 main()

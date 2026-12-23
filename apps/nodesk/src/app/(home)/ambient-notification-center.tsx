@@ -2,12 +2,15 @@
 
 import { Bell, BellRing, CheckCheck, CheckCircle2, History, LinkIcon, LoaderCircle, Pencil, Plus, Save, Send, Trash2, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { normalizeWorkbenchHref } from './ambient-workbench-settings'
 import {
 	CHANNEL_TYPES,
 	channelDraftFromChannel,
 	channelPayload,
 	emptyChannelDraft,
-	NOTIFICATION_SOURCES,
+	isNotificationSource,
+	NOTIFICATION_SOURCE_LABELS,
+	NOTIFICATION_SOURCES_QUERY,
 	SEVERITY_LABELS,
 	type ChannelDraft,
 	type ChannelType,
@@ -56,7 +59,6 @@ function formatDate(value: string | null) {
 	return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai' }).format(date)
 }
 
-/** NoDesk is the one place to read notifications and decide where NoNo and NoMoney push them. */
 export function AmbientNotificationCenter() {
 	const [page, setPage] = useState<Page>('feed')
 	const [feed, setFeed] = useState<NotificationFeedItem[]>([])
@@ -77,13 +79,16 @@ export function AmbientNotificationCenter() {
 		setError('')
 		try {
 			const [nextFeed, nextChannels, nextDeliveries] = await Promise.all([
-				requestData<{ items: NotificationFeedItem[] }>('/api/admin/notifications?limit=100'),
+				requestData<{ items: NotificationFeedItem[] }>(`/api/admin/notifications?limit=100&${NOTIFICATION_SOURCES_QUERY}`),
 				requestData<{ items: NotificationChannel[] }>('/api/admin/notification-channels'),
 				requestData<{ items: NotificationDelivery[] }>('/api/admin/notification-deliveries?limit=50')
 			])
-			setFeed(nextFeed.items)
+			setFeed(nextFeed.items.filter(item => isNotificationSource(item.source)).map(item => ({
+				...item,
+				href: normalizeWorkbenchHref(item.href, window.location.origin) || ''
+			})))
 			setChannels(nextChannels.items)
-			setDeliveries(nextDeliveries.items)
+			setDeliveries(nextDeliveries.items.filter(item => isNotificationSource(item.source)))
 		} catch (event) {
 			setError(event instanceof Error ? event.message : '通知中心加载失败。')
 		} finally {
@@ -120,7 +125,7 @@ export function AmbientNotificationCenter() {
 	})
 
 	const markAllRead = () => run('read-all', async () => {
-		await requestData(`/api/admin/notifications/mark-all-read${source ? `?sources=${encodeURIComponent(source)}` : ''}`, { method: 'POST' })
+		await requestData(`/api/admin/notifications/mark-all-read?${source ? `sources=${encodeURIComponent(source)}` : NOTIFICATION_SOURCES_QUERY}`, { method: 'POST' })
 		announceChange()
 		setFeed(current => current.map(entry => !source || entry.source === source ? { ...entry, read: true } : entry))
 		setMessage('已全部标记为已读。')
@@ -182,15 +187,15 @@ export function AmbientNotificationCenter() {
 		{loading ? <div className='ambient-backup-loading' role='status'><LoaderCircle className='is-spinning' size={20} />正在读取通知</div> : <>
 			{page === 'feed' && <section className='ambient-backup-page'>
 				<div className='ambient-backup-page-header ambient-backup-history-head'>
-					<span><h3>通知</h3><p>书签、NoStar、日程、NoMoney 与备份的提醒集中在这里。</p></span>
+					<span><h3>通知</h3><p>书签、日程和备份提醒。</p></span>
 					<span className='ambient-notification-toolbar'>
-						<select value={source} onChange={event => setSource(event.target.value)} aria-label='按来源筛选'><option value=''>全部来源</option>{NOTIFICATION_SOURCES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+						<select value={source} onChange={event => setSource(event.target.value)} aria-label='按来源筛选'><option value=''>全部来源</option>{Object.entries(NOTIFICATION_SOURCE_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
 						<button type='button' disabled={Boolean(busy) || !visibleFeed.some(item => !item.read)} onClick={() => void markAllRead()}><CheckCheck size={15} />全部已读</button>
 					</span>
 				</div>
 				{visibleFeed.length ? <div className='ambient-batch-history'>{visibleFeed.map(item => <div className={`ambient-batch-row ambient-notification-row is-${item.severity}${item.read ? ' is-read' : ''}`} key={item.key}>
 					<span className='ambient-batch-state' title={SEVERITY_LABELS[item.severity]} role='img' aria-label={SEVERITY_LABELS[item.severity]}>{item.severity === 'critical' ? <XCircle size={16} /> : <Bell size={16} />}</span>
-					<span><strong>{item.href ? <a href={item.href}>{item.title}</a> : item.title}</strong><small>{[NOTIFICATION_SOURCES.find(entry => entry.id === item.source)?.label || item.source, item.description].filter(Boolean).join(' · ')}</small></span>
+					<span><strong>{item.href ? <a href={item.href}>{item.title}</a> : item.title}</strong><small>{[isNotificationSource(item.source) && NOTIFICATION_SOURCE_LABELS[item.source], item.description].filter(Boolean).join(' · ')}</small></span>
 					<button type='button' title={item.read ? '标记为未读' : '标记为已读'} aria-label={`${item.read ? '标记为未读' : '标记为已读'}：${item.title}`} disabled={Boolean(busy)} onClick={() => void markRead(item)}><CheckCircle2 size={15} /></button>
 					<button type='button' title='忽略这条通知' aria-label={`忽略这条通知：${item.title}`} disabled={Boolean(busy)} onClick={() => void dismiss(item)}><Trash2 size={15} /></button>
 				</div>)}</div> : <div className='ambient-backup-empty'>没有需要处理的通知。</div>}
@@ -198,7 +203,7 @@ export function AmbientNotificationCenter() {
 
 			{page === 'channels' && <section className='ambient-backup-page'>
 				<div className='ambient-backup-page-header ambient-backup-history-head'>
-					<span><h3>推送渠道</h3><p>NoNo 的新通知每 5 分钟汇总推送一次；NoMoney 的手机卡、订阅和域名到期提醒会立即推送到管理员的渠道。</p></span>
+					<span><h3>推送渠道</h3><p>NoNo 每 5 分钟汇总推送一次新通知。</p></span>
 					{!draft && <button type='button' onClick={() => setDraft(emptyChannelDraft('bark'))}><Plus size={15} />添加渠道</button>}
 				</div>
 
@@ -235,7 +240,7 @@ export function AmbientNotificationCenter() {
 				<div className='ambient-backup-page-header'><h3>发送记录</h3><p>最近 50 次推送。失败的通知会在后续轮次重试，最多 3 次。</p></div>
 				{deliveries.length ? <div className='ambient-batch-history'>{deliveries.map(item => <div className={`ambient-batch-row${item.status === 'failed' ? ' is-error' : ''}`} key={item.id}>
 					<span className='ambient-batch-state' role='img' aria-label={item.status === 'sent' ? '已发送' : '发送失败'}>{item.status === 'sent' ? <CheckCircle2 size={16} /> : <XCircle size={16} />}</span>
-					<span><strong>{item.title}</strong><small>{NOTIFICATION_SOURCES.find(entry => entry.id === item.source)?.label || item.source} → {item.channel.name} · {formatDate(item.updatedAt)}{item.status === 'failed' ? ` · 失败 ${item.attempts} 次${item.error ? `：${item.error}` : ''}` : ''}</small></span>
+					<span><strong>{item.title}</strong><small>{isNotificationSource(item.source) && `${NOTIFICATION_SOURCE_LABELS[item.source]} → `}{item.channel.name} · {formatDate(item.updatedAt)}{item.status === 'failed' ? ` · 失败 ${item.attempts} 次${item.error ? `：${item.error}` : ''}` : ''}</small></span>
 				</div>)}</div> : <div className='ambient-backup-empty'>还没有推送记录。</div>}
 			</section>}
 		</>}

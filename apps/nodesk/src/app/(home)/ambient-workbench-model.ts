@@ -19,7 +19,7 @@ export type WorkbenchUpcomingItem =
 
 export type WorkbenchSearchItem = {
 	id: string
-	kind: 'task' | 'bookmark' | 'repository' | 'event'
+	kind: 'task' | 'bookmark' | 'event'
 	title: string
 	subtitle: string
 	href?: string
@@ -127,7 +127,7 @@ export function filterWorkbenchItems(query: string, items: WorkbenchSearchItem[]
 }
 
 /**
- * Tasks, events and repositories are filtered locally; bookmarks come ranked from the server search
+ * Tasks and events are filtered locally; bookmarks come ranked from the server search
  * once it answers. Until then (`bookmarkHits === null`) every kind is filtered locally.
  */
 export function mergeWorkbenchResults(query: string, items: WorkbenchSearchItem[], bookmarkHits: WorkbenchSearchItem[] | null, limit = 8): WorkbenchSearchItem[] {

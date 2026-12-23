@@ -12,7 +12,7 @@ import {
 } from '../shared/popup-workflow.js';
 import { LOCALE_STORAGE_KEY, getLocale, isLocale, localeFromUiLanguage, setLocale, t } from '../shared/i18n.js';
 import { LAST_QUICK_SAVE_KEY, recentQuickSave } from '../shared/quick-save.js';
-import { connectionDraft, persistConnectionDraft } from '../shared/settings-draft.js';
+import { activateConnection, CONNECTION_DRAFT_KEY, CONNECTION_KEYS, connectionDraft, persistConnectionDraft, sameConnection } from '../shared/settings-draft.js';
 import { SAVED_BADGE_KEY, SAVED_LOOKUP_STALE_MESSAGE } from '../shared/saved-badge.js';
 
 const languageSelect = document.querySelector('#languageSelect');
@@ -22,6 +22,7 @@ const details = document.querySelector('#details');
 const statusEl = document.querySelector('#status');
 const statusLine = document.querySelector('.status-line');
 const tokenStatusEl = document.querySelector('#tokenStatus');
+const boundSpaceEl = document.querySelector('#boundSpace');
 const connectionNote = document.querySelector('.connection-note');
 const duplicateWarningEl = document.querySelector('#duplicateWarning');
 const duplicateMessageEl = document.querySelector('#duplicateMessage');
@@ -44,13 +45,11 @@ const savedBadgeInput = document.querySelector('#savedBadge');
 let config = {};
 let pageInfo = null;
 let pageTabId = null;
-let folders = [];
 let links = [];
 let folderGroups = [];
 let duplicateLink = null;
 let nameMode = 'auto';
 let draftSaveTimer = null;
-let activeServerUrl = '';
 
 document.querySelector('#settingsButton').addEventListener('click', openSettings);
 document.querySelector('#closeSettings').addEventListener('click', closeSettings);
@@ -84,6 +83,7 @@ function applyTranslations() {
   if (languageSelect) languageSelect.value = getLocale();
   renderDetailsLabel();
   renderDuplicateWarning();
+  renderBoundSpace();
 }
 
 // The badge needs to read tab URLs in the background, so the "tabs" permission is asked for only here.
@@ -113,13 +113,13 @@ async function changeLanguage(next) {
 
 async function init() {
   try {
-    config = await chrome.storage.local.get(['serverUrl', 'token', 'lastFolderId', LOCALE_STORAGE_KEY, SAVED_BADGE_KEY]);
+    config = await chrome.storage.local.get([...CONNECTION_KEYS, 'lastFolderId', LAST_QUICK_SAVE_KEY, CONNECTION_DRAFT_KEY, LOCALE_STORAGE_KEY, SAVED_BADGE_KEY]);
     savedBadgeInput.checked = Boolean(config[SAVED_BADGE_KEY]) && await chrome.permissions.contains({ permissions: ['tabs'] });
     const stored = config[LOCALE_STORAGE_KEY];
     setLocale(isLocale(stored) ? stored : localeFromUiLanguage(chrome.i18n?.getUILanguage?.()) || 'zh');
     applyTranslations();
-    serverUrlInput.value = config.serverUrl || 'http://localhost:3000';
-    tokenInput.value = config.token || '';
+    serverUrlInput.value = config[CONNECTION_DRAFT_KEY]?.serverUrl ?? (config.serverUrl || 'http://localhost:3000');
+    tokenInput.value = config[CONNECTION_DRAFT_KEY]?.token ?? (config.token || '');
 
     if (!config.serverUrl || !config.token) {
       openSettings();
@@ -130,8 +130,13 @@ async function init() {
       setTokenStatus(t('permissionRequired'), 'error');
       return;
     }
-    if (await testConnection(config)) {
-      activeServerUrl = config.serverUrl;
+    const verified = await testConnection(config);
+    if (verified) {
+      if (verified.spaceId !== (config.spaceId ?? null)) {
+        const draft = config[CONNECTION_DRAFT_KEY];
+        config = await activateConnection(chrome.storage.local, config, { ...config, spaceId: verified.spaceId }, draft);
+      }
+      renderBoundSpace();
       await prepareQuickSave();
       await showLastQuickSave();
     } else openSettings();
@@ -164,26 +169,28 @@ async function saveDraftFromInputs() {
 }
 
 async function saveSettings() {
+  if (testConnectionButton.disabled) return;
   setBusy(saveSettingsButton, true, t('savingSettings'));
-  let candidate = null;
-  let previousPattern = null;
-  let nextPattern = null;
   try {
     await saveDraftFromInputs();
-    candidate = connectionFromInputs();
-    previousPattern = activeServerUrl ? serverOriginPattern(activeServerUrl) : null;
-    nextPattern = serverOriginPattern(candidate.serverUrl);
+    const candidate = connectionFromInputs();
+    let previousPattern = null;
+    try {
+      if (config.serverUrl) previousPattern = serverOriginPattern(config.serverUrl);
+    } catch { /* Older versions stored unvalidated drafts in the active fields. */ }
+    const nextPattern = serverOriginPattern(candidate.serverUrl);
     const granted = await requestServerPermission(candidate.serverUrl);
     if (!granted) throw new Error(t('permissionDenied'));
-    if (!await testConnection(candidate)) return;
+    const verified = await testConnection(candidate);
+    if (!verified) return;
 
-    config = candidate;
-    activeServerUrl = candidate.serverUrl;
-    await chrome.storage.local.set({ serverUrl: config.serverUrl, token: config.token });
+    const previous = config;
+    config = await activateConnection(chrome.storage.local, previous, { ...candidate, spaceId: verified.spaceId });
+    renderBoundSpace();
+    if (!sameConnection(previous, config)) clearBookmarkCache();
     if (previousPattern && previousPattern !== nextPattern) {
-      await chrome.permissions.remove({ origins: [previousPattern] });
+      await chrome.permissions.remove({ origins: [previousPattern] }).catch(() => false);
     }
-    closeSettings();
     await prepareQuickSave();
   } catch (error) {
     setTokenStatus(error.message || t('invalidServerUrl'), 'error');
@@ -193,6 +200,7 @@ async function saveSettings() {
 }
 
 async function testConnectionFromInputs() {
+  if (saveSettingsButton.disabled) return;
   setBusy(testConnectionButton, true, t('connecting'));
   try {
     await saveDraftFromInputs();
@@ -214,12 +222,27 @@ async function testConnection(connection = config) {
       request('/api/auth/session', undefined, 'GET', connection),
       request('/api/admin/tokens/current', undefined, 'GET', connection),
     ]);
-    setTokenStatus(`${session.user?.displayName || session.user?.username || t('connected')} · ${tokenExpiryText(token)}`, 'success');
-    return true;
+    const spaceId = Number.isSafeInteger(token.spaceId) && token.spaceId > 0 ? token.spaceId : null;
+    const spaceLabel = spaceId ? ` · ${t('boundSpace', { id: spaceId })}` : '';
+    setTokenStatus(`${session.user?.displayName || session.user?.username || t('connected')} · ${tokenExpiryText(token)}${spaceLabel}`, 'success');
+    return { spaceId };
   } catch (error) {
     setTokenStatus(error.message || t('connectFailed'), 'error');
-    return false;
+    return null;
   }
+}
+
+function renderBoundSpace() {
+  boundSpaceEl.textContent = config.spaceId ? t('boundSpace', { id: config.spaceId }) : '';
+  boundSpaceEl.classList.toggle('hidden', !config.spaceId);
+}
+
+function clearBookmarkCache() {
+  links = [];
+  folderGroups = [];
+  duplicateLink = null;
+  renderCategoryOptions();
+  renderDuplicateWarning();
 }
 
 async function prepareQuickSave() {
@@ -251,18 +274,19 @@ async function refreshFoldersFromButton() {
 }
 
 async function refreshFolders() {
+  const connection = config;
   try {
     const [folderList, linkList] = await Promise.all([
-      request('/api/admin/folders', undefined, 'GET'),
-      request('/api/admin/links', undefined, 'GET'),
+      request('/api/admin/folders', undefined, 'GET', connection),
+      request('/api/admin/links', undefined, 'GET', connection),
     ]);
-    folders = folderList;
+    if (!sameConnection(connection, config)) return;
     links = linkList;
-    folderGroups = buildFolderGroups(folders);
+    folderGroups = buildFolderGroups(folderList);
     renderCategoryOptions();
   } catch (error) {
-    folderGroups = [];
-    renderCategoryOptions();
+    if (!sameConnection(connection, config)) return;
+    clearBookmarkCache();
     throw error;
   }
 }
@@ -304,20 +328,23 @@ async function saveBookmark() {
     return;
   }
   setBusy(saveButton, true, t('saving'));
+  const connection = config;
   try {
     // The duplicate warning is showing, so pressing save means "save another copy".
     const payload = buildQuickSavePayload(pageInfo, { folderId, name: nameInput.value, nameMode, description: descriptionInput.value, allowDuplicate: Boolean(duplicateLink) });
-    const { existing, ...saved } = await request('/api/admin/links', payload);
-    await rememberFolder(folderId);
+    const { existing, ...saved } = await request('/api/admin/links', payload, 'POST', connection);
+    if (!sameConnection(connection, config)) return;
+    await rememberFolder(folderId, connection);
+    if (!sameConnection(connection, config)) return;
     if (!links.some((link) => String(link.id) === String(saved.id))) links = [saved, ...links];
     duplicateLink = existing ? saved : findDuplicateLink(links, pageInfo.url);
     renderDuplicateWarning();
     setStatus(existing ? t('alreadySaved', { name: saved.name }) : t('saved'), 'success');
     markTabSaved(existing ? '✓' : 'OK');
   } catch (error) {
-    setStatus(error.message || t('saveFailed'), 'error');
+    if (sameConnection(connection, config)) setStatus(error.message || t('saveFailed'), 'error');
   } finally {
-    setBusy(saveButton, false, duplicateLink ? t('saveAnotherCopy') : t('saveThisPage'));
+    if (sameConnection(connection, config)) setBusy(saveButton, false, duplicateLink ? t('saveAnotherCopy') : t('saveThisPage'));
   }
 }
 
@@ -329,17 +356,20 @@ async function updateDuplicateBookmark() {
     return;
   }
   setBusy(duplicateActionButton, true, t('updating'));
+  const connection = config;
   try {
     const payload = buildUpdateBookmarkPayload(pageInfo, { folderId, name: nameInput.value, description: descriptionInput.value });
-    const updated = await request(`/api/admin/links/${duplicateLink.id}`, payload, 'PUT');
+    const updated = await request(`/api/admin/links/${duplicateLink.id}`, payload, 'PUT', connection);
+    if (!sameConnection(connection, config)) return;
     links = links.map((link) => String(link.id) === String(updated.id) ? updated : link);
     duplicateLink = updated;
-    await rememberFolder(folderId);
+    await rememberFolder(folderId, connection);
+    if (!sameConnection(connection, config)) return;
     renderDuplicateWarning();
     setStatus(t('updatedExisting'), 'success');
     markTabSaved('OK');
   } catch (error) {
-    setStatus(error.message || t('updateFailed'), 'error');
+    if (sameConnection(connection, config)) setStatus(error.message || t('updateFailed'), 'error');
   } finally {
     setBusy(duplicateActionButton, false, t('updateExisting'));
   }
@@ -355,8 +385,10 @@ function markTabSaved(text) {
 async function analyzeBookmark() {
   if (!pageInfo) return;
   setBusy(analyzeButton, true, t('tidying'));
+  const connection = config;
   try {
-    const analysis = await request('/api/ai/analyze', pageInfo);
+    const analysis = await request('/api/ai/analyze', pageInfo, 'POST', connection);
+    if (!sameConnection(connection, config)) return;
     setAutoName(analysis.suggestedName || nameInput.value);
     descriptionInput.value = analysis.suggestedDescription || descriptionInput.value;
     const suggestedGroup = findFolderGroup(folderGroups, analysis.suggestedFolderId);
@@ -366,7 +398,7 @@ async function analyzeBookmark() {
     }
     setStatus(t('tidied'), 'success');
   } catch (error) {
-    setStatus(error.message || t('tidyFailed'), 'error');
+    if (sameConnection(connection, config)) setStatus(error.message || t('tidyFailed'), 'error');
   } finally {
     setBusy(analyzeButton, false, t('aiTidy'));
   }
@@ -495,9 +527,11 @@ async function showLastQuickSave() {
   }
 }
 
-async function rememberFolder(folderId) {
+async function rememberFolder(folderId, connection) {
+  const current = await chrome.storage.local.get(CONNECTION_KEYS);
+  if (!sameConnection(connection, current) || !sameConnection(connection, config)) return;
   await chrome.storage.local.set({ lastFolderId: folderId });
-  config.lastFolderId = folderId;
+  if (sameConnection(connection, config)) config.lastFolderId = folderId;
 }
 
 async function hasServerPermission(serverUrl) {

@@ -2,6 +2,7 @@ import type { AppServices, AuthUser } from '../types.js';
 import { decryptSecret } from '../utils/crypto.js';
 import { createSortOrder } from '../utils/sort-order.js';
 import { normalizeUrl } from './bookmark.service.js';
+import type { SpaceScope } from './space.service.js';
 import { shortenBookmarkName } from './bookmark-name.service.js';
 
 export interface AnalyzeInput {
@@ -12,9 +13,9 @@ export interface AnalyzeInput {
   purpose?: 'bookmark';
 }
 
-export async function analyzeBookmark(services: AppServices, user: AuthUser, input: AnalyzeInput) {
+export async function analyzeBookmark(services: AppServices, user: AuthUser, input: AnalyzeInput, scope: SpaceScope = user.id) {
   const account = await services.repo.findUserById(user.id);
-  const folders = await services.repo.listFolders(user.id);
+  const folders = await services.repo.listFolders(scope);
   const fallback = {
     suggestedFolderId: folders[0]?.id || null,
     suggestedFolderName: folders[0]?.name || '未分类',
@@ -44,13 +45,17 @@ export async function analyzeBookmark(services: AppServices, user: AuthUser, inp
       model: account.llmModel || defaultModel(account.llmProvider),
       baseUrl: account.llmBaseUrl,
       reasoningEffort: account.llmReasoningEffort as any,
-      allowPrivateHosts: user.role === 'admin' ? services.privateOutboundHosts : [],
+      allowPrivateHosts: user.isOwner === true ? services.privateOutboundHosts : [],
       prompt,
     });
     const result = JSON.parse(raw);
     return {
       ...fallback,
-      ...result,
+      suggestedFolderId: folders.find((folder) => folder.id === result.suggestedFolderId)?.id ?? fallback.suggestedFolderId,
+      suggestedFolderName: folders.find((folder) => folder.id === result.suggestedFolderId)?.name ??
+        (result.createFolder && typeof result.suggestedFolderName === 'string' ? result.suggestedFolderName.slice(0, 120) : fallback.suggestedFolderName),
+      createFolder: result.createFolder === true,
+      suggestedDescription: typeof result.suggestedDescription === 'string' ? result.suggestedDescription.slice(0, 1000) : fallback.suggestedDescription,
       suggestedName: suggestedName(result.suggestedName || fallback.suggestedName, input.url),
       suggestedKeywords: normalizeSuggestedKeywords(result.suggestedKeywords),
     };
@@ -78,30 +83,20 @@ function normalizeSuggestedKeywords(value: unknown) {
   return keywords;
 }
 
-export async function saveAnalyzedBookmark(services: AppServices, user: AuthUser, input: AnalyzeInput & { folderId?: number; folderName?: string; name?: string; description?: string }) {
-  let folderId = input.folderId;
-  if (folderId) {
-    const folder = await services.repo.getFolder(user.id, folderId);
-    if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
-    folderId = folder.id;
-  }
-  if (!folderId && input.folderName) {
-    const folder = await services.repo.createFolder({ userId: user.id, parentId: null, name: input.folderName, icon: 'sparkles', description: 'AI 自动创建', sortOrder: createSortOrder(), passwordHash: null, passwordHint: null });
-    folderId = folder.id;
-  }
-  if (!folderId) {
-    const folders = await services.repo.listFolders(user.id);
-    folderId = folders[0]?.id;
-  }
-  if (!folderId) throw Object.assign(new Error('No folder available'), { statusCode: 400 });
-  return services.repo.createLink({
-    folderId,
-    name: input.name || input.title || new URL(normalizeUrl(input.url)).hostname,
-    url: normalizeUrl(input.url),
-    icon: '',
-    description: input.description || String(input.content || '').slice(0, 120),
-    sortOrder: createSortOrder(),
+export async function saveAnalyzedBookmark(services: AppServices, user: AuthUser, input: AnalyzeInput & { folderId?: number; folderName?: string; name?: string; description?: string }, scope: SpaceScope = user.id) {
+  const url = normalizeUrl(input.url);
+  const result = await services.repo.saveBookmark(scope, {
+    folderId: input.folderId,
+    folderName: input.folderName,
+    link: {
+      name: input.name || input.title || new URL(url).hostname,
+      url,
+      icon: '',
+      description: input.description || String(input.content || '').slice(0, 120),
+      sortOrder: createSortOrder(),
+    },
   });
+  return result.existing ? { ...result.link, existing: true } : result.link;
 }
 
 function defaultModel(provider: string) {

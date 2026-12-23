@@ -53,6 +53,24 @@ describe('saved-page badge', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('drops an in-flight lookup and any old cache entry after switching the bound connection', async () => {
+    const settings = { serverUrl: 'https://nono.example', token: 'old-fixture', spaceId: 2, [SAVED_BADGE_KEY]: true };
+    const chrome = fakeChrome(settings);
+    const cache = createLookupCache();
+    let finish;
+    const fetch = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const oldLookup = refreshSavedBadge(tab, chrome, cache, fetch);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    settings.token = 'new-fixture';
+    settings.spaceId = 6;
+    await refreshSavedBadge(tab, chrome, cache, respond(notSaved));
+    chrome.action.setBadgeText.mockClear();
+    finish({ ok: true, json: async () => saved });
+    expect(await oldLookup).toBeNull();
+    expect(chrome.action.setBadgeText).not.toHaveBeenCalled();
+    expect(cache.get(tab.url).link).toBeNull();
+  });
+
   it('stays silent when switched off, unconfigured, offline, or on the NoNo server itself', async () => {
     const off = fakeChrome({ serverUrl: 'https://nono.example', token: 't', [SAVED_BADGE_KEY]: false });
     const fetch = respond(saved);

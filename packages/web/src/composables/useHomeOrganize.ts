@@ -192,13 +192,18 @@ export function useHomeOrganize(options: {
     if (folder) requestFolderDelete(folder);
   }
 
+  function spaceHeaders(): Pick<RequestInit, 'headers'> | Record<string, never> {
+    const spaceId = payload.value?.space?.id;
+    return spaceId ? { headers: { 'x-space-id': String(spaceId) } } : {};
+  }
+
   async function confirmItemDelete() {
     const request = pendingDelete.value;
     if (!request || deletingItem.value || !canOrganize.value) return;
     deletingItem.value = true;
     try {
       const path = request.kind === 'bookmark' ? `/api/admin/links/${request.id}` : `/api/admin/folders/${request.id}`;
-      await apiRequest(path, { method: 'DELETE' });
+      await apiRequest(path, { method: 'DELETE', ...spaceHeaders() });
       if (request.kind === 'bookmark') {
         const folder = request.folderId ? findFolder(request.folderId) : null;
         if (folder) folder.links = (folder.links || []).filter((link) => link.id !== request.id);
@@ -339,11 +344,13 @@ export function useHomeOrganize(options: {
       if (sourceFolder.id === targetFolder.id) {
         await apiRequest('/api/admin/links/reorder', {
           method: 'PUT',
+          ...spaceHeaders(),
           body: jsonBody({ ids: targetNext.map((link) => link.id) }),
         });
       } else {
         await apiRequest('/api/admin/links/move', {
           method: 'PUT',
+          ...spaceHeaders(),
           body: jsonBody({
             linkId: drag.link.id,
             targetFolderId: targetFolder.id,
@@ -462,11 +469,13 @@ export function useHomeOrganize(options: {
       if (drag.sourceParentId !== drag.targetParentId) {
         await apiRequest(`/api/admin/folders/${drag.folder.id}`, {
           method: 'PUT',
+          ...spaceHeaders(),
           body: jsonBody({ parentId: drag.targetParentId }),
         });
       }
       await apiRequest('/api/admin/folders/reorder', {
         method: 'PUT',
+        ...spaceHeaders(),
         body: jsonBody({ ids: targetNext.map((folder) => folder.id) }),
       });
     } catch (error) {
@@ -512,6 +521,7 @@ export function useHomeOrganize(options: {
     try {
       await apiRequest('/api/admin/folders/reorder', {
         method: 'PUT',
+        ...spaceHeaders(),
         body: jsonBody({ ids: next.map((folder) => folder.id) }),
       });
     } catch (error) {

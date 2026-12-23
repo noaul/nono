@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../../types.js';
-import { requireBrowserSession } from '../../plugins/auth.js';
+import { requireBrowserSession, selectedSpace } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 import type { ApiTokenRecord } from '../../services/repository.js';
 import { setAuditContext } from '../../plugins/audit.js';
@@ -43,6 +43,7 @@ export async function tokenRoutes(app: FastifyInstance, services: AppServices) {
     return sendOk(reply, {
       id: record.id,
       name: record.name,
+      spaceId: record.spaceId,
       token: `${record.tokenPrefix}...`,
       scopes: record.scopes,
       expiresAt: record.expiresAt || null,
@@ -58,7 +59,8 @@ export async function tokenRoutes(app: FastifyInstance, services: AppServices) {
     const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
     assertFutureExpiry(expiresAt);
     const scopes = input.scopes || DEFAULT_API_TOKEN_SCOPES;
-    const token = await services.repo.createToken(user.id, input.name, expiresAt, scopes);
+    const space = await selectedSpace(request, services, user);
+    const token = await services.repo.createToken({ userId: user.id, spaceId: space.id }, input.name, expiresAt, scopes);
     setAuditContext(request, {
       action: 'create',
       resourceType: 'token',
@@ -69,6 +71,7 @@ export async function tokenRoutes(app: FastifyInstance, services: AppServices) {
     return sendOk(reply, {
       id: token.id,
       name: token.name,
+      spaceId: token.spaceId,
       token: token.token,
       scopes: token.scopes,
       expiresAt: token.expiresAt || null,
@@ -141,6 +144,7 @@ function publicToken(token: ApiTokenRecord) {
   return {
     id: token.id,
     name: token.name,
+    spaceId: token.spaceId,
     token: `${token.tokenPrefix}...`,
     scopes: token.scopes,
     expiresAt: token.expiresAt || null,

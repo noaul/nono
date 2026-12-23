@@ -1,7 +1,12 @@
+import { assertLoginMethod, assertOwnerLogin, effectiveLoginMethods, ownerLoginAvailability, registrationIsOpen, type LoginMethod } from './login-policy.service.js';
+import { assertOwnedIds, assertQuota, assertSpacePatch, spaceChanges, spaceContext, spaceNotFound, type SpaceContext, type SpacePatch, type SpaceRecord, type SpaceScope } from './space.service.js';
+export type { SpaceContext } from './space.service.js';
 import { BING_BACKGROUND } from '../utils/background.js';
 import { randomUUID } from 'node:crypto';
 import { generateApiToken, generateSessionToken, hashApiToken, hashSessionToken } from '../utils/crypto.js';
 import type { Role } from '../types.js';
+import { accountIdentity, assertAdminSurvives, assertUserManagement, defaultAccessPolicy, hardLimits } from './access-policy.service.js';
+import type { AccessPolicy, AttributeValue, GroupMembership, Membership, PlatformPermission, Quotas, Rules } from './access-policy.service.js';
 
 export interface UserRecord {
   id: number;
@@ -10,6 +15,16 @@ export interface UserRecord {
   displayName: string;
   passwordHash: string;
   role: Role;
+  isOwner?: boolean;
+  status?: 'active' | 'disabled';
+  membership?: Membership;
+  vipExpiresAt?: Date | null;
+  emailVerifiedAt?: Date | null;
+  platformPermissions?: PlatformPermission[];
+  groupMemberships?: GroupMembership[];
+  attributes?: Record<string, AttributeValue>;
+  businessRules?: Rules;
+  quotaOverrides?: Quotas;
   llmProvider?: string | null;
   llmApiKey?: string | null;
   llmModel?: string | null;
@@ -40,7 +55,10 @@ export interface SiteRecord {
 export interface FolderRecord {
   id: number;
   userId: number;
+  spaceId?: number;
   parentId?: number | null;
+  visibility?: 'inherited' | 'private' | 'public';
+  isInbox?: boolean;
   name: string;
   icon?: string | null;
   description?: string | null;
@@ -141,6 +159,7 @@ export type TrashItemKind = 'bookmark' | 'folder' | 'notab';
 export interface TrashItemRecord {
   id: string;
   userId: number;
+  spaceId?: number;
   kind: TrashItemKind;
   entityId: number;
   label: string;
@@ -199,6 +218,7 @@ export interface LinkHealthUpdate {
 export interface ApiTokenRecord {
   id: number;
   userId: number;
+  spaceId?: number;
   tokenHash: string;
   tokenPrefix: string;
   name: string;
@@ -211,6 +231,7 @@ export interface ApiTokenRecord {
 export interface FolderShareRecord {
   id: number;
   userId: number;
+  spaceId?: number;
   folderId: number;
   tokenHash: string;
   tokenEncrypted: string;
@@ -267,6 +288,7 @@ export interface AppConfigRecord {
   defaultRole: Role;
   settings: Record<string, unknown>;
   initializedAt?: Date | null;
+  loginMethods?: LoginMethod[];
 }
 
 export type BackupCadence = 'daily' | 'weekly';
@@ -290,6 +312,12 @@ export interface BackupAutomationRecord {
 }
 
 export type AuditResult = 'success' | 'failure';
+export const privateAuditResources = ['bookmark', 'folder', 'notab', 'folder_share', 'tag', 'trash', 'space', 'site', 'llm'] as const;
+
+export function auditDetailsVisible(record: AuditLogRecord, viewerId?: number | null) {
+  return viewerId === undefined || record.actorUserId === viewerId ||
+    !privateAuditResources.some((type) => type === record.resourceType);
+}
 
 export interface AuditConfigRecord {
   id: number;
@@ -316,6 +344,7 @@ export interface AuditLogRecord {
 }
 
 export interface AuditLogQuery {
+  viewerId?: number | null;
   page: number;
   pageSize: number;
   actor?: string;
@@ -334,11 +363,19 @@ export interface AuditLogPage {
   pageSize: number;
 }
 
+export interface BookmarkSaveInput {
+  folderId?: number;
+  folderName?: string;
+  allowDuplicate?: boolean;
+  link: Omit<LinkRecord, 'id' | 'folderId' | 'createdAt' | 'updatedAt'>;
+}
+
 export type MobileBookmarkOutcome = 'created' | 'existing';
 
 export interface MobileBookmarkRequestRecord {
   id: number;
   userId: number;
+  spaceId?: number;
   requestId: string;
   contentHash: string;
   linkId: number | null;
@@ -349,7 +386,7 @@ export interface MobileBookmarkRequestRecord {
 export interface MobileBookmarkSaveInput {
   requestId: string;
   contentHash: string;
-  folderId: number;
+  folderId?: number;
   link: Omit<LinkRecord, 'id' | 'folderId' | 'createdAt' | 'updatedAt'>;
 }
 
@@ -364,7 +401,10 @@ export type MobileBookmarkSaveResult =
 
 export interface Repository {
   getConfig(): Promise<AppConfigRecord>;
-  updateConfig(input: Partial<AppConfigRecord>): Promise<AppConfigRecord>;
+  getAccessPolicy(): Promise<AccessPolicy>;
+  updateAccessPolicy(update: (policy: AccessPolicy) => AccessPolicy): Promise<AccessPolicy>;
+  updateConfig(input: Omit<Partial<AppConfigRecord>, 'loginMethods'>): Promise<AppConfigRecord>;
+  updateLoginMethods(ownerId: number, methods: LoginMethod[]): Promise<void>;
   getBackupAutomation(): Promise<BackupAutomationRecord>;
   updateBackupAutomation(input: Partial<BackupAutomationRecord>): Promise<BackupAutomationRecord>;
   getAuditConfig(): Promise<AuditConfigRecord>;
@@ -377,57 +417,69 @@ export interface Repository {
   findUserById(id: number): Promise<UserRecord | null>;
   findUserByUsername(username: string): Promise<UserRecord | null>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
-  createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<UserRecord>;
-  updateUser(id: number, input: Partial<UserRecord>): Promise<UserRecord>;
-  deleteUser(id: number): Promise<void>;
+  createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>, registration?: boolean): Promise<UserRecord>;
+  updateUser(id: number, input: Partial<UserRecord>, actorId?: number): Promise<UserRecord>;
+  deleteUser(id: number, actorId?: number): Promise<void>;
+  revokeUserSessions(id: number, actorId: number): Promise<void>;
   getSite(userId: number): Promise<SiteRecord | null>;
   getSiteBySlug(slug: string): Promise<(SiteRecord & { user: UserRecord }) | null>;
-  updateSite(userId: number, input: Partial<SiteRecord>): Promise<SiteRecord>;
-  listFolders(userId: number): Promise<FolderRecord[]>;
-  getFolder(userId: number, id: number): Promise<FolderRecord | null>;
+  updateSite(userId: number, input: Partial<SiteRecord>, context?: SpaceContext): Promise<SiteRecord>;
+  listSpaces(userId: number): Promise<SpaceRecord[]>;
+  getSpace(scope: SpaceScope): Promise<SpaceRecord | null>;
+  getInitialSpace(userId: number): Promise<SpaceRecord | null>;
+  getSpaceByLegacySlug(slug: string): Promise<SpaceRecord | null>;
+  findUserByAddress(address: string): Promise<UserRecord | null>;
+  getHomeSpace(): Promise<SpaceRecord | null>;
+  createSpace(userId: number, input: { name: string; slug?: string }): Promise<SpaceRecord>;
+  updateSpace(context: SpaceContext, patch: SpacePatch): Promise<SpaceRecord>;
+  updateSpaceAppearance(context: SpaceContext, appearance: SpaceRecord['appearance']): Promise<SpaceRecord>;
+  listFolders(scope: SpaceScope): Promise<FolderRecord[]>;
+  getFolder(scope: SpaceScope, id: number): Promise<FolderRecord | null>;
   createFolder(input: Omit<FolderRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<FolderRecord>;
-  updateFolder(userId: number, id: number, input: Partial<FolderRecord>): Promise<FolderRecord>;
-  reorderFolders(userId: number, ids: number[]): Promise<void>;
-  deleteFolder(userId: number, id: number): Promise<void>;
-  deleteFolders(userId: number, ids: number[]): Promise<void>;
+  updateFolder(scope: SpaceScope, id: number, input: Partial<FolderRecord>): Promise<FolderRecord>;
+  reorderFolders(scope: SpaceScope, ids: number[]): Promise<void>;
+  deleteFolder(scope: SpaceScope, id: number): Promise<void>;
+  deleteFolders(scope: SpaceScope, ids: number[]): Promise<void>;
   /** Writes a whole import or nothing. */
-  importBookmarkPlan(userId: number, plan: BookmarkImportPlan): Promise<{ folders: number; links: number }>;
-  listLinks(userId: number): Promise<LinkRecord[]>;
-  getLink(userId: number, id: number): Promise<LinkRecord | null>;
+  importBookmarkPlan(scope: SpaceScope, plan: BookmarkImportPlan): Promise<{ folders: number; links: number }>;
+  listLinks(scope: SpaceScope): Promise<LinkRecord[]>;
+  getLink(scope: SpaceScope, id: number): Promise<LinkRecord | null>;
   /** Owned links among `ids`, in display order; ids the user does not own are dropped. */
-  getLinksByIds(userId: number, ids: number[]): Promise<LinkRecord[]>;
-  listFolderLinks(userId: number, folderId: number): Promise<LinkRecord[]>;
+  getLinksByIds(scope: SpaceScope, ids: number[]): Promise<LinkRecord[]>;
+  listFolderLinks(scope: SpaceScope, folderId: number): Promise<LinkRecord[]>;
   /** Oldest owned link whose URL equals the normalized `url` exactly (see duplicateUrlKey). */
-  findLinkByUrl(userId: number, url: string): Promise<LinkRecord | null>;
+  findLinkByUrl(scope: SpaceScope, url: string): Promise<LinkRecord | null>;
   /** Every tag the user has used, most used first. */
-  listTags(userId: number): Promise<TagSummary[]>;
+  listTags(scope: SpaceScope): Promise<TagSummary[]>;
   /** Owned links carrying `tag` (exact spelling). */
-  listLinksWithTag(userId: number, tag: string): Promise<LinkRecord[]>;
+  listLinksWithTag(scope: SpaceScope, tag: string): Promise<LinkRecord[]>;
   /** Every whitespace-separated term must appear in the name, URL or description; best matches first. */
-  searchLinks(userId: number, query: string, options: LinkSearchOptions): Promise<LinkSearchHit[]>;
+  searchLinks(scope: SpaceScope, query: string, options: LinkSearchOptions): Promise<LinkSearchHit[]>;
+  saveBookmark(scope: SpaceScope, input: BookmarkSaveInput): Promise<{ link: LinkRecord; existing: boolean }>;
+  bulkMoveLinks(scope: SpaceScope, ids: number[], folderId: number, sortOrders: number[]): Promise<void>;
   createLink(input: Omit<LinkRecord, 'id' | 'createdAt' | 'updatedAt'>): Promise<LinkRecord>;
-  updateLink(userId: number, id: number, input: Partial<LinkRecord>): Promise<LinkRecord>;
-  updateLinkHealth(userId: number, updates: LinkHealthUpdate[]): Promise<void>;
-  recordLinkClick(userId: number, id: number): Promise<boolean>;
-  reorderLinks(userId: number, ids: number[]): Promise<void>;
-  moveLink(userId: number, id: number, targetFolderId: number, sourceIds: number[], targetIds: number[]): Promise<LinkRecord>;
-  deleteLink(userId: number, id: number): Promise<void>;
-  deleteLinks(userId: number, ids: number[]): Promise<void>;
+  updateLink(scope: SpaceScope, id: number, input: Partial<LinkRecord>): Promise<LinkRecord>;
+  updateLinkHealth(scope: SpaceScope, updates: LinkHealthUpdate[]): Promise<void>;
+  recordLinkClick(scope: SpaceScope, id: number): Promise<boolean>;
+  reorderLinks(scope: SpaceScope, ids: number[]): Promise<void>;
+  moveLink(scope: SpaceScope, id: number, targetFolderId: number, sourceIds: number[], targetIds: number[]): Promise<LinkRecord>;
+  deleteLink(scope: SpaceScope, id: number): Promise<void>;
+  deleteLinks(scope: SpaceScope, ids: number[]): Promise<void>;
   /** Newest first, ordered by (deletedAt, id) descending; payloads are not loaded. */
-  listTrashItems(userId: number, options: TrashListOptions): Promise<TrashItemPage>;
-  restoreTrashItem(userId: number, id: string): Promise<TrashItemRecord>;
-  permanentlyDeleteTrashItem(userId: number, id: string): Promise<TrashItemSummary>;
-  emptyTrash(userId: number): Promise<number>;
+  listTrashItems(scope: SpaceScope, options: TrashListOptions): Promise<TrashItemPage>;
+  restoreTrashItem(scope: SpaceScope, id: string): Promise<TrashItemRecord>;
+  permanentlyDeleteTrashItem(scope: SpaceScope, id: string): Promise<TrashItemSummary>;
+  emptyTrash(scope: SpaceScope): Promise<number>;
   /** Retention purge across every user. */
   purgeTrashBefore(cutoff: Date): Promise<number>;
   /** Newest first; `folderId` narrows to one folder. */
-  listFolderShares(userId: number, folderId?: number): Promise<FolderShareRecord[]>;
+  listFolderShares(scope: SpaceScope, folderId?: number): Promise<FolderShareRecord[]>;
   createFolderShare(input: Omit<FolderShareRecord, 'id' | 'viewCount' | 'lastViewedAt' | 'createdAt'>): Promise<FolderShareRecord>;
   findFolderShareByHash(tokenHash: string): Promise<FolderShareRecord | null>;
   recordFolderShareView(id: number): Promise<void>;
-  deleteFolderShare(userId: number, id: number): Promise<boolean>;
+  deleteFolderShare(scope: SpaceScope, id: number): Promise<boolean>;
   listTokens(userId: number): Promise<ApiTokenRecord[]>;
-  createToken(userId: number, name: string, expiresAt?: Date | null, scopes?: string[]): Promise<CreatedApiTokenRecord>;
+  createToken(scope: SpaceScope, name: string, expiresAt?: Date | null, scopes?: string[]): Promise<CreatedApiTokenRecord>;
   findToken(token: string): Promise<(ApiTokenRecord & { user: UserRecord }) | null>;
   /** Records a use of the token; callers throttle, so this always writes. */
   touchToken(id: number): Promise<void>;
@@ -435,7 +487,7 @@ export interface Repository {
   // not have to be reissued and reconfigured in the extension.
   updateTokenScopes(userId: number, id: number, scopes: string[]): Promise<ApiTokenRecord | null>;
   deleteToken(userId: number, id: number): Promise<void>;
-  createSession(userId: number, input: { userAgent?: string | null; ipAddress?: string | null; expiresAt: Date }): Promise<CreatedAuthSessionRecord>;
+  createSession(userId: number, input: { userAgent?: string | null; ipAddress?: string | null; expiresAt: Date; method?: LoginMethod }): Promise<CreatedAuthSessionRecord>;
   findSession(token: string): Promise<(AuthSessionRecord & { user: UserRecord }) | null>;
   listSessions(userId: number): Promise<AuthSessionRecord[]>;
   touchSession(id: string): Promise<void>;
@@ -448,18 +500,14 @@ export interface Repository {
   deletePasskey(userId: number, id: string): Promise<void>;
   createWebAuthnChallenge(input: Omit<WebAuthnChallengeRecord, 'id' | 'createdAt'>): Promise<WebAuthnChallengeRecord>;
   consumeWebAuthnChallenge(id: string, type: WebAuthnChallengeRecord['type'], userId: number | null): Promise<WebAuthnChallengeRecord | null>;
-  findMobileBookmarkRequest(userId: number, requestId: string): Promise<MobileBookmarkRequestRecord | null>;
+  findMobileBookmarkRequest(scope: SpaceScope, requestId: string): Promise<MobileBookmarkRequestRecord | null>;
   /** One transaction: claim (userId, requestId), check folder ownership, reuse a same-URL bookmark or create one. */
-  saveMobileBookmark(userId: number, input: MobileBookmarkSaveInput): Promise<MobileBookmarkSaveResult>;
+  saveMobileBookmark(scope: SpaceScope, input: MobileBookmarkSaveInput): Promise<MobileBookmarkSaveResult>;
 }
 
 export function publicUser(user: UserRecord) {
   return {
-    id: user.id,
-    username: user.username,
-    email: user.email,
-    displayName: user.displayName,
-    role: user.role,
+    ...accountIdentity(user),
     llmProvider: user.llmProvider,
     llmModel: user.llmModel,
     llmBaseUrl: user.llmBaseUrl,
@@ -499,6 +547,7 @@ function defaultAuditConfig(): AuditConfigRecord {
 export class MemoryRepository implements Repository {
   users: UserRecord[] = [];
   sites: SiteRecord[] = [];
+  spaces: SpaceRecord[] = [];
   folders: FolderRecord[] = [];
   links: LinkRecord[] = [];
   trashItems: TrashItemRecord[] = [];
@@ -509,6 +558,9 @@ export class MemoryRepository implements Repository {
   webAuthnChallenges: WebAuthnChallengeRecord[] = [];
   auditLogs: AuditLogRecord[] = [];
   mobileBookmarkRequests: MobileBookmarkRequestRecord[] = [];
+  private nextSpaceId = 1;
+  private nextFolderId = 1;
+  private nextLinkId = 1;
   config: AppConfigRecord = { id: 1, allowRegistration: false, defaultRole: 'user', settings: {}, initializedAt: null };
   backupAutomation: BackupAutomationRecord = defaultBackupAutomation();
   auditConfig: AuditConfigRecord = defaultAuditConfig();
@@ -521,30 +573,41 @@ export class MemoryRepository implements Repository {
     return this.config;
   }
 
-  async findMobileBookmarkRequest(userId: number, requestId: string) {
-    return this.mobileBookmarkRequests.find((item) => item.userId === userId && item.requestId === requestId) || null;
+  async findMobileBookmarkRequest(scope: SpaceScope, requestId: string) {
+    const context = this.activeSpace(scope);
+    return this.mobileBookmarkRequests.find((item) => this.belongsToSpace(item, context) && item.requestId === requestId) || null;
   }
 
-  async saveMobileBookmark(userId: number, input: MobileBookmarkSaveInput): Promise<MobileBookmarkSaveResult> {
-    // No await before the claim is pushed, so concurrent calls behave like the unique key in PostgreSQL.
-    if (this.mobileBookmarkRequests.some((item) => item.userId === userId && item.requestId === input.requestId)) return { status: 'claimed' };
-    const folder = this.folders.find((item) => item.userId === userId && item.id === input.folderId);
-    if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
-    const userFolderIds = new Set(this.folders.filter((item) => item.userId === userId).map((item) => item.id));
-    const existing = this.links
-      .filter((link) => userFolderIds.has(link.folderId) && link.url === input.link.url)
-      .sort((a, b) => a.id - b.id)[0];
-    const now = new Date();
-    const link: LinkRecord = existing || { ...input.link, folderId: folder.id, healthCheckEnabled: input.link.healthCheckEnabled ?? true, clickCount: 0, id: nextId(this.links), createdAt: now, updatedAt: now };
-    if (!existing) this.links.push(link);
+  async saveMobileBookmark(scope: SpaceScope, input: MobileBookmarkSaveInput): Promise<MobileBookmarkSaveResult> {
+    const context = this.activeSpace(scope);
+    if (this.mobileBookmarkRequests.some((item) => this.belongsToSpace(item, context) && item.requestId === input.requestId)) return { status: 'claimed' };
+    const { link, existing } = this.saveInSpace(context, input);
     const outcome: MobileBookmarkOutcome = existing ? 'existing' : 'created';
-    this.mobileBookmarkRequests.push({ id: nextId(this.mobileBookmarkRequests), userId, requestId: input.requestId, contentHash: input.contentHash, linkId: link.id, outcome, createdAt: now });
+    this.mobileBookmarkRequests.push({ id: nextId(this.mobileBookmarkRequests), ...spaceContext(context), requestId: input.requestId, contentHash: input.contentHash, linkId: link.id, outcome, createdAt: new Date() });
     return { status: 'saved', outcome, link };
   }
 
-  async updateConfig(input: Partial<AppConfigRecord>) {
+  private accessPolicy = defaultAccessPolicy();
+
+  async getAccessPolicy() {
+    return structuredClone(this.accessPolicy);
+  }
+
+  async updateAccessPolicy(update: (policy: AccessPolicy) => AccessPolicy) {
+    this.accessPolicy = update(structuredClone(this.accessPolicy));
+    return structuredClone(this.accessPolicy);
+  }
+
+  async updateConfig(input: Omit<Partial<AppConfigRecord>, 'loginMethods'>) {
     this.config = { ...this.config, ...input, id: 1 };
     return this.config;
+  }
+
+  async updateLoginMethods(ownerId: number, methods: LoginMethod[]) {
+    const owner = this.users.find((user) => user.id === ownerId && user.isOwner && user.status !== 'disabled');
+    if (!owner) throw Object.assign(new Error('Site owner required'), { statusCode: 403 });
+    assertOwnerLogin(methods, ownerLoginAvailability(owner, this.passkeys.filter((key) => key.userId === ownerId && key.lastUsedAt).length));
+    this.config.loginMethods = [...methods];
   }
 
   async getBackupAutomation() {
@@ -581,8 +644,12 @@ export class MemoryRepository implements Repository {
       .filter((item) => !query.result || item.result === query.result)
       .filter((item) => !query.from || item.createdAt >= query.from)
       .filter((item) => !query.to || item.createdAt <= query.to)
-      .filter((item) => !search || [item.actorUsername, item.resourceLabel, item.resourceId, item.ipAddress]
-        .some((value) => String(value || '').toLocaleLowerCase().includes(search)))
+      .filter((item) => {
+        if (!search) return true;
+        const values = [item.actorUsername, item.ipAddress];
+        if (auditDetailsVisible(item, query.viewerId)) values.push(item.resourceLabel, item.resourceId);
+        return values.some((value) => String(value || '').toLocaleLowerCase().includes(search));
+      })
       .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime() || right.id - left.id);
     const start = (query.page - 1) * query.pageSize;
     return { items: items.slice(start, start + query.pageSize), total: items.length, page: query.page, pageSize: query.pageSize };
@@ -603,15 +670,29 @@ export class MemoryRepository implements Repository {
     const existingAdmin = this.users.find((user) => user.role === 'admin' && user.passwordHash);
     if (existingAdmin) throw Object.assign(new Error('Admin is already initialized'), { statusCode: 409 });
 
-    const existing = this.users.find((user) => user.username === input.username) || this.users[0];
+    const existing = this.users.find((user) => user.role === 'admin' && !user.passwordHash && (user.isOwner || user.username === input.username));
     if (existing) {
-      Object.assign(existing, input, { updatedAt: new Date() });
+      const slug = input.username.toLowerCase();
+      if (this.users.some((user) => user.id !== existing.id && (user.username.toLowerCase() === slug || user.email.toLowerCase() === input.email.toLowerCase())) ||
+          this.sites.some((site) => site.userId !== existing.id && site.slug.toLowerCase() === slug) ||
+          this.spaces.some((space) => space.userId !== existing.id && space.legacySlug?.toLowerCase() === slug)) {
+        throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
+      }
+      const initial = this.spaces.find((space) => space.userId === existing.id && space.ordinal === 1);
+      if (initial) Object.assign(initial, { isHome: true, visibility: 'legacy' });
+      else this.addInitialSpace(existing.id, input.displayName, true);
+      if (!this.sites.some((site) => site.userId === existing.id)) this.sites.push(defaultSite(existing.id, input.username));
+      Object.assign(existing, input, { isOwner: true, updatedAt: new Date() });
       this.config.initializedAt = new Date();
       return existing;
     }
-    const created = await this.createUser(input);
     this.config.initializedAt = new Date();
-    return created;
+    try {
+      return await this.createUser({ ...input, isOwner: true });
+    } catch (error) {
+      this.config.initializedAt = null;
+      throw error;
+    }
   }
 
   async findUserById(id: number) {
@@ -626,33 +707,61 @@ export class MemoryRepository implements Repository {
     return this.users.find((user) => user.email === email) || null;
   }
 
-  async createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>) {
+  async createUser(input: Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>, registration = false) {
+    if (registration && !registrationIsOpen(this.config)) {
+      throw Object.assign(new Error('Registration is closed'), { statusCode: 403 });
+    }
+    const username = input.username.toLowerCase();
+    if (this.users.some((user) => user.username.toLowerCase() === username || user.email.toLowerCase() === input.email.toLowerCase()) ||
+        this.sites.some((site) => site.slug.toLowerCase() === username) || this.spaces.some((space) => space.legacySlug?.toLowerCase() === username)) {
+      throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
+    }
     const now = new Date();
-    const user = { ...input, id: nextId(this.users), createdAt: now, updatedAt: now };
+    const user: UserRecord = { ...input, ...(registration ? { role: 'user', isOwner: false } : {}), id: nextId(this.users), createdAt: now, updatedAt: now };
     this.users.push(user);
     this.sites.push(defaultSite(user.id, user.username));
+    this.addInitialSpace(user.id, user.displayName, Boolean(user.isOwner));
     return user;
   }
 
-  async updateUser(id: number, input: Partial<UserRecord>) {
-    const user = await this.requiredUser(id);
-    if (user.role === 'admin' && input.role === 'user' && this.users.filter((item) => item.role === 'admin').length <= 1) {
-      throw Object.assign(new Error('The last administrator cannot be demoted'), { statusCode: 409 });
-    }
+  async updateUser(id: number, input: Partial<UserRecord>, actorId?: number) {
+    const user = this.users.find((item) => item.id === id);
+    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    if (actorId !== undefined) assertUserManagement(this.users.find((item) => item.id === actorId) ?? null, user, input);
+    assertAdminSurvives(user, input, this.activeAdminCount());
     Object.assign(user, input, { updatedAt: new Date() });
+    if (input.status === 'disabled') {
+      this.sessions = this.sessions.filter((session) => session.userId !== id);
+      this.tokens = this.tokens.filter((token) => token.userId !== id);
+    }
     return user;
   }
 
-  async deleteUser(id: number) {
-    const user = await this.requiredUser(id);
-    if (user.role === 'admin' && this.users.filter((item) => item.role === 'admin').length <= 1) {
-      throw Object.assign(new Error('The last administrator cannot be deleted'), { statusCode: 409 });
-    }
+  async revokeUserSessions(id: number, actorId: number) {
+    const user = this.users.find((item) => item.id === id);
+    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    assertUserManagement(this.users.find((item) => item.id === actorId) ?? null, user);
+    if (user.isOwner) throw Object.assign(new Error('The site owner is protected'), { statusCode: 409 });
+    this.sessions = this.sessions.filter((session) => session.userId !== id);
+  }
+
+  private activeAdminCount() {
+    return this.users.filter((item) => item.role === 'admin' && item.status !== 'disabled').length;
+  }
+
+  async deleteUser(id: number, actorId?: number) {
+    const user = this.users.find((item) => item.id === id);
+    if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+    if (actorId !== undefined) assertUserManagement(this.users.find((item) => item.id === actorId) ?? null, user);
+    assertAdminSurvives(user, null, this.activeAdminCount());
     this.auditLogs.forEach((entry) => {
       if (entry.actorUserId === id) entry.actorUserId = null;
     });
     this.users = this.users.filter((user) => user.id !== id);
     this.sites = this.sites.filter((site) => site.userId !== id);
+    this.spaces = this.spaces.filter((space) => space.userId !== id);
+    this.folderShares = this.folderShares.filter((share) => share.userId !== id);
+    this.mobileBookmarkRequests = this.mobileBookmarkRequests.filter((request) => request.userId !== id);
     this.folders = this.folders.filter((folder) => folder.userId !== id);
     this.trashItems = this.trashItems.filter((item) => item.userId !== id);
     const folderIds = new Set(this.folders.map((folder) => folder.id));
@@ -674,8 +783,17 @@ export class MemoryRepository implements Repository {
     return user ? { ...site, user } : null;
   }
 
-  async updateSite(userId: number, input: Partial<SiteRecord>) {
-    let site = await this.getSite(userId);
+  async updateSite(userId: number, input: Partial<SiteRecord>, context?: SpaceContext) {
+    if (context && (context.userId !== userId || this.activeSpace(context).ordinal !== 1)) throw spaceNotFound();
+    let site = this.sites.find((item) => item.userId === userId);
+    if (input.slug && input.slug !== site?.slug) {
+      const slug = input.slug.toLowerCase();
+      if (this.sites.some((item) => item.userId !== userId && item.slug.toLowerCase() === slug) ||
+          this.users.some((item) => item.id !== userId && item.username.toLowerCase() === slug) ||
+          this.spaces.some((item) => item.userId !== userId && item.legacySlug?.toLowerCase() === slug)) {
+        throw Object.assign(new Error('This site address is already in use'), { statusCode: 409 });
+      }
+    }
     if (!site) {
       site = defaultSite(userId, input.slug || `user-${userId}`);
       this.sites.push(site);
@@ -684,41 +802,159 @@ export class MemoryRepository implements Repository {
     return site;
   }
 
-  async listFolders(userId: number) {
-    return this.folders.filter((folder) => folder.userId === userId).sort(sortOrder);
+  private addInitialSpace(userId: number, name: string, isHome: boolean) {
+    const now = new Date();
+    this.spaces.push({ id: this.nextSpaceId++, userId, ordinal: 1, slug: '1', name, visibility: isHome ? 'legacy' : 'private',
+      listed: false, isDefault: true, isHome, appearance: {}, archivedAt: null, createdAt: now, updatedAt: now });
   }
 
-  async getFolder(userId: number, id: number) {
-    return this.folders.find((folder) => folder.userId === userId && folder.id === id) || null;
+  async listSpaces(userId: number) {
+    return this.spaces.filter((space) => space.userId === userId).sort((a, b) => a.ordinal - b.ordinal);
+  }
+
+  async getSpace(scope: SpaceScope) {
+    return this.findActiveSpace(scope) ?? null;
+  }
+
+  async getInitialSpace(userId: number) {
+    return this.spaces.find((space) => space.userId === userId && space.ordinal === 1 && !space.archivedAt) ?? null;
+  }
+
+  async getSpaceByLegacySlug(slug: string) {
+    return this.spaces.find((space) => space.legacySlug === slug) ?? null;
+  }
+
+  async findUserByAddress(address: string) {
+    return this.users.find((user) => user.username.toLowerCase() === address.toLowerCase()) ?? null;
+  }
+
+  async getHomeSpace() {
+    return this.spaces.find((space) => space.isHome && !space.archivedAt && this.users.some((user) => user.id === space.userId && user.isOwner)) ?? null;
+  }
+
+  async createSpace(userId: number, input: { name: string; slug?: string }) {
+    const user = this.users.find((item) => item.id === userId && item.status !== 'disabled');
+    if (!user) throw spaceNotFound();
+    const all = this.spaces.filter((space) => space.userId === userId);
+    if (all.length >= hardLimits.spaces) throw Object.assign(new Error('Space storage limit reached'), { statusCode: 409, code: 'QUOTA_EXCEEDED' });
+    assertQuota(user, this.accessPolicy, 'spaces', all.filter((space) => !space.archivedAt).length, 1);
+    const ordinal = Math.max(0, ...all.map((space) => space.ordinal)) + 1;
+    const slug = input.slug ?? String(ordinal);
+    if (all.some((space) => space.slug === slug)) throw Object.assign(new Error('Space address is already in use'), { statusCode: 409 });
+    const now = new Date();
+    const space: SpaceRecord = { id: this.nextSpaceId++, userId, ordinal, slug, name: input.name, visibility: 'private',
+      listed: false, isDefault: false, isHome: false, appearance: {}, archivedAt: null, createdAt: now, updatedAt: now };
+    this.spaces.push(space);
+    return space;
+  }
+
+  async updateSpace(context: SpaceContext, patch: SpacePatch) {
+    const space = this.spaces.find((item) => item.id === context.spaceId && item.userId === context.userId);
+    const user = this.users.find((item) => item.id === context.userId && item.status !== 'disabled');
+    if (!space || !user) throw spaceNotFound();
+    assertSpacePatch(space, patch, user);
+    if (space.archivedAt && patch.archived === false) {
+      assertQuota(user, this.accessPolicy, 'spaces', this.spaces.filter((item) => item.userId === context.userId && !item.archivedAt).length, 1);
+    }
+    for (const other of this.spaces) {
+      if (other === space || other.userId !== space.userId) continue;
+      if (patch.makeDefault) other.isDefault = false;
+      if (patch.makeHome) other.isHome = false;
+    }
+    return Object.assign(space, spaceChanges(space, patch), { updatedAt: new Date() });
+  }
+
+  async updateSpaceAppearance(context: SpaceContext, appearance: SpaceRecord['appearance']) {
+    const space = this.activeSpace(context);
+    space.appearance = { ...space.appearance, ...appearance };
+    space.updatedAt = new Date();
+    return space;
+  }
+
+  private findActiveSpace(scope: SpaceScope, original = false) {
+    return this.spaces.find((space) => !space.archivedAt && this.users.some((user) => user.id === space.userId && user.status !== 'disabled') && (typeof scope === 'number'
+      ? space.userId === scope && (original ? space.ordinal === 1 : space.isDefault)
+      : space.userId === scope.userId && space.id === scope.spaceId));
+  }
+
+  private activeSpace(scope: SpaceScope) {
+    const space = this.findActiveSpace(scope, true);
+    if (!space) throw spaceNotFound();
+    return space;
+  }
+
+  private belongsToSpace(row: { userId: number; spaceId?: number }, space: SpaceRecord) {
+    return row.userId === space.userId && (row.spaceId === undefined ? space.ordinal === 1 : row.spaceId === space.id);
+  }
+
+  private checkQuota(space: SpaceRecord, key: 'folders' | 'bookmarks' | 'batch', added: number) {
+    const user = this.users.find((item) => item.id === space.userId && item.status !== 'disabled');
+    if (!user) throw spaceNotFound();
+    const folderIds = new Set(this.folders.filter((folder) => this.belongsToSpace(folder, space)).map((folder) => folder.id));
+    const used = key === 'folders' ? folderIds.size : key === 'bookmarks' ? this.links.filter((link) => folderIds.has(link.folderId)).length : 0;
+    assertQuota(user, this.accessPolicy, key, used, added);
+  }
+
+  async listFolders(scope: SpaceScope) {
+    const context = this.activeSpace(scope);
+    return this.folders.filter((folder) => this.belongsToSpace(folder, context)).sort(sortOrder);
+  }
+
+  async getFolder(scope: SpaceScope, id: number) {
+    const context = this.activeSpace(scope);
+    return this.folders.find((folder) => this.belongsToSpace(folder, context) && folder.id === id) || null;
   }
 
   async createFolder(input: Omit<FolderRecord, 'id' | 'createdAt' | 'updatedAt'>) {
+    const space = this.activeSpace(input.spaceId === undefined ? input.userId : { userId: input.userId, spaceId: input.spaceId });
+    if (input.parentId && !this.folders.some((folder) => folder.id === input.parentId && this.belongsToSpace(folder, space))) {
+      throw Object.assign(new Error('Parent folder not found'), { statusCode: 400 });
+    }
+    this.checkQuota(space, 'folders', 1);
+    return this.insertFolder({ ...input, ...spaceContext(space) });
+  }
+
+  private insertFolder(input: Omit<FolderRecord, 'id' | 'createdAt' | 'updatedAt'>) {
     const now = new Date();
-    const folder = { ...input, id: nextId(this.folders), createdAt: now, updatedAt: now };
+    const folder = { ...input, id: this.nextFolderId++, createdAt: now, updatedAt: now };
     this.folders.push(folder);
     return folder;
   }
 
-  async updateFolder(userId: number, id: number, input: Partial<FolderRecord>) {
-    const folder = await this.requiredFolder(userId, id);
-    Object.assign(folder, input, { updatedAt: new Date() });
+  async updateFolder(scope: SpaceScope, id: number, input: Partial<FolderRecord>) {
+    const space = this.activeSpace(scope);
+    const folders = new Map(this.folders.filter((folder) => this.belongsToSpace(folder, space)).map((folder) => [folder.id, folder]));
+    const folder = folders.get(id);
+    if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+    const { id: _id, userId: _owner, spaceId: _space, isInbox: _inbox, ...changes } = input;
+    if (folder.isInbox) delete changes.visibility;
+    const seen = new Set([id]);
+    for (let parentId = changes.parentId; parentId; ) {
+      const parent = folders.get(parentId);
+      if (!parent || seen.has(parentId)) throw Object.assign(new Error('Invalid folder hierarchy'), { statusCode: 400 });
+      seen.add(parentId);
+      parentId = parent.parentId;
+    }
+    Object.assign(folder, changes, { updatedAt: new Date() });
     return folder;
   }
 
-  async reorderFolders(userId: number, ids: number[]) {
-    const folders = await this.listFolders(userId);
+  async reorderFolders(scope: SpaceScope, ids: number[]) {
+    const folders = await this.listFolders(scope);
     const byId = new Map(folders.map((folder) => [folder.id, folder]));
     if (ids.some((id) => !byId.has(id))) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
     const now = new Date();
     ids.forEach((id, index) => Object.assign(byId.get(id)!, { sortOrder: (ids.length - index) * 10, updatedAt: now }));
   }
 
-  async deleteFolder(userId: number, id: number) {
-    await this.deleteFolders(userId, [id]);
+  async deleteFolder(scope: SpaceScope, id: number) {
+    await this.deleteFolders(scope, [id]);
   }
 
-  async deleteFolders(userId: number, rootIds: number[]) {
-    const all = await this.listFolders(userId);
+  async deleteFolders(scope: SpaceScope, rootIds: number[]) {
+    const context = this.activeSpace(scope);
+    const all = await this.listFolders(scope);
+    assertOwnedIds(rootIds, all.filter((folder) => rootIds.includes(folder.id)).map((folder) => folder.id), 'Folder');
     const roots = topLevelFolderIds(all, rootIds);
     const ids = new Set<number>();
     for (const rootId of roots) {
@@ -729,7 +965,7 @@ export class MemoryRepository implements Repository {
       const links = this.links.filter((link) => folderIds.has(link.folderId));
       this.trashItems.unshift({
         id: randomUUID(),
-        userId,
+        ...spaceContext(context),
         kind: root.parentId ? 'folder' : 'notab',
         entityId: root.id,
         label: root.name,
@@ -739,63 +975,80 @@ export class MemoryRepository implements Repository {
       folderIds.forEach((folderId) => ids.add(folderId));
     }
     this.folders = this.folders.filter((folder) => !ids.has(folder.id));
+    this.folderShares = this.folderShares.filter((share) => !ids.has(share.folderId));
     this.links = this.links.filter((link) => !ids.has(link.folderId));
   }
 
-  async importBookmarkPlan(userId: number, plan: BookmarkImportPlan) {
-    const folders = [...this.folders];
-    const links = [...this.links];
+  async importBookmarkPlan(scope: SpaceScope, plan: BookmarkImportPlan) {
+    const context = this.activeSpace(scope);
+    const existing = new Set(this.links.filter((link) => this.folders.some((folder) => folder.id === link.folderId && this.belongsToSpace(folder, context))).map((link) => link.url.toLowerCase()));
+    const links = plan.links.filter((link) => {
+      if (existing.has(link.url.toLowerCase())) return false;
+      existing.add(link.url.toLowerCase());
+      return true;
+    });
+    const scopedFolders = this.folders.filter((folder) => this.belongsToSpace(folder, context));
+    const known = new Set<string>();
+    for (const folder of plan.folders) {
+      if (folder.parentKey && !known.has(folder.parentKey)) throw new Error('Import parent is missing');
+      known.add(folder.key);
+    }
+    for (const link of plan.links) {
+      if (link.folderKey ? !known.has(link.folderKey) : !scopedFolders.some((folder) => folder.id === link.folderId)) {
+        throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+      }
+    }
+    this.checkQuota(context, 'folders', plan.folders.length);
+    this.checkQuota(context, 'bookmarks', links.length);
+    const initialFolderCount = this.folders.length;
+    const initialLinkCount = this.links.length;
     try {
       const idByKey = new Map<string, number>();
       for (const item of plan.folders) {
-        const parentId = item.parentKey ? idByKey.get(item.parentKey) : null;
-        if (parentId === undefined) throw new Error(`Import folder ${item.parentKey} is not created before its children`);
-        const folder = await this.createFolder({ userId, parentId, name: item.name, icon: item.icon, description: '', sortOrder: item.sortOrder, passwordHash: null, passwordHint: null });
+        const folder = this.insertFolder({ ...spaceContext(context), parentId: item.parentKey ? idByKey.get(item.parentKey) : null, name: item.name, icon: item.icon, description: '', sortOrder: item.sortOrder });
         idByKey.set(item.key, folder.id);
       }
-      for (const item of plan.links) {
-        await this.createLink({ ...importLinkFields(item), folderId: resolveImportFolderId(item, idByKey) });
-      }
+      for (const item of links) this.insertLink({ ...importLinkFields(item), folderId: resolveImportFolderId(item, idByKey) });
     } catch (error) {
-      this.folders = folders;
-      this.links = links;
+      this.folders.length = initialFolderCount;
+      this.links.length = initialLinkCount;
       throw error;
     }
-    return { folders: plan.folders.length, links: plan.links.length };
+    return { folders: plan.folders.length, links: links.length };
   }
 
-  async listLinks(userId: number) {
-    const folderIds = new Set((await this.listFolders(userId)).map((folder) => folder.id));
+  async listLinks(scope: SpaceScope) {
+    const folderIds = new Set((await this.listFolders(scope)).map((folder) => folder.id));
     return this.links.filter((link) => folderIds.has(link.folderId)).sort(sortOrder);
   }
 
-  async getLink(userId: number, id: number) {
+  async getLink(scope: SpaceScope, id: number) {
     const link = this.links.find((item) => item.id === id);
-    return link && await this.getFolder(userId, link.folderId) ? link : null;
+    return link && await this.getFolder(scope, link.folderId) ? link : null;
   }
 
-  async getLinksByIds(userId: number, ids: number[]) {
+  async getLinksByIds(scope: SpaceScope, ids: number[]) {
     if (!ids.length) return [];
     const wanted = new Set(ids);
-    const folderIds = new Set((await this.listFolders(userId)).map((folder) => folder.id));
+    const folderIds = new Set((await this.listFolders(scope)).map((folder) => folder.id));
     return this.links.filter((link) => wanted.has(link.id) && folderIds.has(link.folderId)).sort(sortOrder);
   }
 
-  async listFolderLinks(userId: number, folderId: number) {
-    if (!await this.getFolder(userId, folderId)) return [];
+  async listFolderLinks(scope: SpaceScope, folderId: number) {
+    if (!await this.getFolder(scope, folderId)) return [];
     return this.links.filter((link) => link.folderId === folderId).sort(sortOrder);
   }
 
-  async findLinkByUrl(userId: number, url: string) {
-    return (await this.listLinks(userId)).filter((link) => link.url === url).sort((a, b) => a.id - b.id)[0] || null;
+  async findLinkByUrl(scope: SpaceScope, url: string) {
+    return (await this.listLinks(scope)).filter((link) => link.url === url).sort((a, b) => a.id - b.id)[0] || null;
   }
 
-  async searchLinks(userId: number, query: string, options: LinkSearchOptions) {
+  async searchLinks(scope: SpaceScope, query: string, options: LinkSearchOptions) {
     const terms = linkSearchTerms(query);
     if (!terms.length) return [];
     const phrase = query.trim().toLowerCase();
     const allowed = options.folderIds ? new Set(options.folderIds) : null;
-    return (await this.listLinks(userId))
+    return (await this.listLinks(scope))
       .filter((link) => !allowed || allowed.has(link.folderId))
       .filter((link) => options.tag === undefined || (link.tags || []).includes(options.tag))
       .filter((link) => {
@@ -814,33 +1067,67 @@ export class MemoryRepository implements Repository {
       .slice(0, options.limit);
   }
 
-  async listTags(userId: number) {
+  async listTags(scope: SpaceScope) {
     const counts = new Map<string, number>();
-    for (const link of await this.listLinks(userId)) {
+    for (const link of await this.listLinks(scope)) {
       for (const tag of link.tags || []) counts.set(tag, (counts.get(tag) || 0) + 1);
     }
     return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
 
-  async listLinksWithTag(userId: number, tag: string) {
-    return (await this.listLinks(userId)).filter((link) => link.tags?.includes(tag));
+  async listLinksWithTag(scope: SpaceScope, tag: string) {
+    return (await this.listLinks(scope)).filter((link) => link.tags?.includes(tag));
   }
 
   async createLink(input: Omit<LinkRecord, 'id' | 'createdAt' | 'updatedAt'>) {
+    const folder = this.folders.find((item) => item.id === input.folderId);
+    if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+    const scope = folder.spaceId === undefined ? folder.userId : { userId: folder.userId, spaceId: folder.spaceId };
+    return (await this.saveBookmark(scope, { folderId: input.folderId, link: input, allowDuplicate: true })).link;
+  }
+
+  async saveBookmark(scope: SpaceScope, input: BookmarkSaveInput) {
+    return this.saveInSpace(this.activeSpace(scope), input);
+  }
+
+  private saveInSpace(context: SpaceRecord, input: BookmarkSaveInput) {
+    const folders = this.folders.filter((folder) => this.belongsToSpace(folder, context));
+    let folder = input.folderId ? folders.find((item) => item.id === input.folderId) : undefined;
+    if (input.folderId && !folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+    if (!input.allowDuplicate) {
+      const folderIds = new Set(folders.map((item) => item.id));
+      const existing = this.links.filter((item) => folderIds.has(item.folderId) && item.url === input.link.url).sort((a, b) => a.id - b.id)[0];
+      if (existing) return { link: existing, existing: true };
+    }
+    this.checkQuota(context, 'bookmarks', 1);
+    if (!folder) {
+      folder = input.folderName ? folders.find((item) => !item.parentId && item.name === input.folderName && !item.isInbox)
+        : folders.find((item) => item.isInbox);
+      if (!folder) {
+        this.checkQuota(context, 'folders', 1);
+        folder = this.insertFolder({ ...spaceContext(context), parentId: null, name: input.folderName || '收件箱', sortOrder: 0, visibility: 'private', isInbox: !input.folderName });
+      }
+    }
+    return { link: this.insertLink({ ...input.link, folderId: folder.id }), existing: false };
+  }
+
+  private insertLink(input: Omit<LinkRecord, 'id' | 'createdAt' | 'updatedAt'>) {
     const now = new Date();
-    const link = { ...input, healthCheckEnabled: input.healthCheckEnabled ?? true, clickCount: input.clickCount ?? 0, id: nextId(this.links), createdAt: now, updatedAt: now };
+    const link = { ...input, healthCheckEnabled: input.healthCheckEnabled ?? true, clickCount: input.clickCount ?? 0, id: this.nextLinkId++, createdAt: now, updatedAt: now };
     this.links.push(link);
     return link;
   }
 
-  async updateLink(userId: number, id: number, input: Partial<LinkRecord>) {
-    const link = await this.requiredLink(userId, id);
-    Object.assign(link, input, { updatedAt: new Date() });
+  async updateLink(scope: SpaceScope, id: number, input: Partial<LinkRecord>) {
+    const link = await this.requiredLink(scope, id);
+    if (input.folderId !== undefined) await this.requiredFolder(scope, input.folderId);
+    const { id: _id, ...changes } = input;
+    Object.assign(link, changes, { updatedAt: new Date() });
     return link;
   }
 
-  async updateLinkHealth(userId: number, updates: LinkHealthUpdate[]) {
-    const links = await this.listLinks(userId);
+  async updateLinkHealth(scope: SpaceScope, updates: LinkHealthUpdate[]) {
+    const links = await this.listLinks(scope);
     const byId = new Map(links.map((link) => [link.id, link]));
     for (const update of updates) {
       // A check may finish after the bookmark was deleted, edited or ignored.
@@ -856,28 +1143,28 @@ export class MemoryRepository implements Repository {
     }
   }
 
-  async recordLinkClick(userId: number, id: number) {
-    const link = (await this.listLinks(userId)).find((item) => item.id === id);
+  async recordLinkClick(scope: SpaceScope, id: number) {
+    const link = (await this.listLinks(scope)).find((item) => item.id === id);
     if (!link) return false;
     link.clickCount = (link.clickCount || 0) + 1;
     link.lastClickedAt = new Date();
     return true;
   }
 
-  async reorderLinks(userId: number, ids: number[]) {
-    const links = await this.listLinks(userId);
+  async reorderLinks(scope: SpaceScope, ids: number[]) {
+    const links = await this.listLinks(scope);
     const byId = new Map(links.map((link) => [link.id, link]));
     if (ids.some((id) => !byId.has(id))) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     const now = new Date();
     ids.forEach((id, index) => Object.assign(byId.get(id)!, { sortOrder: (ids.length - index) * 10, updatedAt: now }));
   }
 
-  async moveLink(userId: number, id: number, targetFolderId: number, sourceIds: number[], targetIds: number[]) {
-    const link = await this.requiredLink(userId, id);
-    await this.requiredFolder(userId, targetFolderId);
+  async moveLink(scope: SpaceScope, id: number, targetFolderId: number, sourceIds: number[], targetIds: number[]) {
+    const link = await this.requiredLink(scope, id);
+    await this.requiredFolder(scope, targetFolderId);
     if (link.folderId === targetFolderId) throw Object.assign(new Error('Bookmark already belongs to target folder'), { statusCode: 400 });
 
-    const links = await this.listLinks(userId);
+    const links = await this.listLinks(scope);
     const expectedSourceIds = links.filter((item) => item.folderId === link.folderId && item.id !== id).map((item) => item.id);
     const expectedTargetIds = [...links.filter((item) => item.folderId === targetFolderId).map((item) => item.id), id];
     assertExactIds(sourceIds, expectedSourceIds);
@@ -891,16 +1178,35 @@ export class MemoryRepository implements Repository {
     return link;
   }
 
-  async deleteLink(userId: number, id: number) {
-    await this.deleteLinks(userId, [id]);
+  async bulkMoveLinks(scope: SpaceScope, ids: number[], folderId: number, sortOrders: number[]) {
+    const context = this.activeSpace(scope);
+    if (!this.folders.some((folder) => folder.id === folderId && this.belongsToSpace(folder, context))) {
+      throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+    }
+    const folderIds = new Set(this.folders.filter((folder) => this.belongsToSpace(folder, context)).map((folder) => folder.id));
+    const byId = new Map(this.links.filter((link) => ids.includes(link.id) && folderIds.has(link.folderId)).map((link) => [link.id, link]));
+    assertOwnedIds(ids, [...byId.keys()], 'Link');
+    this.checkQuota(context, 'batch', ids.length);
+    ids.forEach((id, index) => Object.assign(byId.get(id)!, { folderId, sortOrder: sortOrders[index], updatedAt: new Date() }));
   }
 
-  async deleteLinks(userId: number, ids: number[]) {
-    const owned = await this.getLinksByIds(userId, ids);
+  async deleteLink(scope: SpaceScope, id: number) {
+    await this.trashLinks(scope, [id], false);
+  }
+
+  async deleteLinks(scope: SpaceScope, ids: number[]) {
+    await this.trashLinks(scope, ids, true);
+  }
+
+  private async trashLinks(scope: SpaceScope, ids: number[], batch: boolean) {
+    const context = this.activeSpace(scope);
+    const owned = await this.getLinksByIds(scope, ids);
+    assertOwnedIds(ids, owned.map((link) => link.id), 'Link');
+    if (batch) this.checkQuota(context, 'batch', ids.length);
     for (const link of owned) {
       this.trashItems.unshift({
         id: randomUUID(),
-        userId,
+        ...spaceContext(context),
         kind: 'bookmark',
         entityId: link.id,
         label: link.name,
@@ -912,10 +1218,11 @@ export class MemoryRepository implements Repository {
     this.links = this.links.filter((item) => !deletedIds.has(item.id));
   }
 
-  async listTrashItems(userId: number, options: TrashListOptions) {
+  async listTrashItems(scope: SpaceScope, options: TrashListOptions) {
+    const context = this.activeSpace(scope);
     const after = options.cursor ? decodeTrashCursor(options.cursor) : null;
     const owned = this.trashItems
-      .filter((item) => item.userId === userId)
+      .filter((item) => this.belongsToSpace(item, context))
       .sort((left, right) => right.deletedAt.getTime() - left.deletedAt.getTime() || (right.id < left.id ? -1 : right.id > left.id ? 1 : 0));
     const rows = owned
       .filter((item) => !after || item.deletedAt < after.deletedAt || (item.deletedAt.getTime() === after.deletedAt.getTime() && item.id < after.id))
@@ -924,40 +1231,54 @@ export class MemoryRepository implements Repository {
     return trashPage(rows, options.limit, owned.length);
   }
 
-  async restoreTrashItem(userId: number, id: string) {
-    const item = this.trashItems.find((entry) => entry.userId === userId && entry.id === id);
+  async restoreTrashItem(scope: SpaceScope, id: string) {
+    const context = this.activeSpace(scope);
+    const item = this.trashItems.find((entry) => this.belongsToSpace(entry, context) && entry.id === id);
     if (!item) throw Object.assign(new Error('Trash item not found'), { statusCode: 404 });
     if (item.kind === 'bookmark') {
       const link = reviveLinkRecord((item.payload as { link?: unknown }).link);
-      if (!await this.getFolder(userId, link.folderId)) throw Object.assign(new Error('Restore the original folder first'), { statusCode: 409 });
+      if (!await this.getFolder(scope, link.folderId)) throw Object.assign(new Error('Restore the original folder first'), { statusCode: 409 });
       if (this.links.some((entry) => entry.id === link.id)) throw Object.assign(new Error('Bookmark already exists'), { statusCode: 409 });
+      this.checkQuota(context, 'bookmarks', 1);
       this.links.push(link);
     } else {
       const folders = reviveFolderRecords((item.payload as { folders?: unknown }).folders);
       const links = reviveLinkRecords((item.payload as { links?: unknown }).links);
       const root = folders.find((folder) => folder.id === item.entityId);
       if (!root) throw Object.assign(new Error('Invalid trash snapshot'), { statusCode: 409 });
-      if (root.parentId && !await this.getFolder(userId, root.parentId)) throw Object.assign(new Error('Restore the parent NoTab first'), { statusCode: 409 });
+      if (root.parentId && !await this.getFolder(scope, root.parentId)) throw Object.assign(new Error('Restore the parent NoTab first'), { statusCode: 409 });
       if (folders.some((folder) => this.folders.some((entry) => entry.id === folder.id))) throw Object.assign(new Error('Folder already exists'), { statusCode: 409 });
       if (links.some((link) => this.links.some((entry) => entry.id === link.id))) throw Object.assign(new Error('Bookmark already exists'), { statusCode: 409 });
-      this.folders.push(...folders);
+      if (folders.some((folder) => !this.belongsToSpace(folder, context)) ||
+          links.some((link) => !folders.some((folder) => folder.id === link.folderId))) {
+        throw Object.assign(new Error('Invalid trash snapshot'), { statusCode: 409 });
+      }
+      if (folders.some((folder) => folder.isInbox) && this.folders.some((folder) => folder.isInbox && this.belongsToSpace(folder, context))) {
+        throw Object.assign(new Error('An inbox already exists'), { statusCode: 409 });
+      }
+      this.checkQuota(context, 'folders', folders.length);
+      this.checkQuota(context, 'bookmarks', links.length);
+      this.activeSpace(spaceContext(context));
+      this.folders.push(...folders.map((folder) => ({ ...folder, ...spaceContext(context) })));
       this.links.push(...links);
     }
     this.trashItems = this.trashItems.filter((entry) => entry.id !== item.id);
     return item;
   }
 
-  async permanentlyDeleteTrashItem(userId: number, id: string) {
-    const item = this.trashItems.find((entry) => entry.userId === userId && entry.id === id);
+  async permanentlyDeleteTrashItem(scope: SpaceScope, id: string) {
+    const context = this.activeSpace(scope);
+    const item = this.trashItems.find((entry) => this.belongsToSpace(entry, context) && entry.id === id);
     if (!item) throw Object.assign(new Error('Trash item not found'), { statusCode: 404 });
     this.trashItems = this.trashItems.filter((entry) => entry !== item);
     const { payload: _payload, ...summary } = item;
     return summary;
   }
 
-  async emptyTrash(userId: number) {
-    const count = this.trashItems.filter((item) => item.userId === userId).length;
-    this.trashItems = this.trashItems.filter((item) => item.userId !== userId);
+  async emptyTrash(scope: SpaceScope) {
+    const context = this.activeSpace(scope);
+    const count = this.trashItems.filter((item) => this.belongsToSpace(item, context)).length;
+    this.trashItems = this.trashItems.filter((item) => !this.belongsToSpace(item, context));
     return count;
   }
 
@@ -967,15 +1288,18 @@ export class MemoryRepository implements Repository {
     return before - this.trashItems.length;
   }
 
-  async listFolderShares(userId: number, folderId?: number) {
-    const folderIds = new Set((await this.listFolders(userId)).map((folder) => folder.id));
+  async listFolderShares(scope: SpaceScope, folderId?: number) {
+    const context = this.activeSpace(scope);
+    const folderIds = new Set((await this.listFolders(scope)).map((folder) => folder.id));
     return this.folderShares
-      .filter((share) => share.userId === userId && folderIds.has(share.folderId) && (folderId === undefined || share.folderId === folderId))
+      .filter((share) => this.belongsToSpace(share, context) && folderIds.has(share.folderId) && (folderId === undefined || share.folderId === folderId))
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id);
   }
 
   async createFolderShare(input: Omit<FolderShareRecord, 'id' | 'viewCount' | 'lastViewedAt' | 'createdAt'>) {
-    const share: FolderShareRecord = { ...input, id: nextId(this.folderShares), viewCount: 0, lastViewedAt: null, createdAt: new Date() };
+    const context = this.activeSpace(input.spaceId === undefined ? input.userId : { userId: input.userId, spaceId: input.spaceId });
+    await this.requiredFolder(spaceContext(context), input.folderId);
+    const share: FolderShareRecord = { ...input, ...spaceContext(context), id: nextId(this.folderShares), viewCount: 0, lastViewedAt: null, createdAt: new Date() };
     this.folderShares.push(share);
     return share;
   }
@@ -983,7 +1307,8 @@ export class MemoryRepository implements Repository {
   async findFolderShareByHash(tokenHash: string) {
     const share = this.folderShares.find((item) => item.tokenHash === tokenHash);
     if (!share || !this.folders.some((folder) => folder.id === share.folderId && folder.userId === share.userId)) return null;
-    return share;
+    const space = this.spaces.find((item) => item.userId === share.userId && item.id === share.spaceId && !item.archivedAt);
+    return space && this.users.some((item) => item.id === space.userId && item.status !== 'disabled') ? share : null;
   }
 
   async recordFolderShareView(id: number) {
@@ -991,9 +1316,10 @@ export class MemoryRepository implements Repository {
     if (share) Object.assign(share, { viewCount: share.viewCount + 1, lastViewedAt: new Date() });
   }
 
-  async deleteFolderShare(userId: number, id: number) {
+  async deleteFolderShare(scope: SpaceScope, id: number) {
+    const context = this.activeSpace(scope);
     const before = this.folderShares.length;
-    this.folderShares = this.folderShares.filter((share) => !(share.userId === userId && share.id === id));
+    this.folderShares = this.folderShares.filter((share) => !(this.belongsToSpace(share, context) && share.id === id));
     return this.folderShares.length < before;
   }
 
@@ -1001,11 +1327,12 @@ export class MemoryRepository implements Repository {
     return this.tokens.filter((token) => token.userId === userId);
   }
 
-  async createToken(userId: number, name: string, expiresAt?: Date | null, scopes: string[] = []) {
+  async createToken(scope: SpaceScope, name: string, expiresAt?: Date | null, scopes: string[] = []) {
+    const context = this.activeSpace(scope);
     const token = generateApiToken();
     const record = {
       id: nextId(this.tokens),
-      userId,
+      ...spaceContext(context),
       tokenHash: hashApiToken(token),
       tokenPrefix: token.slice(0, 10),
       name,
@@ -1020,9 +1347,9 @@ export class MemoryRepository implements Repository {
   async findToken(token: string) {
     const tokenHash = hashApiToken(token);
     const record = this.tokens.find((item) => item.tokenHash === tokenHash && (!item.expiresAt || item.expiresAt > new Date()));
-    if (!record) return null;
+    if (!record || !this.spaces.some((space) => this.belongsToSpace(record, space) && !space.archivedAt)) return null;
     const user = await this.findUserById(record.userId);
-    return user ? { ...record, user } : null;
+    return user && user.status !== 'disabled' ? { ...record, user } : null;
   }
 
   async touchToken(id: number) {
@@ -1041,7 +1368,10 @@ export class MemoryRepository implements Repository {
     this.tokens = this.tokens.filter((token) => !(token.userId === userId && token.id === id));
   }
 
-  async createSession(userId: number, input: { userAgent?: string | null; ipAddress?: string | null; expiresAt: Date }) {
+  async createSession(userId: number, input: { userAgent?: string | null; ipAddress?: string | null; expiresAt: Date; method?: LoginMethod }) {
+    if (input.method) assertLoginMethod(this.config, input.method);
+    const user = this.users.find((item) => item.id === userId);
+    if (!user || user.status === 'disabled') throw Object.assign(new Error('Authentication required'), { statusCode: 401 });
     const token = generateSessionToken();
     const now = new Date();
     const record: AuthSessionRecord = {
@@ -1063,7 +1393,7 @@ export class MemoryRepository implements Repository {
     const record = this.sessions.find((session) => session.tokenHash === tokenHash && session.expiresAt > new Date());
     if (!record) return null;
     const user = await this.findUserById(record.userId);
-    return user ? { ...record, user } : null;
+    return user && user.status !== 'disabled' ? { ...record, user } : null;
   }
 
   async listSessions(userId: number) {
@@ -1091,7 +1421,7 @@ export class MemoryRepository implements Repository {
     const passkey = this.passkeys.find((item) => item.id === id);
     if (!passkey) return null;
     const user = await this.findUserById(passkey.userId);
-    return user ? { ...passkey, user } : null;
+    return user && user.status !== 'disabled' ? { ...passkey, user } : null;
   }
 
   async createPasskey(input: Omit<PasskeyCredentialRecord, 'createdAt' | 'lastUsedAt'>) {
@@ -1109,6 +1439,11 @@ export class MemoryRepository implements Repository {
   }
 
   async deletePasskey(userId: number, id: string) {
+    const owner = this.users.find((user) => user.isOwner && user.id === userId);
+    if (owner) {
+      const remaining = this.passkeys.filter((key) => key.userId === userId && key.id !== id && key.lastUsedAt).length;
+      assertOwnerLogin(effectiveLoginMethods(this.config), ownerLoginAvailability(owner, remaining));
+    }
     this.passkeys = this.passkeys.filter((passkey) => !(passkey.userId === userId && passkey.id === id));
   }
 
@@ -1133,21 +1468,27 @@ export class MemoryRepository implements Repository {
       displayName: 'NoNo Admin',
       passwordHash: '',
       role: 'admin',
+      isOwner: true,
       createdAt: now,
       updatedAt: now,
     };
     this.users = [user];
     this.sites = [defaultSite(1, 'admin')];
+    this.spaces = [];
+    this.nextSpaceId = 1;
+    this.addInitialSpace(1, 'NoNo', true);
     this.folders = [
-      { id: 1, userId: 1, parentId: null, name: '常用工具', icon: 'star', description: '', sortOrder: 100, createdAt: now, updatedAt: now },
-      { id: 2, userId: 1, parentId: null, name: '开发资源', icon: 'code', description: '', sortOrder: 90, createdAt: now, updatedAt: now },
-      { id: 3, userId: 1, parentId: null, name: 'AI 工具', icon: 'sparkles', description: '', sortOrder: 80, createdAt: now, updatedAt: now },
+      { id: 1, userId: 1, spaceId: this.spaces[0].id, parentId: null, name: '常用工具', icon: 'star', description: '', sortOrder: 100, createdAt: now, updatedAt: now },
+      { id: 2, userId: 1, spaceId: this.spaces[0].id, parentId: null, name: '开发资源', icon: 'code', description: '', sortOrder: 90, createdAt: now, updatedAt: now },
+      { id: 3, userId: 1, spaceId: this.spaces[0].id, parentId: null, name: 'AI 工具', icon: 'sparkles', description: '', sortOrder: 80, createdAt: now, updatedAt: now },
     ];
+    this.nextFolderId = nextId(this.folders);
     this.links = [
       { id: 1, folderId: 1, name: 'GitHub', url: 'https://github.com/', icon: 'github', description: '', sortOrder: 100, createdAt: now, updatedAt: now },
       { id: 2, folderId: 1, name: 'MDN', url: 'https://developer.mozilla.org/', icon: 'book', description: '', sortOrder: 90, createdAt: now, updatedAt: now },
       { id: 3, folderId: 3, name: 'ChatGPT', url: 'https://chatgpt.com/', icon: 'message', description: '', sortOrder: 100, createdAt: now, updatedAt: now },
     ];
+    this.nextLinkId = nextId(this.links);
   }
 
   private async requiredUser(id: number) {
@@ -1156,14 +1497,14 @@ export class MemoryRepository implements Repository {
     return user;
   }
 
-  private async requiredFolder(userId: number, id: number) {
-    const folder = await this.getFolder(userId, id);
+  private async requiredFolder(scope: SpaceScope, id: number) {
+    const folder = await this.getFolder(scope, id);
     if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
     return folder;
   }
 
-  private async requiredLink(userId: number, id: number) {
-    const link = await this.getLink(userId, id);
+  private async requiredLink(scope: SpaceScope, id: number) {
+    const link = await this.getLink(scope, id);
     if (!link) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     return link;
   }

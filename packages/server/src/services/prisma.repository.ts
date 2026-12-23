@@ -1,13 +1,34 @@
-import type { PrismaClient } from '../generated/prisma/client.js';
+import { assertLoginMethod, assertOwnerLogin, effectiveLoginMethods, ownerLoginAvailability, registrationIsOpen } from './login-policy.service.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { createPrismaClient } from './prisma-client.js';
-import type { MobileBookmarkOutcome, Repository, SiteRecord } from './repository.js';
-import { LINK_ISSUE_STATUSES, decodeTrashCursor, defaultSite, importLinkFields, linkSearchTerms, resolveImportFolderId, trashPage } from './repository.js';
+import type { BookmarkSaveInput, MobileBookmarkOutcome, Repository, SiteRecord } from './repository.js';
+import { LINK_ISSUE_STATUSES, decodeTrashCursor, defaultSite, importLinkFields, linkSearchTerms, privateAuditResources, resolveImportFolderId, trashPage } from './repository.js';
+import { assertAdminSurvives, assertUserManagement, defaultAccessPolicy, hardLimits, type AccessPolicy } from './access-policy.service.js';
+import { assertOwnedIds, assertQuota, assertSpacePatch, spaceChanges, spaceContext, spaceNotFound, type SpaceContext, type SpaceRecord, type SpaceScope } from './space.service.js';
+import type { UserRecord } from './repository.js';
 import { generateApiToken, generateSessionToken, hashApiToken, hashSessionToken } from '../utils/crypto.js';
 
 const IMPORT_LINK_CHUNK = 1000;
-const TRASH_SUMMARY_SELECT = { id: true, userId: true, kind: true, entityId: true, label: true, deletedAt: true } as const;
+const TRASH_SUMMARY_SELECT = { id: true, userId: true, spaceId: true, kind: true, entityId: true, label: true, deletedAt: true } as const;
+
+async function lockUserManagement(transaction: Prisma.TransactionClient) {
+  await transaction.$queryRawUnsafe('SELECT pg_advisory_xact_lock(1313820239)::text');
+}
+
+async function managementUser(transaction: Prisma.TransactionClient, id: number) {
+  const user = await transaction.user.findUnique({ where: { id } });
+  if (!user) throw Object.assign(new Error('User not found'), { statusCode: 404 });
+  return user as unknown as UserRecord;
+}
 
 export function createPrismaRepository(prisma: PrismaClient = createPrismaClient()): Repository {
+  async function inSpace<T>(scope: SpaceScope, operation: (tx: Prisma.TransactionClient, context: SpaceContext) => Promise<T>, options?: { maxWait: number; timeout: number }) {
+    return prisma.$transaction(async (tx) => {
+      await lockSpaces(tx, typeof scope === 'number' ? scope : scope.userId);
+      return operation(tx, await activeSpaceContext(tx, scope));
+    }, options);
+  }
+
   return {
     async getConfig() {
       return (await prisma.appConfig.upsert({
@@ -15,6 +36,20 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         update: {},
         create: { id: 1, allowRegistration: process.env.ALLOW_REGISTRATION === 'true', defaultRole: 'user', settings: {} },
       })) as any;
+    },
+    async getAccessPolicy() {
+      const config = await prisma.appConfig.findUnique({ where: { id: 1 }, select: { accessPolicy: true } });
+      return (config?.accessPolicy as AccessPolicy | null | undefined) ?? defaultAccessPolicy();
+    },
+    async updateAccessPolicy(update) {
+      return prisma.$transaction(async (transaction) => {
+        await lockUserManagement(transaction);
+        const config = await transaction.appConfig.findUnique({ where: { id: 1 }, select: { accessPolicy: true } });
+        const policy = update((config?.accessPolicy as AccessPolicy | null | undefined) ?? defaultAccessPolicy());
+        const data = { accessPolicy: policy as Prisma.InputJsonValue };
+        await transaction.appConfig.upsert({ where: { id: 1 }, update: data, create: { id: 1, ...data } });
+        return policy;
+      });
     },
     async updateConfig(input) {
       return (await prisma.appConfig.upsert({
@@ -27,6 +62,15 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
           settings: (input.settings || {}) as any,
         },
       })) as any;
+    },
+    async updateLoginMethods(ownerId, methods) {
+      await prisma.$transaction(async (tx) => {
+        await lockUserManagement(tx);
+        const owner = await managementUser(tx, ownerId);
+        if (!owner.isOwner || owner.status === 'disabled') throw Object.assign(new Error('Site owner required'), { statusCode: 403 });
+        assertOwnerLogin(methods, ownerLoginAvailability(owner, await tx.passkeyCredential.count({ where: { userId: ownerId, lastUsedAt: { not: null } } })));
+        await tx.appConfig.upsert({ where: { id: 1 }, create: { loginMethods: methods }, update: { loginMethods: methods } });
+      });
     },
     async getBackupAutomation() {
       return (await prisma.backupAutomation.upsert({
@@ -90,17 +134,20 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     },
     async listAuditLogs(query) {
       const createdAt = prune({ gte: query.from, lte: query.to });
+      const search = query.search ? { contains: query.search, mode: 'insensitive' as const } : undefined;
+      const searchableResource: Prisma.AuditLogWhereInput = query.viewerId === undefined ? {} : {
+        OR: [{ actorUserId: query.viewerId }, { resourceType: { notIn: [...privateAuditResources] } }],
+      };
       const where: any = prune({
         actorUsername: query.actor ? { contains: query.actor, mode: 'insensitive' } : undefined,
         action: query.action,
         resourceType: query.resourceType,
         result: query.result,
         createdAt: Object.keys(createdAt).length ? createdAt : undefined,
-        OR: query.search ? [
-          { actorUsername: { contains: query.search, mode: 'insensitive' } },
-          { resourceLabel: { contains: query.search, mode: 'insensitive' } },
-          { resourceId: { contains: query.search, mode: 'insensitive' } },
-          { ipAddress: { contains: query.search, mode: 'insensitive' } },
+        OR: search ? [
+          { actorUsername: search },
+          { ipAddress: search },
+          { AND: [searchableResource, { OR: [{ resourceLabel: search }, { resourceId: search }] }] },
         ] : undefined,
       });
       const [items, total] = await prisma.$transaction([
@@ -122,7 +169,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     },
     async initializeAdmin(input) {
       return (await prisma.$transaction(async (transaction) => {
-        await transaction.$queryRawUnsafe('SELECT pg_advisory_xact_lock(1313820239)::text');
+        await lockUserManagement(transaction);
         const config = await transaction.appConfig.upsert({
           where: { id: 1 },
           update: {},
@@ -133,7 +180,21 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         const existingAdmin = users.find((user) => user.role === 'admin' && user.passwordHash);
         if (existingAdmin) throw Object.assign(new Error('Admin is already initialized'), { statusCode: 409 });
 
-        const existing = users.find((user) => user.username === input.username) || users[0];
+        const existing = users.find((user) => user.role === 'admin' && !user.passwordHash && (user.isOwner || user.username === input.username));
+        const address = { equals: input.username, mode: 'insensitive' as const };
+        const occupiedUser = users.some((user) => user.id !== existing?.id &&
+          (user.username.toLowerCase() === input.username.toLowerCase() || user.email.toLowerCase() === input.email.toLowerCase()));
+        const occupiedSite = await transaction.site.findFirst({
+          where: { userId: existing ? { not: existing.id } : undefined, slug: address },
+          select: { id: true },
+        });
+        const occupiedAlias = await transaction.space.findFirst({
+          where: { userId: existing ? { not: existing.id } : undefined, legacySlug: address },
+          select: { id: true },
+        });
+        if (occupiedUser || occupiedSite || occupiedAlias) {
+          throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
+        }
         const user = existing
           ? await transaction.user.update({
             where: { id: existing.id },
@@ -143,18 +204,26 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
               displayName: input.displayName,
               passwordHash: input.passwordHash,
               role: 'admin',
+              isOwner: true,
             },
           })
           : await transaction.user.create({
-          data: {
-            username: input.username,
-            email: input.email,
-            displayName: input.displayName,
-            passwordHash: input.passwordHash,
-            role: 'admin',
-            sites: { create: toSiteCreate(defaultSite(0, input.username)) as any },
-          },
+            data: {
+              username: input.username,
+              email: input.email,
+              displayName: input.displayName,
+              passwordHash: input.passwordHash,
+              role: 'admin',
+              isOwner: true,
+              sites: { create: toSiteCreate(defaultSite(0, input.username)) },
+            },
           });
+        if (existing) {
+          await transaction.space.updateMany({ where: { userId: user.id, ordinal: 1 }, data: { isHome: true, visibility: 'legacy' } });
+          if (!await transaction.site.findUnique({ where: { userId: user.id } })) {
+            await transaction.site.create({ data: { ...toSiteCreate(defaultSite(user.id, input.username)), userId: user.id } });
+          }
+        }
         await transaction.appConfig.update({ where: { id: 1 }, data: { initializedAt: new Date() } });
         return user;
       })) as any;
@@ -168,46 +237,78 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     async findUserByEmail(email) {
       return (await prisma.user.findUnique({ where: { email } })) as any;
     },
-    async createUser(input) {
-      return (await prisma.user.create({
-        data: {
-          username: input.username,
-          email: input.email,
-          displayName: input.displayName,
-          passwordHash: input.passwordHash,
-          role: input.role || 'user',
-          llmProvider: input.llmProvider || null,
-          llmApiKey: input.llmApiKey || null,
-          llmModel: input.llmModel || null,
-          llmBaseUrl: input.llmBaseUrl || null,
-          llmReasoningEffort: input.llmReasoningEffort || null,
-          sites: { create: toSiteCreate(defaultSite(0, input.username)) as any },
-        },
-      })) as any;
-    },
-    async updateUser(id, input) {
-      if (input.role === 'user') {
-        return (await prisma.$transaction(async (transaction) => {
-        await transaction.$queryRawUnsafe('SELECT pg_advisory_xact_lock(1313820239)::text');
-          const current = await transaction.user.findUnique({ where: { id } });
-          if (current?.role === 'admin') {
-            const adminCount = await transaction.user.count({ where: { role: 'admin' } });
-            if (adminCount <= 1) throw Object.assign(new Error('The last administrator cannot be demoted'), { statusCode: 409 });
+    async createUser(input, registration) {
+      return prisma.$transaction(async (transaction) => {
+        await lockUserManagement(transaction);
+        if (registration) {
+          const config = await transaction.appConfig.findUnique({ where: { id: 1 } });
+          if (!registrationIsOpen(config)) {
+            throw Object.assign(new Error('Registration is closed'), { statusCode: 403 });
           }
-          return transaction.user.update({ where: { id }, data: prune(input) as any });
-        })) as any;
-      }
-      return (await prisma.user.update({ where: { id }, data: prune(input) as any })) as any;
-    },
-    async deleteUser(id) {
-      await prisma.$transaction(async (transaction) => {
-        await transaction.$queryRawUnsafe('SELECT pg_advisory_xact_lock(1313820239)::text');
-        const current = await transaction.user.findUnique({ where: { id } });
-        if (current?.role === 'admin') {
-          const adminCount = await transaction.user.count({ where: { role: 'admin' } });
-          if (adminCount <= 1) throw Object.assign(new Error('The last administrator cannot be deleted'), { statusCode: 409 });
         }
+        const slug = input.username;
+        const existingUser = await transaction.user.findFirst({ where: { OR: [
+          { username: { equals: slug, mode: 'insensitive' } },
+          { email: { equals: input.email, mode: 'insensitive' } },
+        ] } });
+        const existingSite = await transaction.site.findFirst({ where: { slug: { equals: slug, mode: 'insensitive' } } });
+        const legacySlug = await transaction.space.findFirst({ where: { legacySlug: { equals: slug, mode: 'insensitive' } } });
+        if (existingUser || existingSite || legacySlug) throw Object.assign(new Error('Username or email already exists'), { statusCode: 409 });
+        const user = await transaction.user.create({
+          data: {
+            username: input.username,
+            email: input.email,
+            displayName: input.displayName,
+            passwordHash: input.passwordHash,
+            role: registration ? 'user' : input.role || 'user',
+            isOwner: !registration && Boolean(input.isOwner),
+            llmProvider: input.llmProvider || null,
+            llmApiKey: input.llmApiKey || null,
+            llmModel: input.llmModel || null,
+            llmBaseUrl: input.llmBaseUrl || null,
+            llmReasoningEffort: input.llmReasoningEffort || null,
+            sites: { create: toSiteCreate(defaultSite(0, input.username)) as any },
+          },
+        });
+        return user as unknown as UserRecord;
+      });
+    },
+    async updateUser(id, input, actorId) {
+      if (actorId === undefined && input.role === undefined && input.status === undefined &&
+        input.isOwner === undefined && input.id === undefined) {
+        return (await prisma.user.update({ where: { id }, data: prune(input) as any })) as any;
+      }
+      return prisma.$transaction(async (transaction) => {
+        await lockUserManagement(transaction);
+        const current = await managementUser(transaction, id);
+        if (actorId !== undefined) assertUserManagement(await managementUser(transaction, actorId), current, input);
+        const activeAdmins = await transaction.user.count({ where: { role: 'admin', status: 'active' } });
+        assertAdminSurvives(current, input, activeAdmins);
+        const updated = await transaction.user.update({ where: { id }, data: prune(input) as any });
+        if (input.status === 'disabled') {
+          await transaction.authSession.deleteMany({ where: { userId: id } });
+          await transaction.apiToken.deleteMany({ where: { userId: id } });
+        }
+        return updated as unknown as UserRecord;
+      });
+    },
+    async deleteUser(id, actorId) {
+      await prisma.$transaction(async (transaction) => {
+        await lockUserManagement(transaction);
+        const current = await managementUser(transaction, id);
+        if (actorId !== undefined) assertUserManagement(await managementUser(transaction, actorId), current);
+        const activeAdmins = await transaction.user.count({ where: { role: 'admin', status: 'active' } });
+        assertAdminSurvives(current, null, activeAdmins);
         await transaction.user.delete({ where: { id } });
+      });
+    },
+    async revokeUserSessions(id, actorId) {
+      await prisma.$transaction(async (transaction) => {
+        await lockUserManagement(transaction);
+        const current = await managementUser(transaction, id);
+        assertUserManagement(await managementUser(transaction, actorId), current);
+        if (current.isOwner) throw Object.assign(new Error('The site owner is protected'), { statusCode: 409 });
+        await transaction.authSession.deleteMany({ where: { userId: id } });
       });
     },
     async getSite(userId) {
@@ -216,99 +317,218 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     async getSiteBySlug(slug) {
       return (await prisma.site.findUnique({ where: { slug }, include: { user: true } })) as any;
     },
-    async updateSite(userId, input) {
-      const existing = await prisma.site.findFirst({ where: { userId } });
-      if (existing) return (await prisma.site.update({ where: { id: existing.id }, data: toSiteUpdate(input) as any })) as any;
-      return (await prisma.site.create({ data: { ...toSiteCreate(defaultSite(userId, input.slug || `user-${userId}`)), ...toSiteUpdate(input), userId } as any })) as any;
+    async updateSite(userId, input, context) {
+      return prisma.$transaction(async (transaction) => {
+        if (input.slug !== undefined) await lockUserManagement(transaction);
+        if (context) {
+          await lockSpaces(transaction, userId);
+          const space = await findActiveSpace(transaction, context);
+          if (space?.ordinal !== 1 || space.userId !== userId) throw spaceNotFound();
+        }
+        const existing = await transaction.site.findFirst({ where: { userId } });
+        if (input.slug && input.slug !== existing?.slug) {
+          const slug = { equals: input.slug, mode: 'insensitive' as const };
+          const conflictingUser = await transaction.user.findFirst({ where: { id: { not: userId }, username: slug } });
+          const conflictingSite = await transaction.site.findFirst({ where: { userId: { not: userId }, slug } });
+          const legacySlug = await transaction.space.findFirst({ where: { userId: { not: userId }, legacySlug: slug } });
+          if (conflictingUser || conflictingSite || legacySlug) {
+            throw Object.assign(new Error('This site address is already in use'), { statusCode: 409 });
+          }
+        }
+        if (existing) return (await transaction.site.update({ where: { id: existing.id }, data: toSiteUpdate(input) as any })) as any;
+        return (await transaction.site.create({ data: {
+          ...toSiteCreate(defaultSite(userId, input.slug || `user-${userId}`)), ...toSiteUpdate(input), userId,
+        } as any })) as any;
+      });
     },
-    async listFolders(userId) {
-      return (await prisma.folder.findMany({ where: { userId }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
+    async listSpaces(userId) {
+      return await prisma.space.findMany({ where: { userId }, orderBy: { ordinal: 'asc' } }) as SpaceRecord[];
     },
-    async getFolder(userId, id) {
-      return (await prisma.folder.findFirst({ where: { userId, id } })) as any;
+    async getSpace(scope) {
+      return findActiveSpace(prisma, scope);
+    },
+    async getInitialSpace(userId) {
+      return await prisma.space.findFirst({ where: { userId, ordinal: 1, archivedAt: null } }) as SpaceRecord | null;
+    },
+    async getSpaceByLegacySlug(slug) {
+      return await prisma.space.findFirst({ where: { legacySlug: slug } }) as SpaceRecord | null;
+    },
+    async findUserByAddress(address) {
+      return await prisma.user.findFirst({ where: { username: { equals: address, mode: 'insensitive' } } }) as unknown as UserRecord | null;
+    },
+    async getHomeSpace() {
+      return await prisma.space.findFirst({ where: { isHome: true, archivedAt: null, user: { isOwner: true } } }) as SpaceRecord | null;
+    },
+    async createSpace(userId, input) {
+      return prisma.$transaction(async (tx) => {
+        await lockSpaces(tx, userId);
+        const { user, policy } = await quotaPolicy(tx, userId);
+        const spaces = await tx.space.findMany({ where: { userId }, select: { archivedAt: true } });
+        if (spaces.length >= hardLimits.spaces) throw Object.assign(new Error('Space storage limit reached'), { statusCode: 409, code: 'QUOTA_EXCEEDED' });
+        const count = spaces.filter((space) => !space.archivedAt).length;
+        assertQuota(user, policy, 'spaces', count, 1);
+        const { spaceOrdinalHighWatermark } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { spaceOrdinalHighWatermark: true } });
+        const ordinal = spaceOrdinalHighWatermark + 1;
+        const slug = input.slug ?? String(ordinal);
+        if (await tx.space.findUnique({ where: { userId_slug: { userId, slug } } })) {
+          throw Object.assign(new Error('Space address is already in use'), { statusCode: 409 });
+        }
+        return await tx.space.create({ data: { userId, ordinal, slug, name: input.name } }) as SpaceRecord;
+      });
+    },
+    async updateSpace(context, patch) {
+      return prisma.$transaction(async (tx) => {
+        await lockSpaces(tx, context.userId);
+        const space = await tx.space.findUnique({ where: { id_userId: { id: context.spaceId, userId: context.userId } } }) as SpaceRecord | null;
+        if (!space) throw spaceNotFound();
+        const { user, policy } = await quotaPolicy(tx, context.userId);
+        assertSpacePatch(space, patch, user);
+        if (space.archivedAt && patch.archived === false) {
+          const count = await tx.space.count({ where: { userId: context.userId, archivedAt: null } });
+          assertQuota(user, policy, 'spaces', count, 1);
+        }
+        if (patch.makeDefault && !space.isDefault) {
+          await tx.space.updateMany({ where: { userId: context.userId, isDefault: true }, data: { isDefault: false } });
+        }
+        if (patch.makeHome && !space.isHome) {
+          await tx.space.updateMany({ where: { userId: context.userId, isHome: true }, data: { isHome: false } });
+        }
+        return await tx.space.update({ where: { id: space.id }, data: spaceChanges(space, patch) }) as SpaceRecord;
+      });
+    },
+    async updateSpaceAppearance(context, appearance) {
+      return inSpace(context, async (tx) => {
+        const space = await tx.space.findUniqueOrThrow({ where: { id: context.spaceId } }) as SpaceRecord;
+        return await tx.space.update({
+          where: { id: space.id }, data: { appearance: { ...space.appearance, ...appearance } as Prisma.InputJsonValue },
+        }) as SpaceRecord;
+      });
+    },
+    async listFolders(scope) {
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.folder.findMany({ where: context, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
+    },
+    async getFolder(scope, id) {
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.folder.findFirst({ where: { ...context, id } })) as any;
     },
     async createFolder(input) {
-      return (await prisma.folder.create({ data: prune(input) as any })) as any;
+      const scope = input.spaceId === undefined ? input.userId : { userId: input.userId, spaceId: input.spaceId };
+      return inSpace(scope, async (tx, context) => {
+        if (input.parentId) await validateParent(tx, context, input.parentId);
+        await checkCapacity(tx, context, { folders: 1 });
+        return await tx.folder.create({ data: { ...input, ...context } }) as any;
+      });
     },
-    async updateFolder(userId, id, input) {
-      const folder = await prisma.folder.findFirstOrThrow({ where: { userId, id } });
-      return (await prisma.folder.update({ where: { id: folder.id }, data: prune(input) as any })) as any;
+    async updateFolder(scope, id, input) {
+      return inSpace(scope, async (tx, context) => {
+        const folder = await scopedFolder(tx, context, id);
+        const { id: _id, userId: _owner, spaceId: _space, isInbox: _inbox, ...changes } = input;
+        if (folder.isInbox) delete changes.visibility;
+        if (changes.parentId) await validateParent(tx, context, changes.parentId, id);
+        return await tx.folder.update({ where: { id, ...context }, data: changes }) as any;
+      });
     },
-    async reorderFolders(userId, ids) {
+    async reorderFolders(scope, ids) {
       if (!ids.length) return;
-      const owned = await prisma.folder.findMany({ where: { userId, id: { in: ids } }, select: { id: true } });
-      if (owned.length !== ids.length) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
-      await prisma.$transaction(ids.map((id, index) => prisma.folder.update({
-        where: { id },
-        data: { sortOrder: (ids.length - index) * 10 },
-      })));
+      await inSpace(scope, async (tx, context) => {
+        const owned = await tx.folder.findMany({ where: { ...context, id: { in: ids } }, select: { id: true } });
+        assertOwnedIds(ids, owned.map((folder) => folder.id), 'Folder');
+        await Promise.all(ids.map((id, index) => tx.folder.update({
+          where: { id, ...context }, data: { sortOrder: (ids.length - index) * 10 },
+        })));
+      });
     },
-    async deleteFolder(userId, id) {
-      await trashPrismaFolders(prisma, userId, [id]);
+    async deleteFolder(scope, id) {
+      await inSpace(scope, (tx, context) => trashPrismaFolders(tx, context, [id]));
     },
-    async deleteFolders(userId, ids) {
-      await trashPrismaFolders(prisma, userId, ids);
+    async deleteFolders(scope, ids) {
+      if (!ids.length) return;
+      await inSpace(scope, (tx, context) => trashPrismaFolders(tx, context, ids));
     },
-    async importBookmarkPlan(userId, plan) {
-      return prisma.$transaction(async (transaction) => {
+    async importBookmarkPlan(scope, plan) {
+      return inSpace(scope, async (tx, context) => {
+        const targets = [...new Set(plan.links.flatMap((link) => link.folderKey || link.folderId === undefined ? [] : [link.folderId]))];
+        if (targets.length) {
+          const folders = await tx.folder.findMany({ where: { ...context, id: { in: targets } }, select: { id: true } });
+          assertOwnedIds(targets, folders.map((folder) => folder.id), 'Folder');
+        }
+        const stored = await tx.link.findMany({ where: { folder: context }, select: { url: true } });
+        const seen = new Set(stored.map((link) => link.url.toLowerCase()));
+        const newLinks = plan.links.filter((link) => {
+          const key = link.url.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        await checkCapacity(tx, context, { folders: plan.folders.length, bookmarks: newLinks.length });
+
         const idByKey = new Map<string, number>();
-        // Folders go one by one because children need their parent's generated id.
         for (const item of plan.folders) {
           const parentId = item.parentKey ? idByKey.get(item.parentKey) : null;
           if (parentId === undefined) throw new Error(`Import folder ${item.parentKey} is not created before its children`);
-          const folder = await transaction.folder.create({
-            data: { userId, parentId, name: item.name, icon: item.icon, description: '', sortOrder: item.sortOrder, passwordHash: null, passwordHint: null },
+          const folder = await tx.folder.create({
+            data: { ...context, parentId, name: item.name, icon: item.icon, description: '', sortOrder: item.sortOrder },
           });
           idByKey.set(item.key, folder.id);
         }
-        const links = plan.links.map((item) => ({ ...importLinkFields(item), folderId: resolveImportFolderId(item, idByKey) }));
+        const links = newLinks.map((item) => ({ ...importLinkFields(item), folderId: resolveImportFolderId(item, idByKey) }));
         for (let start = 0; start < links.length; start += IMPORT_LINK_CHUNK) {
-          await transaction.link.createMany({ data: links.slice(start, start + IMPORT_LINK_CHUNK) });
+          await tx.link.createMany({ data: links.slice(start, start + IMPORT_LINK_CHUNK) });
         }
         return { folders: plan.folders.length, links: links.length };
       }, { maxWait: 10_000, timeout: 120_000 });
     },
-    async listLinks(userId) {
-      return (await prisma.link.findMany({ where: { folder: { userId } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
+    async listLinks(scope) {
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.link.findMany({ where: { folder: context }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
     },
-    async getLink(userId, id) {
-      return (await prisma.link.findFirst({ where: { id, folder: { userId } } })) as any;
+    async getLink(scope, id) {
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.link.findFirst({ where: { id, folder: context } })) as any;
     },
-    async getLinksByIds(userId, ids) {
+    async getLinksByIds(scope, ids) {
       if (!ids.length) return [];
-      return (await prisma.link.findMany({ where: { id: { in: ids }, folder: { userId } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.link.findMany({ where: { id: { in: ids }, folder: context }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
     },
-    async listFolderLinks(userId, folderId) {
-      return (await prisma.link.findMany({ where: { folderId, folder: { userId } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
+    async listFolderLinks(scope, folderId) {
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.link.findMany({ where: { folderId, folder: context }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
     },
-    async findLinkByUrl(userId, url) {
+    async findLinkByUrl(scope, url) {
+      const context = await activeSpaceContext(prisma, scope);
       return (await prisma.link.findFirst({
-        where: { folder: { userId }, url },
+        where: { folder: context, url },
         orderBy: { id: 'asc' },
       })) as any;
     },
-    async listTags(userId) {
+    async listTags(scope) {
+      const context = await activeSpaceContext(prisma, scope);
       const rows = await prisma.$queryRawUnsafe<Array<{ name: string; count: bigint }>>(
         `SELECT t."name", count(*) AS "count"
            FROM "Link" l
            JOIN "Folder" f ON f."id" = l."folderId"
            CROSS JOIN LATERAL unnest(l."tags") AS t("name")
-          WHERE f."userId" = $1
+          WHERE f."userId" = $1 AND f."spaceId" = $2
           GROUP BY t."name"
           ORDER BY count(*) DESC, t."name" ASC`,
-        userId,
+        context.userId,
+        context.spaceId,
       );
       return rows.map((row) => ({ name: row.name, count: Number(row.count) }));
     },
-    async listLinksWithTag(userId, tag) {
-      return (await prisma.link.findMany({ where: { folder: { userId }, tags: { has: tag } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
+    async listLinksWithTag(scope, tag) {
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.link.findMany({ where: { folder: context, tags: { has: tag } }, orderBy: [{ sortOrder: 'desc' }, { id: 'asc' }] })) as any;
     },
-    async searchLinks(userId, query, options) {
+    async searchLinks(scope, query, options) {
+      const context = await activeSpaceContext(prisma, scope);
       const terms = linkSearchTerms(query);
       if (!terms.length) return [];
       // "searchText" is a generated, lower-cased column with a trigram index (see the link_search
       // migration); it is deliberately absent from schema.prisma, so this query is raw SQL.
-      const params: unknown[] = [userId, query.trim().toLowerCase(), `${escapeLike(query.trim().toLowerCase())}%`];
+      const params: unknown[] = [context.userId, query.trim().toLowerCase(), `${escapeLike(query.trim().toLowerCase())}%`, context.spaceId];
       const conditions = terms.map((term) => {
         params.push(`%${escapeLike(term)}%`);
         return `l."searchText" LIKE $${params.length}`;
@@ -343,83 +563,80 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
                   + CASE WHEN lower(l."name") LIKE $3 THEN 1 ELSE 0 END)::float8 AS "score"
            FROM "Link" l
            JOIN "Folder" f ON f."id" = l."folderId"
-          WHERE f."userId" = $1 AND ${conditions.join(' AND ')}
+          WHERE f."userId" = $1 AND f."spaceId" = $4 AND ${conditions.join(' AND ')}
           ORDER BY "score" DESC, l."clickCount" DESC, l."id" ASC
           LIMIT $${params.length}`,
         ...params,
       );
       return rows.map((row) => ({ ...row, score: Number(row.score) }));
     },
-    async findMobileBookmarkRequest(userId, requestId) {
-      return (await prisma.mobileBookmarkRequest.findUnique({ where: { userId_requestId: { userId, requestId } } })) as any;
+    async findMobileBookmarkRequest(scope, requestId) {
+      const context = await activeSpaceContext(prisma, scope);
+      return (await prisma.mobileBookmarkRequest.findUnique({ where: { spaceId_requestId: { spaceId: context.spaceId, requestId } } })) as any;
     },
-    async saveMobileBookmark(userId, input) {
-      try {
-        return await prisma.$transaction(async (transaction) => {
-          // Claim the requestId first: a concurrent save with the same id waits on the unique index
-          // and then fails with P2002 once this transaction commits, before it can create a link.
-          const claim = await transaction.mobileBookmarkRequest.create({
-            data: { userId, requestId: input.requestId, contentHash: input.contentHash, outcome: 'created' },
-          });
-          const folder = await transaction.folder.findFirst({ where: { id: input.folderId, userId }, select: { id: true } });
-          if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
-          const existing = await transaction.link.findFirst({
-            where: { folder: { userId }, url: input.link.url },
-            orderBy: { id: 'asc' },
-          });
-          const link = existing || await transaction.link.create({ data: prune({ ...input.link, folderId: folder.id }) as any });
-          const outcome: MobileBookmarkOutcome = existing ? 'existing' : 'created';
-          await transaction.mobileBookmarkRequest.update({ where: { id: claim.id }, data: { linkId: link.id, outcome } });
-          return { status: 'saved' as const, outcome, link: link as any };
-        });
-      } catch (error) {
-        if ((error as { code?: string })?.code === 'P2002') return { status: 'claimed' as const };
-        throw error;
-      }
+    async saveMobileBookmark(scope, input) {
+      return inSpace(scope, async (tx, context) => {
+        const key = { spaceId: context.spaceId, requestId: input.requestId };
+        if (await tx.mobileBookmarkRequest.findUnique({ where: { spaceId_requestId: key } })) return { status: 'claimed' };
+        const { link, existing } = await savePrismaBookmark(tx, context, input);
+        const outcome: MobileBookmarkOutcome = existing ? 'existing' : 'created';
+        await tx.mobileBookmarkRequest.create({ data: { ...context, ...key, contentHash: input.contentHash, linkId: link.id, outcome } });
+        return { status: 'saved', outcome, link };
+      });
     },
     async createLink(input) {
-      return (await prisma.link.create({ data: prune(input) as any })) as any;
+      const folder = await prisma.folder.findUnique({ where: { id: input.folderId } });
+      if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+      return inSpace({ userId: folder.userId, spaceId: folder.spaceId }, async (tx, context) =>
+        (await savePrismaBookmark(tx, context, { folderId: input.folderId, link: input, allowDuplicate: true })).link);
     },
-    async updateLink(userId, id, input) {
-      const link = await prisma.link.findFirstOrThrow({ where: { id, folder: { userId } } });
-      return (await prisma.link.update({ where: { id: link.id }, data: prune(input) as any })) as any;
+    async updateLink(scope, id, input) {
+      return inSpace(scope, async (tx, context) => {
+        if (input.folderId !== undefined) await scopedFolder(tx, context, input.folderId);
+        const { id: _id, ...changes } = input;
+        const found = await tx.link.findFirst({ where: { id, folder: context }, select: { id: true } });
+        if (!found) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
+        return await tx.link.update({ where: { id, folder: context }, data: changes }) as any;
+      });
     },
-    async updateLinkHealth(userId, updates) {
+    async updateLinkHealth(scope, updates) {
       if (!updates.length) return;
-      // Each write is scoped to the owner and the checked URL, so a link deleted or moved while it
-      // was being checked simply matches nothing instead of discarding the whole batch.
-      await prisma.$transaction(updates.map((update) => prisma.link.updateMany({
-        where: { id: update.id, url: update.url, healthCheckEnabled: true, folder: { userId } },
-        data: {
-          healthStatus: update.status,
-          healthStatusCode: update.statusCode ?? null,
-          healthReason: update.reason ?? null,
-          healthFinalUrl: update.finalUrl ?? null,
-          healthCheckedAt: update.checkedAt,
-        },
-      })));
+      await inSpace(scope, async (tx, context) => {
+        await Promise.all(updates.map((update) => tx.link.updateMany({
+          where: { id: update.id, url: update.url, healthCheckEnabled: true, folder: context },
+          data: {
+            healthStatus: update.status,
+            healthStatusCode: update.statusCode ?? null,
+            healthReason: update.reason ?? null,
+            healthFinalUrl: update.finalUrl ?? null,
+            healthCheckedAt: update.checkedAt,
+          },
+        })));
+      });
     },
-    async recordLinkClick(userId, id) {
+    async recordLinkClick(scope, id) {
+      const context = await activeSpaceContext(prisma, scope);
       const result = await prisma.link.updateMany({
-        where: { id, folder: { userId } },
+        where: { id, folder: { ...context, space: { archivedAt: null, user: { status: 'active' } } } },
         data: { clickCount: { increment: 1 }, lastClickedAt: new Date() },
       });
       return result.count === 1;
     },
-    async reorderLinks(userId, ids) {
+    async reorderLinks(scope, ids) {
       if (!ids.length) return;
-      const owned = await prisma.link.findMany({ where: { id: { in: ids }, folder: { userId } }, select: { id: true } });
-      if (owned.length !== ids.length) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
-      await prisma.$transaction(ids.map((id, index) => prisma.link.update({
-        where: { id },
-        data: { sortOrder: (ids.length - index) * 10 },
-      })));
+      await inSpace(scope, async (tx, context) => {
+        const owned = await tx.link.findMany({ where: { id: { in: ids }, folder: context }, select: { id: true } });
+        assertOwnedIds(ids, owned.map((link) => link.id), 'Link');
+        await Promise.all(ids.map((id, index) => tx.link.update({
+          where: { id, folder: context }, data: { sortOrder: (ids.length - index) * 10 },
+        })));
+      });
     },
-    async moveLink(userId, id, targetFolderId, sourceIds, targetIds) {
-      return (await prisma.$transaction(async (transaction) => {
-        const link = await transaction.link.findFirst({ where: { id, folder: { userId } } });
+    async moveLink(scope, id, targetFolderId, sourceIds, targetIds) {
+      return inSpace(scope, async (transaction, context) => {
+        const link = await transaction.link.findFirst({ where: { id, folder: context } });
         if (!link) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
-        const targetFolder = await transaction.folder.findFirst({ where: { id: targetFolderId, userId } });
+        const targetFolder = await transaction.folder.findFirst({ where: { id: targetFolderId, ...context } });
         if (!targetFolder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
         if (link.folderId === targetFolderId) throw Object.assign(new Error('Bookmark already belongs to target folder'), { statusCode: 400 });
 
@@ -442,40 +659,57 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
           })),
         ]);
         return transaction.link.findUniqueOrThrow({ where: { id } });
-      })) as any;
+      }) as any;
     },
-    async deleteLink(userId, id) {
-      await trashPrismaLinks(prisma, userId, [id]);
+    async saveBookmark(scope, input) {
+      return inSpace(scope, (tx, context) => savePrismaBookmark(tx, context, input));
     },
-    async deleteLinks(userId, ids) {
-      await trashPrismaLinks(prisma, userId, ids);
+    async bulkMoveLinks(scope, ids, folderId, sortOrders) {
+      await inSpace(scope, async (tx, context) => {
+        await scopedFolder(tx, context, folderId);
+        const owned = await tx.link.findMany({ where: { id: { in: ids }, folder: context }, select: { id: true } });
+        assertOwnedIds(ids, owned.map((link) => link.id), 'Link');
+        await checkCapacity(tx, context, { batch: ids.length });
+        await Promise.all(ids.map((id, index) => tx.link.update({
+          where: { id, folder: context }, data: { folderId, sortOrder: sortOrders[index] },
+        })));
+      });
     },
-    async listTrashItems(userId, options) {
+    async deleteLink(scope, id) {
+      await inSpace(scope, (tx, context) => trashPrismaLinks(tx, context, [id]));
+    },
+    async deleteLinks(scope, ids) {
+      if (!ids.length) return;
+      await inSpace(scope, (tx, context) => trashPrismaLinks(tx, context, ids, true));
+    },
+    async listTrashItems(scope, options) {
+      const context = await activeSpaceContext(prisma, scope);
       const after = options.cursor ? decodeTrashCursor(options.cursor) : null;
       const [rows, total] = await Promise.all([
         prisma.trashItem.findMany({
           where: {
-            userId,
+            ...context,
             ...(after ? { OR: [{ deletedAt: { lt: after.deletedAt } }, { deletedAt: after.deletedAt, id: { lt: after.id } }] } : {}),
           },
           orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }],
           take: options.limit + 1,
           select: TRASH_SUMMARY_SELECT,
         }),
-        prisma.trashItem.count({ where: { userId } }),
+        prisma.trashItem.count({ where: context }),
       ]);
       return trashPage(rows as any, options.limit, total);
     },
-    async restoreTrashItem(userId, id) {
-      return (await prisma.$transaction(async (transaction) => {
-        const item = await transaction.trashItem.findFirst({ where: { id, userId } });
+    async restoreTrashItem(scope, id) {
+      return inSpace(scope, async (transaction, context) => {
+        const item = await transaction.trashItem.findFirst({ where: { id, ...context } });
         if (!item) throw Object.assign(new Error('Trash item not found'), { statusCode: 404 });
         const payload = item.payload as Record<string, unknown>;
         if (item.kind === 'bookmark') {
           const link = revivePrismaLink(payload.link);
-          const folder = await transaction.folder.findFirst({ where: { id: link.folderId, userId } });
+          const folder = await transaction.folder.findFirst({ where: { id: link.folderId, ...context } });
           if (!folder) throw Object.assign(new Error('Restore the original folder first'), { statusCode: 409 });
           if (await transaction.link.findUnique({ where: { id: link.id } })) throw Object.assign(new Error('Bookmark already exists'), { statusCode: 409 });
+          await checkCapacity(transaction, context, { bookmarks: 1 });
           await transaction.link.create({ data: link as any });
         } else if (item.kind === 'folder' || item.kind === 'notab') {
           const folders = revivePrismaFolders(payload.folders);
@@ -483,7 +717,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
           const root = folders.find((folder) => folder.id === item.entityId);
           if (!root) throw Object.assign(new Error('Invalid trash snapshot'), { statusCode: 409 });
           if (root.parentId) {
-            const parent = await transaction.folder.findFirst({ where: { id: root.parentId, userId } });
+            const parent = await transaction.folder.findFirst({ where: { id: root.parentId, ...context } });
             if (!parent) throw Object.assign(new Error('Restore the parent NoTab first'), { statusCode: 409 });
           }
           const [folderConflicts, linkConflicts] = await Promise.all([
@@ -492,8 +726,18 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
           ]);
           if (folderConflicts) throw Object.assign(new Error('Folder already exists'), { statusCode: 409 });
           if (linkConflicts) throw Object.assign(new Error('Bookmark already exists'), { statusCode: 409 });
+          const folderIds = new Set(folders.map((folder) => folder.id));
+          if (folders.some((folder) => folder.userId !== context.userId || folder.spaceId !== undefined && folder.spaceId !== context.spaceId ||
+              folder.id !== root.id && (!folder.parentId || !folderIds.has(folder.parentId))) ||
+              links.some((link) => !folderIds.has(link.folderId))) {
+            throw Object.assign(new Error('Invalid trash snapshot'), { statusCode: 409 });
+          }
+          if (folders.some((folder) => folder.isInbox) && await transaction.folder.findFirst({ where: { ...context, isInbox: true } })) {
+            throw Object.assign(new Error('An inbox already exists'), { statusCode: 409 });
+          }
+          await checkCapacity(transaction, context, { folders: folders.length, bookmarks: links.length });
           for (const folder of orderFoldersForRestore(folders)) {
-            await transaction.folder.create({ data: folder as any });
+            await transaction.folder.create({ data: { ...folder, ...context } as any });
           }
           if (links.length) await transaction.link.createMany({ data: links as any });
         } else {
@@ -501,51 +745,58 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
         }
         await transaction.trashItem.delete({ where: { id: item.id } });
         return item;
-      })) as any;
+      }) as any;
     },
-    async permanentlyDeleteTrashItem(userId, id) {
-      const item = await prisma.trashItem.findFirst({ where: { id, userId }, select: TRASH_SUMMARY_SELECT });
-      const deleted = item ? await prisma.trashItem.deleteMany({ where: { id, userId } }) : { count: 0 };
-      if (!item || !deleted.count) throw Object.assign(new Error('Trash item not found'), { statusCode: 404 });
-      return item as any;
+    async permanentlyDeleteTrashItem(scope, id) {
+      return inSpace(scope, async (tx, context) => {
+        const item = await tx.trashItem.findFirst({ where: { id, ...context }, select: TRASH_SUMMARY_SELECT });
+        if (!item) throw Object.assign(new Error('Trash item not found'), { statusCode: 404 });
+        await tx.trashItem.delete({ where: { id, ...context } });
+        return item as any;
+      });
     },
-    async emptyTrash(userId) {
-      return (await prisma.trashItem.deleteMany({ where: { userId } })).count;
+    async emptyTrash(scope) {
+      return inSpace(scope, async (tx, context) => (await tx.trashItem.deleteMany({ where: context })).count);
     },
     async purgeTrashBefore(cutoff) {
       return (await prisma.trashItem.deleteMany({ where: { deletedAt: { lt: cutoff } } })).count;
     },
-    async listFolderShares(userId, folderId) {
+    async listFolderShares(scope, folderId) {
+      const context = await activeSpaceContext(prisma, scope);
       return (await prisma.folderShare.findMany({
-        where: { userId, ...(folderId === undefined ? {} : { folderId }) },
+        where: { ...context, ...(folderId === undefined ? {} : { folderId }) },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })) as any;
     },
     async createFolderShare(input) {
-      return (await prisma.folderShare.create({ data: prune(input) as any })) as any;
+      const scope = input.spaceId === undefined ? input.userId : { userId: input.userId, spaceId: input.spaceId };
+      return inSpace(scope, async (tx, context) => {
+        await scopedFolder(tx, context, input.folderId);
+        return await tx.folderShare.create({ data: { ...input, ...context } }) as any;
+      });
     },
     async findFolderShareByHash(tokenHash) {
-      return (await prisma.folderShare.findUnique({ where: { tokenHash } })) as any;
+      return await prisma.folderShare.findFirst({ where: { tokenHash, space: { archivedAt: null, user: { status: 'active' } } } }) as any;
     },
     async recordFolderShareView(id) {
       await prisma.folderShare.updateMany({ where: { id }, data: { viewCount: { increment: 1 }, lastViewedAt: new Date() } });
     },
-    async deleteFolderShare(userId, id) {
-      return (await prisma.folderShare.deleteMany({ where: { userId, id } })).count > 0;
+    async deleteFolderShare(scope, id) {
+      return inSpace(scope, async (tx, context) => (await tx.folderShare.deleteMany({ where: { ...context, id } })).count > 0);
     },
     async listTokens(userId) {
       return (await prisma.apiToken.findMany({ where: { userId }, orderBy: { createdAt: 'desc' } })) as any;
     },
-    async createToken(userId, name, expiresAt, scopes = []) {
+    async createToken(scope, name, expiresAt, scopes = []) {
       const token = generateApiToken();
-      const record = await prisma.apiToken.create({
-        data: { userId, name, tokenHash: hashApiToken(token), tokenPrefix: token.slice(0, 10), expiresAt, scopes },
-      });
-      return { ...record, token } as any;
+      const record = await inSpace(scope, (tx, context) => tx.apiToken.create({
+        data: { ...context, name, tokenHash: hashApiToken(token), tokenPrefix: token.slice(0, 10), expiresAt, scopes },
+      }));
+      return { ...record, token };
     },
     async findToken(token) {
       return (await prisma.apiToken.findFirst({
-        where: { tokenHash: hashApiToken(token), OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+        where: { tokenHash: hashApiToken(token), user: { status: 'active' }, space: { archivedAt: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
         include: { user: true },
       })) as any;
     },
@@ -564,20 +815,26 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     },
     async createSession(userId, input) {
       const token = generateSessionToken();
-      const record = await prisma.authSession.create({
-        data: {
-          userId,
-          tokenHash: hashSessionToken(token),
-          userAgent: input.userAgent || null,
-          ipAddress: input.ipAddress || null,
-          expiresAt: input.expiresAt,
-        },
+      const record = await prisma.$transaction(async (transaction) => {
+        await lockUserManagement(transaction);
+        const user = await managementUser(transaction, userId);
+        if (input.method) assertLoginMethod(await transaction.appConfig.findUnique({ where: { id: 1 } }), input.method);
+        if (user.status === 'disabled') throw Object.assign(new Error('Authentication required'), { statusCode: 401 });
+        return transaction.authSession.create({
+          data: {
+            userId,
+            tokenHash: hashSessionToken(token),
+            userAgent: input.userAgent || null,
+            ipAddress: input.ipAddress || null,
+            expiresAt: input.expiresAt,
+          },
+        });
       });
       return { ...record, token } as any;
     },
     async findSession(token) {
       return (await prisma.authSession.findFirst({
-        where: { tokenHash: hashSessionToken(token), expiresAt: { gt: new Date() } },
+        where: { tokenHash: hashSessionToken(token), user: { status: 'active' }, expiresAt: { gt: new Date() } },
         include: { user: true },
       })) as any;
     },
@@ -608,7 +865,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
       })).map((row) => ({ ...row, transports: Array.isArray(row.transports) ? row.transports : [] })) as any;
     },
     async findPasskey(id) {
-      const row = await prisma.passkeyCredential.findUnique({ where: { id }, include: { user: true } });
+      const row = await prisma.passkeyCredential.findFirst({ where: { id, user: { status: 'active' } }, include: { user: true } });
       return row ? { ...row, transports: Array.isArray(row.transports) ? row.transports : [] } as any : null;
     },
     async createPasskey(input) {
@@ -633,7 +890,16 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
       });
     },
     async deletePasskey(userId, id) {
-      await prisma.passkeyCredential.deleteMany({ where: { userId, id } });
+      await prisma.$transaction(async (tx) => {
+        await lockUserManagement(tx);
+        const user = await managementUser(tx, userId);
+        if (user.isOwner) {
+          const config = await tx.appConfig.findUnique({ where: { id: 1 } });
+          const remaining = await tx.passkeyCredential.count({ where: { userId, id: { not: id }, lastUsedAt: { not: null } } });
+          assertOwnerLogin(effectiveLoginMethods(config), ownerLoginAvailability(user, remaining));
+        }
+        await tx.passkeyCredential.deleteMany({ where: { userId, id } });
+      });
     },
     async createWebAuthnChallenge(input) {
       return (await prisma.webAuthnChallenge.create({ data: input })) as any;
@@ -647,6 +913,79 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
       return deleted.count === 1 ? challenge as any : null;
     },
   };
+}
+
+async function lockSpaces(tx: Prisma.TransactionClient, userId: number) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(1313820240, ${userId}::int)::text`;
+}
+
+async function findActiveSpace(db: Prisma.TransactionClient, scope: SpaceScope, original = false) {
+  const where = typeof scope === 'number'
+    ? { userId: scope, ...(original ? { ordinal: 1 } : { isDefault: true }) }
+    : { userId: scope.userId, id: scope.spaceId };
+  return await db.space.findFirst({ where: { ...where, archivedAt: null, user: { status: 'active' } } }) as SpaceRecord | null;
+}
+
+async function activeSpaceContext(db: Prisma.TransactionClient, scope: SpaceScope) {
+  const space = await findActiveSpace(db, scope, true);
+  if (!space) throw spaceNotFound();
+  return spaceContext(space);
+}
+
+async function quotaPolicy(tx: Prisma.TransactionClient, userId: number) {
+  const user = await managementUser(tx, userId);
+  if (user.status === 'disabled') throw spaceNotFound();
+  const config = await tx.appConfig.findUnique({ where: { id: 1 }, select: { accessPolicy: true } });
+  return { user, policy: (config?.accessPolicy as AccessPolicy | null | undefined) ?? defaultAccessPolicy() };
+}
+
+async function checkCapacity(tx: Prisma.TransactionClient, context: SpaceContext, increments: { folders?: number; bookmarks?: number; batch?: number }) {
+  if (!increments.folders && !increments.bookmarks && !increments.batch) return;
+  const { user, policy } = await quotaPolicy(tx, context.userId);
+  if (increments.folders) assertQuota(user, policy, 'folders', await tx.folder.count({ where: context }), increments.folders);
+  if (increments.bookmarks) assertQuota(user, policy, 'bookmarks', await tx.link.count({ where: { folder: context } }), increments.bookmarks);
+  if (increments.batch) assertQuota(user, policy, 'batch', 0, increments.batch);
+}
+
+async function scopedFolder(tx: Prisma.TransactionClient, context: SpaceContext, id: number) {
+  const folder = await tx.folder.findFirst({ where: { ...context, id } });
+  if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+  return folder;
+}
+
+async function validateParent(tx: Prisma.TransactionClient, context: SpaceContext, parentId: number, folderId?: number) {
+  if (folderId === undefined) {
+    await scopedFolder(tx, context, parentId);
+    return;
+  }
+  const folders = await tx.folder.findMany({ where: context, select: { id: true, parentId: true } });
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const seen = new Set([folderId]);
+  for (let id: number | null = parentId; id !== null; ) {
+    const parent = byId.get(id);
+    if (!parent || seen.has(id)) throw Object.assign(new Error('Invalid folder hierarchy'), { statusCode: 400 });
+    seen.add(id);
+    id = parent.parentId;
+  }
+}
+
+async function savePrismaBookmark(tx: Prisma.TransactionClient, context: SpaceContext, input: BookmarkSaveInput) {
+  let folder = input.folderId === undefined ? undefined : await scopedFolder(tx, context, input.folderId);
+  if (!input.allowDuplicate) {
+    const link = await tx.link.findFirst({ where: { folder: context, url: input.link.url }, orderBy: { id: 'asc' } });
+    if (link) return { link: link as any, existing: true };
+  }
+  await checkCapacity(tx, context, { bookmarks: 1 });
+  if (!folder) {
+    folder = await tx.folder.findFirst({ where: { ...context, ...(input.folderName
+      ? { name: input.folderName, parentId: null, isInbox: false } : { isInbox: true }) }, orderBy: { id: 'asc' } }) ?? undefined;
+    if (!folder) {
+      await checkCapacity(tx, context, { folders: 1 });
+      folder = await tx.folder.create({ data: { ...context, name: input.folderName || '收件箱', visibility: 'private',
+        isInbox: !input.folderName, sortOrder: 0 } });
+    }
+  }
+  return { link: await tx.link.create({ data: { ...input.link, folderId: folder.id } }) as any, existing: false };
 }
 
 function toSiteCreate(site: SiteRecord) {
@@ -685,53 +1024,41 @@ function prune<T extends Record<string, unknown>>(input: T) {
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
 }
 
-async function trashPrismaFolders(prisma: PrismaClient, userId: number, requestedIds: number[]) {
-  if (!requestedIds.length) return;
-  await prisma.$transaction(async (transaction) => {
-    const folders = await transaction.folder.findMany({ where: { userId } });
-    const roots = topLevelPrismaFolderIds(folders, requestedIds);
-    for (const rootId of roots) {
-      const root = folders.find((folder) => folder.id === rootId);
-      if (!root) continue;
-      const folderIds = collectPrismaFolderIds(folders, rootId);
-      const links = await transaction.link.findMany({ where: { folderId: { in: folderIds } } });
-      await transaction.trashItem.create({
-        data: {
-          userId,
-          kind: root.parentId ? 'folder' : 'notab',
-          entityId: root.id,
-          label: root.name,
-          payload: serializeTrashPayload({
-            folders: folders.filter((folder) => folderIds.includes(folder.id)),
-            links,
-          }),
-        },
-      });
-    }
-    if (roots.length) await transaction.folder.deleteMany({ where: { userId, id: { in: roots } } });
-  });
+async function trashPrismaFolders(tx: Prisma.TransactionClient, context: SpaceContext, requestedIds: number[]) {
+  const folders = await tx.folder.findMany({ where: context });
+  assertOwnedIds(requestedIds, folders.filter((folder) => requestedIds.includes(folder.id)).map((folder) => folder.id), 'Folder');
+  const roots = topLevelPrismaFolderIds(folders, requestedIds);
+  for (const rootId of roots) {
+    const root = folders.find((folder) => folder.id === rootId)!;
+    const folderIds = collectPrismaFolderIds(folders, rootId);
+    const links = await tx.link.findMany({ where: { folderId: { in: folderIds }, folder: context } });
+    await tx.trashItem.create({
+      data: {
+        ...context,
+        kind: root.parentId ? 'folder' : 'notab',
+        entityId: root.id,
+        label: root.name,
+        payload: serializeTrashPayload({ folders: folders.filter((folder) => folderIds.includes(folder.id)), links }),
+      },
+    });
+  }
+  await tx.folder.deleteMany({ where: { ...context, id: { in: roots } } });
 }
 
-async function trashPrismaLinks(prisma: PrismaClient, userId: number, requestedIds: number[]) {
-  if (!requestedIds.length) return;
-  await prisma.$transaction(async (transaction) => {
-    const links = await transaction.link.findMany({ where: { id: { in: requestedIds }, folder: { userId } } });
-    if (requestedIds.length === 1 && !links.length) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
-    if (links.length) {
-      // 单条 createMany 代替逐行 create，事务内的往返次数从 N 降到 1，
-      // 避免大批量删除撞上 Prisma 交互式事务默认 5s 的超时。
-      await transaction.trashItem.createMany({
-        data: links.map((link) => ({
-          userId,
-          kind: 'bookmark',
-          entityId: link.id,
-          label: link.name,
-          payload: serializeTrashPayload({ link }),
-        })),
-      });
-      await transaction.link.deleteMany({ where: { id: { in: links.map((link) => link.id) } } });
-    }
+async function trashPrismaLinks(tx: Prisma.TransactionClient, context: SpaceContext, requestedIds: number[], batch = false) {
+  const links = await tx.link.findMany({ where: { id: { in: requestedIds }, folder: context } });
+  assertOwnedIds(requestedIds, links.map((link) => link.id), 'Link');
+  if (batch) await checkCapacity(tx, context, { batch: requestedIds.length });
+  await tx.trashItem.createMany({
+    data: links.map((link) => ({
+      ...context,
+      kind: 'bookmark',
+      entityId: link.id,
+      label: link.name,
+      payload: serializeTrashPayload({ link }),
+    })),
   });
+  await tx.link.deleteMany({ where: { id: { in: requestedIds }, folder: context } });
 }
 
 function topLevelPrismaFolderIds(folders: Array<{ id: number; parentId: number | null }>, requestedIds: number[]) {
@@ -772,7 +1099,7 @@ function revivePrismaFolders(value: unknown) {
     ...(folder as Record<string, unknown>),
     createdAt: new Date(String((folder as Record<string, unknown>).createdAt)),
     updatedAt: new Date(String((folder as Record<string, unknown>).updatedAt)),
-  })) as Array<{ id: number; userId: number; parentId: number | null; createdAt: Date; updatedAt: Date }>;
+  })) as Array<{ id: number; userId: number; spaceId?: number; isInbox?: boolean; parentId: number | null; createdAt: Date; updatedAt: Date }>;
 }
 
 function revivePrismaLinks(value: unknown) {

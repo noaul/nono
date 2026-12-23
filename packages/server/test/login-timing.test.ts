@@ -13,7 +13,7 @@ vi.mock('../src/utils/crypto.js', async (importOriginal) => {
   };
 });
 
-const { loginUser, registerUser } = await import('../src/services/auth.service.js');
+const { loginUser, setupAdmin } = await import('../src/services/auth.service.js');
 const { MemoryRepository } = await import('../src/services/repository.js');
 
 /**
@@ -38,7 +38,7 @@ describe('login account enumeration', () => {
 
   it('fails an unknown username and a wrong password identically', async () => {
     const repo = new MemoryRepository(false);
-    await registerUser(repo, { username: 'owner', email: 'owner@example.com', password: 'correct-horse-9' }, 'admin');
+    await setupAdmin(repo, { username: 'owner', email: 'owner@example.com', password: 'correct-horse-9' });
 
     const unknown = await loginUser(repo, { username: 'nobody', password: 'correct-horse-9' }).catch((error) => error);
     const wrong = await loginUser(repo, { username: 'owner', password: 'wrong-horse-9' }).catch((error) => error);

@@ -213,45 +213,38 @@ describe('NavigationPage public workflow', () => {
     wrapper.unmount();
   });
 
-  it('places NoMoney and NoStar after the NoTab buttons', async () => {
+  it('does not render retired NoMoney or NoStar entries by default', async () => {
     const wrapper = await mountNavigationPage();
     const tabs = wrapper.get('.folder-tabs');
-    const noMoney = tabs.get('[data-testid="navigation-entry-nomoney"]');
-    const noStar = tabs.get('[data-testid="navigation-entry-nostar"]');
 
-    expect(noMoney.attributes('href')).toBe('/nomoney');
-    expect(noStar.attributes('href')).toBe('/nostar');
+    expect(tabs.find('[data-testid="navigation-entry-nomoney"]').exists()).toBe(false);
+    expect(tabs.find('[data-testid="navigation-entry-nostar"]').exists()).toBe(false);
     expect(tabs.find('[data-testid="navigation-entry-yumi"]').exists()).toBe(false);
-    expect(noMoney.attributes('target')).toBe('_blank');
-    expect(noStar.attributes('target')).toBe('_blank');
-    expect(noMoney.attributes('rel')).toBe('noreferrer');
-    expect(noStar.attributes('rel')).toBe('noreferrer');
-    expect(noMoney.element.previousElementSibling?.classList.contains('tab-service-separator')).toBe(true);
-    expect(noMoney.element.nextElementSibling).toBe(noStar.element);
-    expect(tabs.element.lastElementChild).toBe(noStar.element);
     expect(tabs.findAll('button.active')).toHaveLength(1);
   });
 
-  it('removes the legacy bookmark shortcut while migrating saved service entries', async () => {
+  it('drops legacy home and retired product shortcuts when migrating saved service entries', async () => {
     apiRequest.mockResolvedValue(navigationPayload(undefined, {
       navigationEntriesVersion: navigationEntriesVersion - 1,
       navigationEntries: [
         { id: 'home', label: '书签', url: '/', icon: 'bookmark', enabled: true, openInNewTab: false },
         { id: 'nomoney', label: 'NoMoney', url: '/nomoney', icon: 'wallet-cards', enabled: true, openInNewTab: false },
         { id: 'nostar', label: 'NoStar', url: '/nostar', icon: 'star', enabled: true, openInNewTab: false },
+        { id: 'docs', label: 'Docs', url: '/docs', icon: 'link', enabled: true, openInNewTab: true },
       ],
     }));
 
     const wrapper = await mountNavigationPage();
     expect(wrapper.find('[data-testid="navigation-entry-home"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="navigation-entry-nomoney"]').attributes('target')).toBe('_blank');
-    expect(wrapper.get('[data-testid="navigation-entry-nostar"]').attributes('target')).toBe('_blank');
+    expect(wrapper.find('[data-testid="navigation-entry-nomoney"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="navigation-entry-nostar"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="navigation-entry-docs"]').attributes('target')).toBe('_blank');
   });
 
   it('renders enabled custom service entries from site settings', async () => {
     apiRequest.mockResolvedValue(navigationPayload(undefined, {
       navigationEntries: [
-        { id: 'nomoney', label: 'NoMoney', url: '/nomoney', icon: 'wallet-cards', enabled: true, openInNewTab: false },
+        { id: 'docs', label: 'Docs', url: '/docs', icon: 'link', enabled: true, openInNewTab: false },
         { id: 'status', label: 'Status', url: '/status', icon: 'activity', enabled: true, openInNewTab: false },
         { id: 'hidden', label: 'Hidden', url: '/hidden', icon: 'link', enabled: false, openInNewTab: false },
       ],
@@ -260,7 +253,7 @@ describe('NavigationPage public workflow', () => {
     const wrapper = await mountNavigationPage();
     const entries = wrapper.findAll('[data-testid^="navigation-entry-"]');
 
-    expect(entries.map((entry) => entry.text())).toEqual(['NoMoney', 'Status', 'NoStar']);
+    expect(entries.map((entry) => entry.text())).toEqual(['Docs', 'Status']);
     expect(wrapper.get('[data-testid="navigation-entry-status"]').attributes('href')).toBe('/status');
     expect(wrapper.find('[data-testid="navigation-entry-hidden"]').exists()).toBe(false);
   });
@@ -269,11 +262,12 @@ describe('NavigationPage public workflow', () => {
     apiRequest.mockResolvedValue(navigationPayload(undefined, {
       navigationEntriesVersion,
       navigationEntries: [
-        { id: 'nomoney', label: 'NoMoney', url: '/nomoney', icon: 'wallet-cards', enabled: true, openInNewTab: false },
+        { id: 'status', label: 'Status', url: '/status', icon: 'activity', enabled: true, openInNewTab: false },
       ],
     }));
 
     const wrapper = await mountNavigationPage();
+    expect(wrapper.find('[data-testid="navigation-entry-status"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="navigation-entry-nostar"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="navigation-entry-clipper"]').exists()).toBe(false);
   });
@@ -461,7 +455,7 @@ describe('NavigationPage public workflow', () => {
     await corner.trigger('click');
     expect(wrapper.get('[data-testid="appearance-settings-drawer"]').isVisible()).toBe(true);
     const adminLink = wrapper.get('[data-testid="appearance-admin-link"]');
-    expect(adminLink.attributes('href')).toBe('/admin');
+    expect(adminLink.attributes('href')).toBe('/dashboard');
     expect(adminLink.attributes('target')).toBe('_blank');
     expect(adminLink.attributes('rel')).toBe('noreferrer');
     expect(center.attributes('href')).toBe('https://blog.example.com/');

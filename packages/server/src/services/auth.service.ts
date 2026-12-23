@@ -1,10 +1,11 @@
 import type { Repository, UserRecord } from './repository.js';
-import type { Role } from '../types.js';
 import { randomBytes } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../utils/crypto.js';
-import { isAdminOnlySlug } from '../utils/site-settings.js';
+import { assertLoginMethod } from './login-policy.service.js';
+import { addressPattern, isReservedSlug } from '../utils/site-settings.js';
 
 export async function setupAdmin(repo: Repository, input: { username: string; email?: string; displayName?: string; password: string }) {
+  assertAccountAddress(input.username, true);
   return repo.initializeAdmin({
     username: input.username,
     email: input.email || `${input.username}@nono.local`,
@@ -14,9 +15,8 @@ export async function setupAdmin(repo: Repository, input: { username: string; em
   } as Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>);
 }
 
-export async function registerUser(repo: Repository, input: { username: string; email: string; displayName?: string; password: string }, role: Role) {
-  // The username becomes the site slug, and the "admin" slug is the homepage.
-  if (role !== 'admin' && isAdminOnlySlug(input.username)) throw Object.assign(new Error('Username already exists'), { statusCode: 409 });
+export async function registerUser(repo: Repository, input: { username: string; email: string; displayName?: string; password: string }) {
+  assertAccountAddress(input.username);
   if (await repo.findUserByUsername(input.username)) throw Object.assign(new Error('Username already exists'), { statusCode: 409 });
   if (await repo.findUserByEmail(input.email)) throw Object.assign(new Error('Email already exists'), { statusCode: 409 });
   return repo.createUser({
@@ -24,8 +24,17 @@ export async function registerUser(repo: Repository, input: { username: string; 
     email: input.email,
     displayName: input.displayName || input.username,
     passwordHash: await hashPassword(input.password),
-    role,
-  } as Omit<UserRecord, 'id' | 'createdAt' | 'updatedAt'>);
+    role: 'user',
+  }, true);
+}
+
+function assertAccountAddress(username: string, setup = false) {
+  if (isReservedSlug(username) && !(setup && username === 'admin')) {
+    throw Object.assign(new Error('Username already exists'), { statusCode: 409 });
+  }
+  if (!addressPattern.test(username)) {
+    throw Object.assign(new Error('Username must contain 2–40 lowercase letters, digits, underscores, or hyphens and start with a letter or digit'), { statusCode: 400 });
+  }
 }
 
 /**
@@ -43,9 +52,10 @@ function absentUserHash() {
 }
 
 export async function loginUser(repo: Repository, input: { username: string; password: string }) {
+  assertLoginMethod(await repo.getConfig(), 'password');
   const user = await repo.findUserByUsername(input.username);
   const passwordMatches = await verifyPassword(input.password, user?.passwordHash || await absentUserHash());
-  if (!user || !passwordMatches) throw Object.assign(new Error('Invalid username or password'), { statusCode: 401 });
+  if (!user || user.status === 'disabled' || !passwordMatches) throw Object.assign(new Error('Invalid username or password'), { statusCode: 401 });
   return { user };
 }
 

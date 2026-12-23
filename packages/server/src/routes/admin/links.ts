@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../../types.js';
-import { requireAuth } from '../../plugins/auth.js';
+import { requireAuth, requireBookmarkSpace, selectedSpace } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 import { duplicateUrlKey, normalizeUrl } from '../../services/bookmark.service.js';
 import { shortenBookmarkName } from '../../services/bookmark-name.service.js';
@@ -24,7 +24,7 @@ const linkUpdateSchema = z.object({
 });
 
 const linkCreateSchema = z.object({
-  folderId: z.coerce.number().int().positive(),
+  folderId: z.coerce.number().int().positive().optional(),
   name: z.string().trim().max(240).optional().default(''),
   nameMode: z.enum(['auto', 'manual']).optional().default('auto'),
   url: z.string().trim().min(1).max(4096),
@@ -69,17 +69,17 @@ function adminBookmark(link: LinkRecord) {
 
 export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/admin/links/search', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const input = linkSearchSchema.parse(request.query);
-    const folders = await services.repo.listFolders(user.id);
+    const folders = await services.repo.listFolders(context);
     const byId = new Map(folders.map((folder) => [folder.id, folder]));
     let folderIds: number[] | undefined;
     if (input.folderId) {
       if (!byId.has(input.folderId)) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
       folderIds = descendantFolderIds(folders, input.folderId);
     }
-    const hits = await services.repo.searchLinks(user.id, input.q, { limit: input.limit, folderIds, tag: input.tag, health: input.health });
+    const hits = await services.repo.searchLinks(context, input.q, { limit: input.limit, folderIds, tag: input.tag, health: input.health });
     return sendOk(reply, {
       query: input.q,
       items: hits.map((hit) => ({ ...hit, folderPath: folderPath(byId, hit.folderId) })),
@@ -87,33 +87,33 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   });
 
   app.get('/api/admin/tags', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
-    return sendOk(reply, await services.repo.listTags(user.id));
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
+    return sendOk(reply, await services.repo.listTags(context));
   });
 
   // Renaming onto a tag a link already has merges the two on that link.
   app.put('/api/admin/tags/rename', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const input = tagRenameSchema.parse(request.body);
     const [to] = normalizeTags([input.to]);
     if (!to) throw Object.assign(new Error('Tag name is required'), { statusCode: 400 });
-    const affected = await services.repo.listLinksWithTag(user.id, input.from);
+    const affected = await services.repo.listLinksWithTag(context, input.from);
     for (const link of affected) {
-      await services.repo.updateLink(user.id, link.id, { tags: normalizeTags((link.tags || []).map((tag) => (tag === input.from ? to : tag))) });
+      await services.repo.updateLink(context, link.id, { tags: normalizeTags((link.tags || []).map((tag) => (tag === input.from ? to : tag))) });
     }
     setAuditContext(request, { action: 'update', resourceType: 'tag', resourceId: input.from, resourceLabel: to, details: { from: input.from, to, links: affected.length } });
     return sendOk(reply, { renamed: affected.length, name: to });
   });
 
   app.delete('/api/admin/tags/:name', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const { name } = tagParamSchema.parse(request.params);
-    const affected = await services.repo.listLinksWithTag(user.id, name);
+    const affected = await services.repo.listLinksWithTag(context, name);
     for (const link of affected) {
-      await services.repo.updateLink(user.id, link.id, { tags: (link.tags || []).filter((tag) => tag !== name) });
+      await services.repo.updateLink(context, link.id, { tags: (link.tags || []).filter((tag) => tag !== name) });
     }
     setAuditContext(request, { action: 'delete', resourceType: 'tag', resourceId: name, resourceLabel: name, details: { links: affected.length } });
     return sendOk(reply, { removed: affected.length });
@@ -121,8 +121,8 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
 
   // "Is this page bookmarked?" for the browser extension's toolbar badge.
   app.post('/api/admin/links/lookup', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     setAuditContext(request, { skip: true });
     const { url: raw } = lookupSchema.parse(request.body);
     let url: string;
@@ -131,9 +131,9 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
     } catch {
       return sendOk(reply, { saved: false });
     }
-    const link = await services.repo.findLinkByUrl(user.id, url);
+    const link = await services.repo.findLinkByUrl(context, url);
     if (!link) return sendOk(reply, { saved: false });
-    const folders = await services.repo.listFolders(user.id);
+    const folders = await services.repo.listFolders(context);
     return sendOk(reply, {
       saved: true,
       link: {
@@ -147,57 +147,55 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   });
 
   app.get('/api/admin/links', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
-    return sendOk(reply, (await services.repo.listLinks(user.id)).map(adminBookmark));
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
+    return sendOk(reply, (await services.repo.listLinks(context)).map(adminBookmark));
   });
 
   app.post('/api/admin/links', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const body = linkCreateSchema.parse(request.body);
-    const folder = await services.repo.getFolder(user.id, Number(body.folderId));
-    if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
     const url = normalizeUrl(body.url);
-    if (!body.allowDuplicate) {
-      const existing = await services.repo.findLinkByUrl(user.id, url);
-      if (existing) {
-        setAuditContext(request, { skip: true });
-        return sendOk(reply, { ...adminBookmark(existing), existing: true });
-      }
-    }
     const name = body.nameMode === 'manual' ? String(body.name || '').trim() || shortenBookmarkName('', url) : shortenBookmarkName(body.name, url);
-    const created = await services.repo.createLink({
-      folderId: folder.id,
-      name,
-      url,
-      icon: body.icon || '',
-      description: body.description || '',
-      sortOrder: Number(body.sortOrder || createSortOrder()),
-      healthCheckEnabled: !shouldSkipLinkHealthCheck(url),
-      tags: normalizeTags(body.tags),
+    const { link: created, existing } = await services.repo.saveBookmark(context, {
+      folderId: body.folderId,
+      allowDuplicate: body.allowDuplicate,
+      link: {
+        name,
+        url,
+        icon: body.icon || '',
+        description: body.description || '',
+        sortOrder: Number(body.sortOrder || createSortOrder()),
+        healthCheckEnabled: !shouldSkipLinkHealthCheck(url),
+        tags: normalizeTags(body.tags),
+      },
     });
+    if (existing) {
+      setAuditContext(request, { skip: true });
+      return sendOk(reply, { ...adminBookmark(created), existing: true });
+    }
     setAuditContext(request, { action: 'create', resourceType: 'bookmark', resourceId: created.id, resourceLabel: created.name, details: { after: linkAuditSnapshot(created) } });
     return sendOk(reply, adminBookmark(created));
   });
 
   app.put('/api/admin/links/reorder', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const ids = uniqueNumericIds((request.body as any).ids);
-    await services.repo.reorderLinks(user.id, ids);
+    await services.repo.reorderLinks(context, ids);
     setAuditContext(request, { action: 'reorder', resourceType: 'bookmark', resourceId: ids.join(','), details: { ids } });
     return sendOk(reply, { ok: true });
   });
 
   app.put('/api/admin/links/move', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const body = linkMoveSchema.parse(request.body);
-    const current = await services.repo.getLink(user.id, body.linkId);
+    const current = await services.repo.getLink(context, body.linkId);
     if (!current) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     const before = linkAuditSnapshot(current);
-    const updated = await services.repo.moveLink(user.id, body.linkId, body.targetFolderId, body.sourceIds, body.targetIds);
+    const updated = await services.repo.moveLink(context, body.linkId, body.targetFolderId, body.sourceIds, body.targetIds);
     setAuditContext(request, {
       action: 'move',
       resourceType: 'bookmark',
@@ -209,9 +207,9 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   });
 
   app.get('/api/admin/links/duplicates', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
-    const links = await services.repo.listLinks(user.id);
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
+    const links = await services.repo.listLinks(context);
     const groups = new Map<string, typeof links>();
     for (const link of links) {
       const key = duplicateUrlKey(link.url);
@@ -225,30 +223,28 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   });
 
   app.post('/api/admin/links/bulk-move', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const body = request.body as any;
     const ids = uniqueNumericIds(body.ids);
-    const folder = await services.repo.getFolder(user.id, Number(body.folderId));
+    const folder = await services.repo.getFolder(context, Number(body.folderId));
     if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
-    const before = (await services.repo.getLinksByIds(user.id, ids)).map(linkAuditSnapshot);
-    for (const [index, id] of ids.entries()) {
-      await services.repo.updateLink(user.id, id, { folderId: folder.id, sortOrder: createSortOrder(index) });
-    }
-    const after = (await services.repo.getLinksByIds(user.id, ids)).map(linkAuditSnapshot);
+    const before = (await services.repo.getLinksByIds(context, ids)).map(linkAuditSnapshot);
+    await services.repo.bulkMoveLinks(context, ids, folder.id, ids.map((_id, index) => createSortOrder(index)));
+    const after = (await services.repo.getLinksByIds(context, ids)).map(linkAuditSnapshot);
     setAuditContext(request, { action: 'bulk_move', resourceType: 'bookmark', resourceId: ids.join(','), resourceLabel: folder.name, details: { before, after } });
     return sendOk(reply, { moved: ids.length });
   });
 
   app.post('/api/admin/links/bulk-delete', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const ids = uniqueNumericIds((request.body as any).ids);
-    const owned = await services.repo.getLinksByIds(user.id, ids);
-    const ownedIds = new Set(owned.map((link) => link.id));
-    const deleteIds = ids.filter((id) => ownedIds.has(id));
+    const owned = await services.repo.getLinksByIds(context, ids);
+    if (owned.length !== ids.length) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
+    const deleteIds = ids;
     const before = owned.map(linkAuditSnapshot);
-    await services.repo.deleteLinks(user.id, deleteIds);
+    await services.repo.deleteLinks(context, deleteIds);
     setAuditContext(request, { action: 'bulk_delete', resourceType: 'bookmark', resourceId: deleteIds.join(','), details: { before } });
     return sendOk(reply, { deleted: deleteIds.length });
   });
@@ -256,17 +252,22 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.post('/api/admin/links/health-check', async (request, reply) => {
     const user = await requireAuth(request, reply, services);
     if (!user) return;
+    const { id: spaceId } = await selectedSpace(request, services, user);
+    const context = { userId: user.id, spaceId };
     // Only omission requests a full scan. An empty filtered selection must stay empty.
-    const ids = (request.body as { ids?: unknown } | undefined)?.ids;
+    const rawIds = (request.body as { ids?: unknown } | undefined)?.ids;
+    const ids = rawIds === undefined ? undefined : uniqueNumericIds(rawIds);
+    const selected = ids === undefined ? await services.repo.listLinks(context) : await services.repo.getLinksByIds(context, ids);
+    if (ids && selected.length !== ids.length) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     const result = await checkLinksHealth(
-      ids === undefined ? await services.repo.listLinks(user.id) : await services.repo.getLinksByIds(user.id, uniqueNumericIds(ids)),
+      selected,
       services.safeRequester,
       {
-        allowPrivateHosts: user.role === 'admin' && currentSessionId(request) ? services.privateOutboundHosts : [],
+        allowPrivateHosts: user.isOwner === true && currentSessionId(request) ? services.privateOutboundHosts : [],
         concurrency: 4,
       },
     );
-    await services.repo.updateLinkHealth(user.id, result.results.map((item) => ({
+    await services.repo.updateLinkHealth(context, result.results.map((item) => ({
       id: item.id,
       url: item.url,
       status: item.status,
@@ -279,10 +280,11 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   });
 
   app.post('/api/admin/links/health-repair', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const ids = uniqueNumericIds((request.body as any)?.ids);
-    const ownedLinks = await services.repo.getLinksByIds(user.id, ids);
+    const ownedLinks = await services.repo.getLinksByIds(context, ids);
+    if (ownedLinks.length !== ids.length) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     const byId = new Map(ownedLinks.map((link) => [link.id, link]));
     const repaired: LinkRecord[] = [];
 
@@ -290,7 +292,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
       const link = byId.get(id);
       const finalUrl = link?.healthStatus === 'redirected' ? validRepairUrl(link.healthFinalUrl) : null;
       if (!link || !finalUrl) continue;
-      repaired.push(await services.repo.updateLink(user.id, link.id, {
+      repaired.push(await services.repo.updateLink(context, link.id, {
         url: finalUrl,
         healthStatus: 'ok',
         healthReason: null,
@@ -302,13 +304,13 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   });
 
   app.put('/api/admin/links/:id', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const { tags, ...fields } = linkUpdateSchema.parse(request.body);
     const body: Partial<LinkRecord> = fields;
     if (tags) body.tags = normalizeTags(tags);
     const linkId = numericParam(request);
-    const current = await services.repo.getLink(user.id, linkId);
+    const current = await services.repo.getLink(context, linkId);
     if (!current) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
     const before = linkAuditSnapshot(current);
     if ('url' in body) {
@@ -334,22 +336,22 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
       });
     }
     if ('folderId' in body) {
-      const folder = await services.repo.getFolder(user.id, Number(body.folderId));
+      const folder = await services.repo.getFolder(context, Number(body.folderId));
       if (!folder) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
       body.folderId = folder.id;
       if (current.folderId !== Number(body.folderId)) body.sortOrder = createSortOrder();
     }
-    const updated = await services.repo.updateLink(user.id, linkId, body);
+    const updated = await services.repo.updateLink(context, linkId, body);
     setAuditContext(request, { action: 'update', resourceType: 'bookmark', resourceId: updated.id, resourceLabel: updated.name, details: { before, after: linkAuditSnapshot(updated) } });
     return sendOk(reply, adminBookmark(updated));
   });
 
   app.delete('/api/admin/links/:id', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const id = numericParam(request);
-    const before = await services.repo.getLink(user.id, id);
-    await services.repo.deleteLink(user.id, id);
+    const before = await services.repo.getLink(context, id);
+    await services.repo.deleteLink(context, id);
     setAuditContext(request, { action: 'delete', resourceType: 'bookmark', resourceId: id, resourceLabel: before?.name || null, details: { before: before ? linkAuditSnapshot(before) : null } });
     return sendOk(reply, { ok: true });
   });

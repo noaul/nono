@@ -90,7 +90,7 @@ describe('NotificationsView', () => {
     expect(wrapper.text()).not.toContain('NoNo 访问异常');
   });
 
-  it('shows NoMoney domain reminders as plain links without the retired VPS renewal action', async () => {
+  it('omits retired product notification sources from filters and rows', async () => {
     mockedApiRequest.mockResolvedValueOnce({
       generatedAt: '2026-07-18T08:00:00.000Z',
       unreadCount: 1,
@@ -98,24 +98,21 @@ describe('NotificationsView', () => {
         key: 'nomoney:domain',
         source: 'nomoney',
         severity: 'warning',
-        title: '域名 example.com 3 天后到期',
-        description: '到期日 2026-07-21',
+        title: 'Retired source',
+        description: 'Legacy',
         href: '/nomoney/domains?edit=10',
         occurredAt: '2026-07-21T23:59:00',
         dueAt: '2026-07-21T23:59:00',
-        entityId: 10,
-        entityType: 'domain',
-        entityLabel: 'example.com',
-        renewalDate: '2026-07-21',
         read: false,
       }],
     } as any);
     const wrapper = mount(NotificationsView, { global: { stubs: { RouterLink: true } } });
     await flushPromises();
 
-    expect(wrapper.get('.notification-copy a').attributes('href')).toBe('/nomoney/domains?edit=10');
-    expect(wrapper.find('[data-testid="mark-vps-renewed-10"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="notification-source-nomoney"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="notification-source-nostar"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="notification-source-yumi"]').exists()).toBe(false);
+    expect(wrapper.findAll('.notification-row')).toHaveLength(0);
     wrapper.unmount();
   });
 });

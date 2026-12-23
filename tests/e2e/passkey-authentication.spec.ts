@@ -70,6 +70,6 @@ test('registers a platform passkey and signs in without a password', async ({ pa
   await page.goto(`${appURL}/login`);
   await page.getByTestId('passkey-login').click();
 
-  await expect(page).toHaveURL(`${appURL}/admin`);
+  await expect(page).toHaveURL(`${appURL}/dashboard`);
   await expect(page.getByRole('heading', { name: '控制台总览' }).last()).toBeVisible();
 });

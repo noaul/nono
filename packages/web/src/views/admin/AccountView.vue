@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, reactive, ref, type Component } from 'vue';
 import { startRegistration } from '@simplewebauthn/browser';
-import { Check, Copy, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plug, Plus, Save, ShieldCheck, Trash2, Users, X } from '@lucide/vue';
+import { Check, Copy, Crown, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plug, Plus, Save, ShieldCheck, Trash2, X } from '@lucide/vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
 import AdminTabs from '@/components/admin/AdminTabs.vue';
-import UserManagement from '@/components/admin/UserManagement.vue';
 import { useAuthStore } from '@/stores/auth';
+import { useSpacesStore } from '@/stores/spaces';
 import LlmSettings from '@/components/admin/LlmSettings.vue';
 import EmptyState from '@/components/admin/EmptyState.vue';
 import { apiRequest, jsonBody } from '@/api/client';
-import type { ApiToken, Site } from '@/api/types';
+import type { ApiToken, Site, Space, SpaceListPayload } from '@/api/types';
 import { useConfirm } from '@/composables/useConfirm';
 import { useHashTabs } from '@/composables/useHashTabs';
 import { useI18n } from '@/composables/useI18n';
@@ -19,17 +19,32 @@ import { scopesForProfile } from '@/utils/tokenScopes';
 
 const { t, locale } = useI18n();
 const auth = useAuthStore();
+const spacesStore = useSpacesStore();
+
+const mcpConnectionModules = import.meta.glob('../../components/McpConnections.vue');
+const mcpLoader = Object.values(mcpConnectionModules)[0];
+const McpConnections = mcpLoader ? defineAsyncComponent(mcpLoader as () => Promise<Component>) : null;
 
 const tabs = computed(() => [
   { id: 'security', label: t('account.groupSecurity'), icon: ShieldCheck },
   { id: 'access', label: t('account.groupAccess'), icon: Plug },
-  ...(auth.isAdmin ? [{ id: 'users', label: t('users.title'), icon: Users }] : []),
 ]);
-// #api-tokens and #llm are older deep links (dashboard shortcuts, /admin/tokens and /admin/llm redirects).
+// #api-tokens and #llm are older deep links (dashboard shortcuts, /dashboard/tokens and /dashboard/llm redirects).
 const { active: activeTab, select: selectTab } = useHashTabs(
-  computed(() => tabs.value.map((tab) => tab.id) as ('security' | 'access' | 'users')[]),
-  { 'api-tokens': 'access', llm: 'access', 'user-management': 'users' },
+  computed(() => tabs.value.map((tab) => tab.id) as ('security' | 'access')[]),
+  { 'api-tokens': 'access', llm: 'access' },
 );
+
+const membershipLabel = computed(() => {
+  if (auth.user?.membership === 'vip') {
+    return auth.user.vipExpiresAt
+      ? t('account.vipUntil', { date: formatDate(auth.user.vipExpiresAt) })
+      : t('account.vipPermanent');
+  }
+  return t('account.standardTier');
+});
+
+const personalPath = computed(() => (auth.user?.username ? `/${auth.user.username}` : '/'));
 
 interface PasskeyItem {
   id: string;
@@ -61,7 +76,8 @@ const isLoadingSecurity = ref(true);
 const isAddingPasskey = ref(false);
 const isSavingGuestAccess = ref(false);
 const tokens = ref<ApiToken[]>([]);
-const tokenForm = reactive({ name: 'Chrome extension', scopeProfile: 'extension' as 'extension' | 'full', expiryDays: '' });
+const tokenSpaces = ref<Space[]>([]);
+const tokenForm = reactive({ name: 'Chrome extension', scopeProfile: 'extension' as 'extension' | 'full', expiryDays: '', spaceId: 0 });
 const isCreatingToken = ref(false);
 const createdToken = ref('');
 const tokenDialogOpen = ref(false);
@@ -76,6 +92,29 @@ useModalBehavior({
   close: closeTokenDialog,
   initialFocus: () => tokenDialogClose.value,
 });
+
+const activeTokenSpaces = computed(() => tokenSpaces.value.filter((space) => !space.archived));
+
+function spaceNameById(spaceId: number | undefined) {
+  if (!spaceId) return '';
+  const match = tokenSpaces.value.find((space) => space.id === spaceId);
+  return match ? `${match.name} (/${match.slug})` : `#${spaceId}`;
+}
+
+async function loadTokenSpaces() {
+  try {
+    const result = await apiRequest<SpaceListPayload>('/api/admin/spaces');
+    tokenSpaces.value = Array.isArray(result?.items) ? result.items : [];
+    const active = activeTokenSpaces.value;
+    if (!tokenForm.spaceId && active.length) {
+      tokenForm.spaceId = active.find((space) => space.id === spacesStore.activeSpaceId)?.id
+        || active.find((space) => space.id === result?.defaultSpaceId)?.id
+        || active[0].id;
+    }
+  } catch {
+    tokenSpaces.value = spacesStore.items;
+  }
+}
 
 async function loadTokens() {
   try {
@@ -97,6 +136,7 @@ async function createToken() {
       : null;
     const token = await apiRequest<ApiToken>('/api/admin/tokens', {
       method: 'POST',
+      ...(tokenForm.spaceId > 0 ? { headers: { 'x-space-id': String(tokenForm.spaceId) } } : {}),
       body: jsonBody({ name: tokenForm.name.trim(), scopes, expiresAt }),
     });
     createdToken.value = token.token;
@@ -258,6 +298,7 @@ onMounted(() => {
   void loadSecurity();
   void loadGuestAccess();
   void loadTokens();
+  void loadTokenSpaces();
 });
 </script>
 
@@ -272,6 +313,26 @@ onMounted(() => {
       <header class="admin-card-head">
         <h2><ShieldCheck :size="18" /> {{ t('account.groupSecurity') }}</h2>
       </header>
+
+      <section v-if="auth.user" class="admin-section account-profile-summary" data-testid="account-profile-summary">
+        <header class="admin-section-head">
+          <h3><Crown :size="16" /> {{ t('account.profileTitle') }}</h3>
+        </header>
+        <dl class="account-meta-grid">
+          <div>
+            <dt>{{ t('auth.username') }}</dt>
+            <dd>{{ auth.user.username }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('account.personalAddress') }}</dt>
+            <dd><a :href="personalPath" target="_blank" rel="noreferrer">{{ personalPath }}</a></dd>
+          </div>
+          <div>
+            <dt>{{ t('account.membershipLabel') }}</dt>
+            <dd>{{ membershipLabel }}</dd>
+          </div>
+        </dl>
+      </section>
 
       <section class="admin-section security-section">
         <header class="admin-section-head">
@@ -391,6 +452,14 @@ onMounted(() => {
               <option value="full">{{ t('tokens.scopeFull') }}</option>
             </select>
           </div>
+          <div v-if="activeTokenSpaces.length" class="field">
+            <label for="token-space">{{ t('spaces.tokenSpace') }}</label>
+            <select id="token-space" v-model.number="tokenForm.spaceId" data-testid="token-space">
+              <option v-for="space in activeTokenSpaces" :key="space.id" :value="space.id">
+                {{ space.name }} (/{{ space.slug }})
+              </option>
+            </select>
+          </div>
           <div class="field">
             <label for="token-expiry">{{ t('tokens.expiryPreset') }}</label>
             <select id="token-expiry" v-model="tokenForm.expiryDays" data-testid="token-expiry-preset">
@@ -410,17 +479,17 @@ onMounted(() => {
             <span class="security-row-icon"><KeyRound :size="17" /></span>
             <div class="security-row-main">
               <strong>{{ token.name }}</strong>
-              <small>{{ token.token }} · {{ token.scopes.includes('*') ? t('tokens.scopeFull') : t('tokens.scopeExtension') }} · {{ token.expiresAt ? formatDate(token.expiresAt) : t('tokens.never') }} · <span data-testid="token-last-used">{{ token.lastUsedAt ? t('tokens.lastUsed', { date: formatDate(token.lastUsedAt) }) : t('tokens.neverUsed') }}</span></small>
+              <small>{{ token.token }}<template v-if="token.spaceId"> · {{ spaceNameById(token.spaceId) }}</template> · {{ token.scopes.includes('*') ? t('tokens.scopeFull') : t('tokens.scopeExtension') }} · {{ token.expiresAt ? formatDate(token.expiresAt) : t('tokens.never') }} · <span data-testid="token-last-used">{{ token.lastUsedAt ? t('tokens.lastUsed', { date: formatDate(token.lastUsedAt) }) : t('tokens.neverUsed') }}</span></small>
             </div>
             <button class="icon-button danger" type="button" :title="t('tokens.revoke')" :aria-label="t('tokens.revoke')" @click="removeToken(token)"><Trash2 :size="16" /></button>
           </article>
         </div>
       </section>
 
+      <McpConnections v-if="McpConnections" />
+
       <LlmSettings />
     </section>
-
-    <div v-if="auth.isAdmin" v-show="activeTab === 'users'" id="users" role="tabpanel" aria-labelledby="users-tab"><UserManagement /></div>
 
     <div v-if="tokenDialogOpen" class="token-dialog-backdrop" role="presentation" @mousedown.self="closeTokenDialog">
       <section ref="tokenDialog" class="token-dialog" data-testid="created-api-token-modal" role="dialog" aria-modal="true" :aria-label="t('tokens.oneTimeTitle')" tabindex="-1">
@@ -438,6 +507,44 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.account-meta-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin: 0;
+}
+
+.account-meta-grid > div {
+  background: var(--admin-control-bg);
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-control);
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+}
+
+.account-meta-grid dt {
+  color: var(--admin-text-muted);
+  font-size: 11px;
+}
+
+.account-meta-grid dd {
+  color: var(--admin-text);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-meta-grid a {
+  color: var(--admin-accent);
+  text-decoration: none;
+}
+
+.account-meta-grid a:hover {
+  text-decoration: underline;
+}
+
 .security-add-row {
   align-items: end;
   display: grid;
@@ -562,7 +669,7 @@ onMounted(() => {
   align-items: end;
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(160px, 1.4fr) minmax(130px, 0.8fr) minmax(120px, 0.7fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
 }
 
 .token-create-button {

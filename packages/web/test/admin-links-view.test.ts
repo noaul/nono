@@ -163,7 +163,7 @@ describe('LinksView admin workflow', () => {
         { id: 3, userId: 1, name: '生活', parentId: null, sortOrder: 80 },
       ])
       .mockResolvedValueOnce([{ id: 10, folderId: 2, name: 'GitHub', url: 'https://github.com/', sortOrder: 100 }])
-      .mockResolvedValueOnce({ id: 2, userId: 1, name: '工程', parentId: 3, icon: 'rocket', description: '工程资料', passwordHint: '仅限工作', sortOrder: 90 });
+      .mockResolvedValueOnce({ id: 2, userId: 1, name: '工程', parentId: 3, visibility: 'public', icon: 'rocket', description: '工程资料', passwordHint: '仅限工作', sortOrder: 90 });
 
     const wrapper = mountLinksView();
     await settle(wrapper);
@@ -178,6 +178,7 @@ describe('LinksView admin workflow', () => {
     await folderManager.get('[data-testid="edit-active-folder"]').trigger('click');
     await folderManager.get('[data-testid="folder-editor-name"]').setValue('工程');
     await folderManager.get('[data-testid="folder-editor-category"]').setValue('3');
+    await folderManager.get('[data-testid="folder-editor-visibility"]').setValue('public');
     await folderManager.get('[data-testid="folder-editor-hint"]').setValue('仅限工作');
     await folderManager.get('[data-testid="folder-editor-description"]').setValue('工程资料');
     await folderManager.get('[data-testid="save-folder-editor"]').trigger('click');
@@ -187,6 +188,7 @@ describe('LinksView admin workflow', () => {
       method: 'PUT',
       body: JSON.stringify({
         parentId: 3,
+        visibility: 'public',
         name: '工程',
         icon: 'folder',
         description: '工程资料',
@@ -195,6 +197,7 @@ describe('LinksView admin workflow', () => {
     });
     expect(wrapper.get('[data-testid="link-category-3"]').attributes('aria-pressed')).toBe('true');
     expect(wrapper.get('[data-testid="active-folder-name"]').text()).toBe('工程');
+    expect(wrapper.get('[data-testid="active-folder-visibility"]').text()).toBe('公开');
   });
 
   it('creates and deletes folders without leaving bookmark management', async () => {
@@ -220,6 +223,7 @@ describe('LinksView admin workflow', () => {
       method: 'POST',
       body: JSON.stringify({
         parentId: 1,
+        visibility: 'inherited',
         name: '资料',
         icon: '',
         description: '',

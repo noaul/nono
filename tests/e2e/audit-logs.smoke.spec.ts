@@ -9,6 +9,7 @@ const user = {
   email: 'admin@nono.test',
   displayName: 'Admin',
   role: 'admin',
+  isOwner: true,
 };
 
 test.beforeEach(async ({ page }) => {

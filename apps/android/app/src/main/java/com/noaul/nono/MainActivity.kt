@@ -41,7 +41,10 @@ import androidx.core.view.isVisible
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.noaul.nono.capture.CaptureSpace
+import com.noaul.nono.capture.PendingCapture
 import com.noaul.nono.capture.PendingCaptureStore
+import com.noaul.nono.capture.loadCaptureSpaces
 import com.noaul.nono.files.DownloadCoordinator
 import com.noaul.nono.files.DownloadPolicy
 import com.noaul.nono.session.SafeRoute
@@ -52,7 +55,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * NoNo for Android, version 0.1: one WebView showing the existing NoDesk, NoMoney, NoStar and bookmark
+ * NoNo for Android, version 0.1: one WebView showing NoDesk, the NoNo homepage and bookmark
  * pages from the NoNo server, sharing one login. The native side handles back navigation,
  * system insets, external links, file upload, downloads and "share to NoNo".
  */
@@ -77,6 +80,12 @@ class MainActivity : ComponentActivity() {
 
     private var rendererGone = false
     private val captures by lazy { PendingCaptureStore(getSharedPreferences("pending-capture", MODE_PRIVATE)) }
+    private val captureSpaceScript by lazy { assets.open("capture-space.js").bufferedReader().use { it.readText() } }
+    private var captureSpaceDialog: AlertDialog? = null
+    private var loadingCaptureSpacesFor: String? = null
+    private var scopedCaptureId: String? = null
+    private var captureScopeReady = false
+    private var capturePageVersion = 0
     private val routePreferences by lazy { getSharedPreferences("safe-route", MODE_PRIVATE) }
     private val downloadPolicy = DownloadPolicy(BuildConfig.BASE_URL)
     private var pendingDownload: String? = null
@@ -220,6 +229,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         destroyed = true
+        resetCapturePage()
         activeDownload?.cancel()
         downloadDialog?.dismiss()
         fileCallback?.onReceiveValue(null)
@@ -395,15 +405,114 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun isCapturePage(): Boolean = webView.url?.let {
+    private fun isCapturePage(url: String? = webView.url): Boolean = url?.let {
         policy.isSameOrigin(it) && it.toUri().path?.trimEnd('/') == "/mobile/capture"
     } == true
 
     private fun deliverCapture() {
-        if (!isCapturePage()) return
+        if (!isCapturePage() || pageReply == null) return
         val pending = captures.get() ?: return
+        val spaceId = pending.spaceId
+        if (spaceId == null) {
+            if (loadingCaptureSpacesFor == null && captureSpaceDialog == null) chooseCaptureSpace(pending)
+            return
+        }
+        if (scopedCaptureId == pending.requestId) {
+            if (captureScopeReady) postCapture(pending)
+            return
+        }
+        scopedCaptureId = pending.requestId
+        captureScopeReady = false
+        val generation = sessionGeneration
+        val pageVersion = capturePageVersion
+        val origin = JSONObject.quote(trustedOrigin)
+        val requestId = JSONObject.quote(pending.requestId)
+        webView.evaluateJavascript("$captureSpaceScript($origin, $requestId, $spaceId)") { result ->
+            if (pageVersion != capturePageVersion || !isCaptureCurrent(pending.requestId, generation)) return@evaluateJavascript
+            if (result != "true") {
+                scopedCaptureId = null
+                showCaptureSpaceError(pending.requestId, R.string.capture_space_load_failed)
+                return@evaluateJavascript
+            }
+            captureScopeReady = true
+            postCapture(pending)
+        }
+    }
+
+    private fun postCapture(pending: PendingCapture) {
         postToPage("capture.pending", pending.requestId, JSONObject().put("requestId", pending.requestId)
             .put("url", pending.url).put("title", pending.title ?: JSONObject.NULL))
+    }
+
+    private fun isCaptureCurrent(requestId: String, generation: Int) =
+        isActiveSession(generation) && isCapturePage() && captures.get()?.requestId == requestId
+
+    private fun chooseCaptureSpace(pending: PendingCapture) {
+        val generation = sessionGeneration
+        val pageVersion = capturePageVersion
+        val requestId = pending.requestId
+        val cookie = CookieManager.getInstance().getCookie(policy.resolve("/api/admin/spaces"))
+        if (cookie.isNullOrBlank()) {
+            showCaptureSpaceError(requestId, R.string.capture_space_load_failed)
+            return
+        }
+        loadingCaptureSpacesFor = requestId
+        Thread {
+            val result = runCatching { loadCaptureSpaces(trustedOrigin, cookie) }
+            runOnUiThread {
+                if (pageVersion != capturePageVersion || !isCaptureCurrent(requestId, generation)) return@runOnUiThread
+                loadingCaptureSpacesFor = null
+                val spaces = result.getOrNull()
+                when {
+                    spaces == null -> showCaptureSpaceError(requestId, R.string.capture_space_load_failed)
+                    spaces.isEmpty() -> showCaptureSpaceError(requestId, R.string.capture_space_none)
+                    else -> showCaptureSpacePicker(requestId, generation, spaces)
+                }
+            }
+        }.start()
+    }
+
+    private fun showCaptureSpacePicker(requestId: String, generation: Int, spaces: List<CaptureSpace>) {
+        var selected = spaces.indexOfFirst { it.isDefault }.coerceAtLeast(0)
+        val labels = spaces.map { "${it.name} (${it.slug})" }.toTypedArray()
+        showCaptureDialog(AlertDialog.Builder(this)
+            .setTitle(R.string.capture_space_title)
+            .setSingleChoiceItems(labels, selected) { _, index -> selected = index }
+            .setPositiveButton(R.string.capture_space_continue) { _, _ ->
+                if (isCaptureCurrent(requestId, generation)) {
+                    if (runCatching { captures.pinSpace(requestId, spaces[selected].id) }.getOrNull() != null) deliverCapture()
+                    else showCaptureSpaceError(requestId, R.string.capture_space_store_failed)
+                }
+            }
+            .setNegativeButton(R.string.capture_space_cancel) { _, _ -> captures.acknowledge(requestId) })
+    }
+
+    private fun showCaptureSpaceError(requestId: String, message: Int) {
+        showCaptureDialog(AlertDialog.Builder(this)
+            .setTitle(R.string.capture_space_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.retry) { _, _ ->
+                captureSpaceDialog = null
+                deliverCapture()
+            }
+            .setNegativeButton(R.string.capture_space_cancel) { _, _ -> captures.acknowledge(requestId) })
+    }
+
+    private fun showCaptureDialog(builder: AlertDialog.Builder) {
+        captureSpaceDialog?.dismiss()
+        val dialog = builder.setCancelable(false).create()
+        dialog.setOnDismissListener { if (captureSpaceDialog === dialog) captureSpaceDialog = null }
+        captureSpaceDialog = dialog
+        dialog.show()
+    }
+
+    private fun resetCapturePage() {
+        capturePageVersion += 1
+        loadingCaptureSpacesFor = null
+        scopedCaptureId = null
+        captureScopeReady = false
+        captureSpaceDialog?.dismiss()
+        captureSpaceDialog = null
     }
 
     /** Reload a GET route, never WebView's saved POST or form state. Drop URL query and fragment. */
@@ -413,6 +522,7 @@ class MainActivity : ComponentActivity() {
         if (clearingSession || destroyed || rendererGone) return
         clearingSession = true
         val generation = ++sessionGeneration
+        resetCapturePage()
         activeDownload?.cancel()
         pendingDownload = null
         captures.clear()
@@ -531,6 +641,7 @@ class MainActivity : ComponentActivity() {
             // A new document announces its own layers and reply channel again.
             back.reset()
             pageReply = null
+            resetCapturePage()
         }
 
         override fun onPageCommitVisible(view: WebView, url: String) {
@@ -542,6 +653,7 @@ class MainActivity : ComponentActivity() {
         // Single-page apps change the address without loading a new page.
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             if (!isActiveSession(generation)) return
+            if (!isCapturePage(url)) resetCapturePage()
             lastUrl = url
             applyWindowChrome()
             view.postDelayed({ samplePageColors() }, 300)

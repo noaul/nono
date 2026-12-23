@@ -9,7 +9,6 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
-  CircleDollarSign,
   ExternalLink,
   Folder as FolderIcon,
   HardDrive,
@@ -21,7 +20,6 @@ import {
   Plus,
   RefreshCw,
   Settings,
-  Star,
   Upload,
 } from '@lucide/vue';
 import { apiRequest } from '@/api/client';
@@ -36,7 +34,6 @@ type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 type AttentionTone = 'critical' | 'warning' | 'info' | 'ok' | 'muted';
 type AttentionStatus = 'loading' | 'ready' | 'unavailable';
 type AttentionFilter = 'all' | 'pending';
-type DueBucket = 'overdue' | 'today' | 'week' | 'month';
 
 type OverviewBlock = { state: 'ok'; data: Record<string, unknown> } | { state: 'unavailable'; error?: string };
 
@@ -44,13 +41,11 @@ interface AdminOverviewPayload {
   generatedAt?: string;
   notifications?: unknown;
   links?: unknown;
-  nostar?: unknown;
   backup?: unknown;
-  nomoney?: unknown;
 }
 
 interface AttentionCard {
-  id: 'bookmarks' | 'nomoney' | 'nostar' | 'notifications' | 'backup';
+  id: 'bookmarks' | 'notifications' | 'backup';
   title: string;
   badge: string;
   detail: string;
@@ -71,7 +66,7 @@ const overview = ref<AdminOverviewPayload | null>(null);
 
 const foldersState = ref<LoadState>('loading');
 const linksState = ref<LoadState>('loading');
-const overviewState = ref<LoadState>(auth.isAdmin ? 'loading' : 'idle');
+const overviewState = ref<LoadState>(auth.isPlatformOwner ? 'loading' : 'idle');
 const refreshing = ref(false);
 const lastUpdatedAt = ref<string | null>(null);
 const attentionFilter = ref<AttentionFilter>('all');
@@ -87,23 +82,11 @@ const positiveInt = (value: unknown): number => (
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
 );
 
-const signedNumber = (value: unknown): number => (
-  typeof value === 'number' && Number.isFinite(value) ? value : 0
-);
-
 function readOverviewBlock(value: unknown): OverviewBlock {
   const entry = asRecord(value);
   return entry.state === 'ok'
     ? { state: 'ok', data: asRecord(entry.data) }
     : { state: 'unavailable', error: typeof entry.error === 'string' ? entry.error : undefined };
-}
-
-function selectUrgentDueBucket(buckets: Record<string, unknown>): DueBucket | null {
-  if (positiveInt(buckets.overdue) > 0) return 'overdue';
-  if (positiveInt(buckets.today) > 0) return 'today';
-  if (positiveInt(buckets.week) > 0) return 'week';
-  if (positiveInt(buckets.month) > 0) return 'month';
-  return null;
 }
 
 function formatTimeStamp(value: unknown): string {
@@ -180,11 +163,11 @@ function pendingCard(target: CardTarget, loading: boolean): AttentionCard {
 
 function buildBookmarkAttentionCard(): AttentionCard {
   const target: CardTarget = {
-    id: 'bookmarks', title: t('dashboard.cardBookmarksTitle'), to: '/admin/links#bookmark-tools',
+    id: 'bookmarks', title: t('dashboard.cardBookmarksTitle'), to: '/dashboard/links#bookmark-tools',
     external: false, icon: Link2, cta: t('dashboard.cardBookmarksCtaManage'),
   };
   let stats = linksState.value === 'ready' ? bookmarkHealthStats.value : null;
-  if (!stats && auth.isAdmin && overviewState.value === 'ready') {
+  if (!stats && auth.isPlatformOwner && overviewState.value === 'ready') {
     const block = readOverviewBlock(overview.value?.links);
     if (block.state === 'ok') {
       stats = {
@@ -200,7 +183,7 @@ function buildBookmarkAttentionCard(): AttentionCard {
     return {
       ...target, badge: t('dashboard.cardBookmarksIssuesBadge', { count: issues }),
       detail: t('dashboard.cardBookmarksIssuesDetail', { count: issues }),
-      cta: t('dashboard.cardBookmarksCtaIssues'), to: '/admin/links?health=issues#bookmark-tools',
+      cta: t('dashboard.cardBookmarksCtaIssues'), to: '/dashboard/links?health=issues#bookmark-tools',
       tone: 'warning', status: 'ready', actionable: true,
     };
   }
@@ -214,124 +197,13 @@ function buildBookmarkAttentionCard(): AttentionCard {
   };
 }
 
-function buildNoMoneyAttentionCard(): AttentionCard {
-  const title = t('dashboard.cardNoMoneyTitle');
-  const block = readOverviewBlock(overview.value?.nomoney);
-  if (block.state !== 'ok') {
-    return pendingCard({
-      id: 'nomoney', title, icon: CircleDollarSign, external: true,
-      to: '/nomoney/dashboard', cta: t('dashboard.cardNoMoneyCtaOpen'),
-    }, overviewState.value === 'loading');
-  }
-
-  const due = asRecord(block.data.due);
-  const buckets = asRecord(due.buckets);
-  const next = (Array.isArray(due.next) ? due.next : []).map(asRecord);
-  const urgentBucket = selectUrgentDueBucket(buckets);
-  const overdue = positiveInt(buckets.overdue);
-  const today = positiveInt(buckets.today);
-  const week = positiveInt(buckets.week);
-  const month = positiveInt(buckets.month);
-
-  const first = next[0];
-  const firstName = typeof first?.name === 'string' ? first.name.trim() : '';
-  const firstDays = signedNumber(first?.daysLeft);
-  const nearestLabel = firstName
-    ? firstDays < 0
-      ? t('dashboard.cardNoMoneyNearestOverdue', { name: firstName, days: -firstDays })
-      : firstDays === 0
-        ? t('dashboard.cardNoMoneyNearestToday', { name: firstName })
-        : t('dashboard.cardNoMoneyNearestFuture', { name: firstName, days: firstDays })
-    : '';
-
-  if (!urgentBucket) {
-    return {
-      id: 'nomoney',
-      title,
-      badge: t('dashboard.cardNoMoneyNoneBadge'),
-      detail: t('dashboard.cardNoMoneyNoneDetail'),
-      cta: t('dashboard.cardNoMoneyCtaOpen'),
-      to: '/nomoney/dashboard',
-      external: true,
-      tone: 'ok',
-      status: 'ready',
-      actionable: false,
-      icon: CircleDollarSign,
-    };
-  }
-
-  const badge = urgentBucket === 'overdue'
-    ? t('dashboard.cardNoMoneyOverdueBadge', { count: overdue })
-    : urgentBucket === 'today'
-      ? t('dashboard.cardNoMoneyTodayBadge', { count: today })
-      : urgentBucket === 'week'
-        ? t('dashboard.cardNoMoneyWeekBadge', { count: week })
-        : t('dashboard.cardNoMoneyMonthBadge', { count: month });
-  const tone: AttentionTone = urgentBucket === 'overdue' ? 'critical' : urgentBucket === 'month' ? 'info' : 'warning';
-  const cta = urgentBucket === 'overdue' ? t('dashboard.cardNoMoneyCtaOverdue') : t('dashboard.cardNoMoneyCtaDue');
-
-  return {
-    id: 'nomoney',
-    title,
-    badge,
-    detail: nearestLabel || badge,
-    cta,
-    to: `/nomoney/dashboard?due=${urgentBucket}`,
-    external: true,
-    tone,
-    status: 'ready',
-    actionable: true,
-    icon: CircleDollarSign,
-  };
-}
-
-function buildNoStarAttentionCard(): AttentionCard {
-  const title = t('dashboard.cardNoStarTitle');
-  const block = readOverviewBlock(overview.value?.nostar);
-  if (block.state !== 'ok') {
-    return pendingCard({
-      id: 'nostar', title, icon: Star, external: true,
-      to: '/nostar/', cta: t('dashboard.cardNoStarCtaOpen'),
-    }, overviewState.value === 'loading');
-  }
-  const unreadReleases = positiveInt(block.data.unreadReleases);
-  if (unreadReleases > 0) {
-    return {
-      id: 'nostar',
-      title,
-      badge: t('dashboard.cardNoStarUnreadBadge', { count: unreadReleases }),
-      detail: t('dashboard.cardNoStarUnreadDetail', { count: unreadReleases }),
-      cta: t('dashboard.cardNoStarCtaUnread'),
-      to: '/nostar/?view=releases&show=unread',
-      external: true,
-      tone: 'info',
-      status: 'ready',
-      actionable: true,
-      icon: Star,
-    };
-  }
-  return {
-    id: 'nostar',
-    title,
-    badge: t('dashboard.cardNoStarNoneBadge'),
-    detail: t('dashboard.cardNoStarNoneDetail'),
-    cta: t('dashboard.cardNoStarCtaOpen'),
-    to: '/nostar/',
-    external: true,
-    tone: 'ok',
-    status: 'ready',
-    actionable: false,
-    icon: Star,
-  };
-}
-
 function buildNotificationsAttentionCard(): AttentionCard {
   const title = t('dashboard.cardNotificationsTitle');
   const block = readOverviewBlock(overview.value?.notifications);
   if (block.state !== 'ok') {
     return pendingCard({
       id: 'notifications', title, icon: Bell, external: false,
-      to: '/admin/notifications', cta: t('dashboard.cardNotificationsCtaOpen'),
+      to: '/dashboard/notifications', cta: t('dashboard.cardNotificationsCtaOpen'),
     }, overviewState.value === 'loading');
   }
   const unread = positiveInt(block.data.unread);
@@ -343,7 +215,7 @@ function buildNotificationsAttentionCard(): AttentionCard {
       badge: t('dashboard.cardNotificationsUrgentBadge', { count: urgent }),
       detail: t('dashboard.cardNotificationsUnreadUrgent', { unread, urgent }),
       cta: t('dashboard.cardNotificationsCtaOpen'),
-      to: '/admin/notifications',
+      to: '/dashboard/notifications',
       external: false,
       tone: 'warning',
       status: 'ready',
@@ -358,7 +230,7 @@ function buildNotificationsAttentionCard(): AttentionCard {
       badge: t('dashboard.cardNotificationsUnreadBadge', { count: unread }),
       detail: t('dashboard.cardNotificationsUnreadOnly', { unread }),
       cta: t('dashboard.cardNotificationsCtaOpen'),
-      to: '/admin/notifications',
+      to: '/dashboard/notifications',
       external: false,
       tone: 'info',
       status: 'ready',
@@ -372,7 +244,7 @@ function buildNotificationsAttentionCard(): AttentionCard {
     badge: t('dashboard.cardNotificationsNoneBadge'),
     detail: t('dashboard.cardNotificationsNoneDetail'),
     cta: t('dashboard.cardNotificationsCtaOpen'),
-    to: '/admin/notifications',
+    to: '/dashboard/notifications',
     external: false,
     tone: 'ok',
     status: 'ready',
@@ -447,10 +319,8 @@ function buildBackupAttentionCard(): AttentionCard {
 
 const attentionCards = computed<AttentionCard[]>(() => {
   const cards: AttentionCard[] = [buildBookmarkAttentionCard()];
-  if (auth.isAdmin) {
+  if (auth.isPlatformOwner) {
     cards.push(
-      buildNoMoneyAttentionCard(),
-      buildNoStarAttentionCard(),
       buildNotificationsAttentionCard(),
       buildBackupAttentionCard(),
     );
@@ -490,29 +360,27 @@ const visibleAttentionCards = computed(() => (
 type Shortcut = { labelKey: MessageKey; detailKey: MessageKey; to: string; icon: Component };
 
 const primaryShortcuts: Shortcut[] = [
-  { labelKey: 'dashboard.aNewBookmark', detailKey: 'dashboard.aNewBookmarkHint', to: '/admin/links#new-bookmark', icon: Plus },
-  { labelKey: 'dashboard.aImport', detailKey: 'dashboard.aImportHint', to: '/admin/import', icon: Upload },
-  { labelKey: 'dashboard.aNotabs', detailKey: 'dashboard.aNotabsHint', to: '/admin/notabs', icon: Layers },
-  { labelKey: 'dashboard.aFolders', detailKey: 'dashboard.aFoldersHint', to: '/admin/links#folder-management', icon: FolderIcon },
+  { labelKey: 'dashboard.aNewBookmark', detailKey: 'dashboard.aNewBookmarkHint', to: '/dashboard/links#new-bookmark', icon: Plus },
+  { labelKey: 'dashboard.aImport', detailKey: 'dashboard.aImportHint', to: '/dashboard/import', icon: Upload },
+  { labelKey: 'dashboard.aNotabs', detailKey: 'dashboard.aNotabsHint', to: '/dashboard/notabs', icon: Layers },
+  { labelKey: 'dashboard.aFolders', detailKey: 'dashboard.aFoldersHint', to: '/dashboard/links#folder-management', icon: FolderIcon },
 ];
 
 const toolShortcuts: Shortcut[] = [
-  { labelKey: 'dashboard.aDuplicates', detailKey: 'dashboard.aDuplicatesHint', to: '/admin/links#bookmark-tools', icon: ListChecks },
-  { labelKey: 'dashboard.aHealth', detailKey: 'dashboard.aHealthHint', to: '/admin/links#bookmark-tools', icon: Activity },
-  { labelKey: 'dashboard.aLlm', detailKey: 'dashboard.aLlmHint', to: '/admin/account#llm', icon: Bot },
-  { labelKey: 'dashboard.aTokens', detailKey: 'dashboard.aTokensHint', to: '/admin/account#api-tokens', icon: KeyRound },
-  { labelKey: 'dashboard.aNotifications', detailKey: 'dashboard.aNotificationsHint', to: '/admin/notifications', icon: Bell },
+  { labelKey: 'dashboard.aDuplicates', detailKey: 'dashboard.aDuplicatesHint', to: '/dashboard/links#bookmark-tools', icon: ListChecks },
+  { labelKey: 'dashboard.aHealth', detailKey: 'dashboard.aHealthHint', to: '/dashboard/links#bookmark-tools', icon: Activity },
+  { labelKey: 'dashboard.aLlm', detailKey: 'dashboard.aLlmHint', to: '/dashboard/account#llm', icon: Bot },
+  { labelKey: 'dashboard.aTokens', detailKey: 'dashboard.aTokensHint', to: '/dashboard/account#api-tokens', icon: KeyRound },
+  { labelKey: 'dashboard.aNotifications', detailKey: 'dashboard.aNotificationsHint', to: '/dashboard/notifications', icon: Bell },
 ];
 
-// NoMoney holds the administrator's own data; other NoNo accounts are refused there.
 const appShortcuts = computed<Shortcut[]>(() => [
   { labelKey: 'dashboard.aNodesk', detailKey: 'dashboard.aNodeskHint', to: '/nodesk', icon: BookOpen },
-  ...(auth.isAdmin ? [{ labelKey: 'dashboard.aNoMoney', detailKey: 'dashboard.aNoMoneyHint', to: '/nomoney', icon: CircleDollarSign } as Shortcut] : []),
 ]);
 
 async function loadDashboard(isRefresh = false) {
   const sequence = ++loadSequence;
-  const includeAdminOverview = auth.isAdmin;
+  const includeAdminOverview = auth.isPlatformOwner;
   if (isRefresh) {
     refreshing.value = true;
   } else {
@@ -536,7 +404,7 @@ async function loadDashboard(isRefresh = false) {
     if (!includeAdminOverview) return;
     try {
       const result = await apiRequest<AdminOverviewPayload>('/api/admin/overview');
-      if (sequence !== loadSequence || !auth.isAdmin) return;
+      if (sequence !== loadSequence || !auth.isPlatformOwner) return;
       if (!result || typeof result !== 'object') throw new Error('Invalid overview');
       overview.value = result;
       overviewState.value = 'ready';
@@ -591,14 +459,14 @@ onMounted(() => {
           <span>{{ refreshing ? t('dashboard.refreshing') : t('dashboard.refresh') }}</span>
         </button>
         <a class="button secondary" href="/" target="_blank" rel="noreferrer"><ExternalLink :size="17" /> {{ t('dashboard.openHome') }}</a>
-        <RouterLink class="button" to="/admin/site"><Settings :size="17" /> {{ t('dashboard.siteSettings') }}</RouterLink>
+        <RouterLink class="button" to="/dashboard/site"><Settings :size="17" /> {{ t('dashboard.siteSettings') }}</RouterLink>
       </div>
     </header>
 
     <div class="ops-metric-grid" :aria-label="t('dashboard.contentOverview')">
       <RouterLink
         :aria-label="foldersState === 'ready' ? t('dashboard.notabCount', { count: notabCount }) : t('dashboard.loadFailedShort')"
-        to="/admin/notabs"
+        to="/dashboard/notabs"
         class="ops-metric-card metric-tone-green"
         :class="{ 'is-degraded': foldersState === 'error' }"
       >
@@ -613,7 +481,7 @@ onMounted(() => {
 
       <RouterLink
         :aria-label="foldersState === 'ready' ? t('dashboard.folderCount', { count: contentFolders.length }) : t('dashboard.loadFailedShort')"
-        to="/admin/links#folder-management"
+        to="/dashboard/links#folder-management"
         class="ops-metric-card metric-tone-blue"
         :class="{ 'is-degraded': foldersState === 'error' }"
       >
@@ -628,7 +496,7 @@ onMounted(() => {
 
       <RouterLink
         :aria-label="linksState === 'ready' ? t('dashboard.bookmarkCount', { count: links.length, average: averageLinksPerFolder }) : t('dashboard.loadFailedShort')"
-        to="/admin/links"
+        to="/dashboard/links"
         class="ops-metric-card metric-tone-amber"
         :class="{ 'is-degraded': linksState === 'error' }"
       >
@@ -643,7 +511,7 @@ onMounted(() => {
 
       <RouterLink
         :aria-label="foldersState === 'ready' ? t('dashboard.lockedCount', { count: lockedCount }) : t('dashboard.loadFailedShort')"
-        to="/admin/links#folder-management"
+        to="/dashboard/links#folder-management"
         class="ops-metric-card metric-tone-rose"
         :class="{ 'is-degraded': foldersState === 'error' }"
       >
@@ -701,7 +569,7 @@ onMounted(() => {
         </div>
       </header>
 
-      <div v-if="auth.isAdmin && overviewState === 'error'" class="dashboard-degraded-note" role="status">
+      <div v-if="auth.isPlatformOwner && overviewState === 'error'" class="dashboard-degraded-note" role="status">
         <AlertTriangle :size="15" />
         <span>{{ t('dashboard.overviewDegraded') }}</span>
         <button type="button" class="dashboard-inline-retry" @click="void loadDashboard(true)">{{ t('dashboard.retry') }}</button>

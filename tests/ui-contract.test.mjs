@@ -3,41 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-/**
- * The shared UI contract is duplicated into every operator-facing app because each of those apps is
- * an independent project: apps/nostar and apps/nomoney sit outside the root npm
- * workspaces and carry their own lockfiles, so none of them can reference a shared workspace
- * package, and each dev server resolves only from its own root.
- *
- * The Docker build is not the reason. The build context is the repository root and the Dockerfile
- * already copies across directories, so a shared file would be reachable at build time. Sharing it
- * for real means adding a sync step and touching all four toolchains.
- *
- * These tests are what make the duplication safe in the meantime: the copies must stay
- * byte-identical, and the values must match what docs/design/ui-contract.md documents.
- */
-
 const root = process.cwd();
 const CANONICAL = 'packages/web/src/styles/design-tokens.css';
-const COPIES = [
-  'apps/nostar/src/design-tokens.css',
-  'apps/nomoney/frontend/src/design-tokens.css',
-];
 
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8').replace(/\r\n/g, '\n');
-
-test('every app ships a byte-identical copy of the design tokens', () => {
-  const canonical = read(CANONICAL);
-  assert.ok(canonical.includes('SHARED-UI-CONTRACT v1'), 'canonical token file must carry the contract marker');
-
-  for (const copy of COPIES) {
-    assert.equal(read(copy), canonical, `${copy} has drifted from ${CANONICAL}`);
-  }
-});
 
 test('the tokens match the documented contract', () => {
   const tokens = read(CANONICAL);
   const doc = read('docs/design/ui-contract.md');
+  assert.ok(tokens.includes('SHARED-UI-CONTRACT v1'));
 
   // Geometry the shell depends on. These are also asserted against the doc so the two cannot
   // disagree silently.
@@ -102,27 +76,17 @@ test('motion collapses under a reduced-motion preference', () => {
   assert.match(tokens, /--ui-dur-base: 0ms;/);
 });
 
-test('every app imports the contract where it boots', () => {
-  const entries = {
-    'packages/web/src/main.ts': "import './styles/design-tokens.css';",
-    'apps/nostar/src/main.tsx': "import './design-tokens.css';",
-    'apps/nomoney/frontend/src/main.tsx': "import './design-tokens.css';",
-  };
-  for (const [entry, statement] of Object.entries(entries)) {
-    assert.ok(read(entry).includes(statement), `${entry} must import its design tokens`);
-  }
+test('the web app imports the design tokens where it boots', () => {
+  assert.ok(read('packages/web/src/main.ts').includes("import './styles/design-tokens.css';"));
 
-  // The token file declares custom properties only, so importing it into NoMoney cannot change
-  // any Tailwind-generated rule — its appearance stays exactly as approved.
   const tokens = read(CANONICAL);
   assert.ok(!/^\s*[.#a-z\[][^{]*\{/mi.test(tokens.replace(/:root[^{]*\{[\s\S]*?\n\}/g, '').replace(/@media[\s\S]*?\n\}\n\}/g, '')),
     'the token file must not contain element or class rules');
 });
 
-test('no app ships the retired shell layers or the purple palette', () => {
+test('the admin does not ship retired shell layers', () => {
   const adminCss = read('packages/web/src/styles/admin.css');
   const adminLayout = read('packages/web/src/components/AdminLayout.vue');
-  const nostarConfig = read('apps/nostar/tailwind.config.js');
 
   // Nono admin: the five stacked skins are gone, not merely overridden.
   for (const marker of ['app-workbench', 'glass-workbench', 'figma-admin-shell', 'chatgpt-admin-shell', 'admin-glass-enabled']) {
@@ -131,22 +95,13 @@ test('no app ships the retired shell layers or the purple palette', () => {
   }
   assert.ok(adminLayout.includes('class="admin-shell"'), 'the admin shell must be a single class');
 
-  // NoStar: the Linear palette is gone and the frame is the shared shell.
-  for (const purple of ['#5e6ad2', '#7170ff', '#828fff']) {
-    assert.ok(!nostarConfig.toLowerCase().includes(purple), `${purple} is back in the NoStar palette`);
-  }
-  assert.ok(!fs.existsSync(path.join(root, 'apps/nostar/src/components/Header.tsx')),
-    'the header-centric frame must be gone');
 });
 
-test('decorative treatments are absent from every shell stylesheet', () => {
-  for (const sheet of ['packages/web/src/styles/admin.css', 'apps/nostar/src/index.css']) {
-    const css = read(sheet);
-    assert.ok(!css.includes('linear-gradient'), `${sheet} still uses a gradient`);
-    assert.ok(!css.includes('backdrop-filter: blur('), `${sheet} still uses glass blur`);
-  }
-  // The admin sheet takes every colour from the contract.
-  assert.deepEqual(read('packages/web/src/styles/admin.css').match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], []);
+test('decorative treatments are absent from the admin shell stylesheet', () => {
+  const css = read('packages/web/src/styles/admin.css');
+  assert.ok(!css.includes('linear-gradient'));
+  assert.ok(!css.includes('backdrop-filter: blur('));
+  assert.deepEqual(css.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], []);
 });
 
 test('the admin sidebar keeps the shared contract geometry', () => {
@@ -158,5 +113,4 @@ test('the admin sidebar keeps the shared contract geometry', () => {
     assert.match(css, /max-width:\s*var\(--ui-content-max\)/);
     assert.match(css, /@media \(max-width: 767px\)/);
   }
-  // NoStar and NoMoney use module bars and page docks; browser tests cover their geometry.
 });

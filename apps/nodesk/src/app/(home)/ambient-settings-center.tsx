@@ -4,7 +4,7 @@ import { Archive, Plus, Save, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AmbientBackupCenter } from './ambient-backup-center'
 import { AmbientNotificationCenter } from './ambient-notification-center'
-import type { WorkbenchAppEntry } from './ambient-workbench-settings'
+import { normalizeWorkbenchHref, type WorkbenchAppEntry } from './ambient-workbench-settings'
 import type { PetPrefs } from './desk-pet/desk-pet-prefs'
 
 type Props = {
@@ -133,10 +133,15 @@ export function AmbientSettingsCenter({ open, onClose, quickEntriesVisible, onQu
 
 	const saveEntries = async () => {
 		if (savingEntries) return
-		const entries = draftEntries.map(entry => ({ ...entry, label: entry.label.trim(), url: entry.url.trim() }))
-		if (entries.some(entry => !entry.label || !entry.url)) {
-			setError('请填写每个快捷应用的名称和跳转链接。')
-			return
+		const entries: WorkbenchAppEntry[] = []
+		for (const entry of draftEntries) {
+			const label = entry.label.trim()
+			const url = normalizeWorkbenchHref(entry.url, window.location.origin)
+			if (!label || !url) {
+				setError('请为每个快捷应用填写名称和有效的跳转链接。')
+				return
+			}
+			entries.push({ ...entry, label, url })
 		}
 		setSavingEntries(true)
 		setMessage('')

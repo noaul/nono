@@ -14,15 +14,11 @@ async function block<T>(load: () => Promise<T>): Promise<Block<T>> {
   }
 }
 
-/**
- * The NoDesk "today" panel: one request that gathers what needs attention across every product.
- * Each block fails on its own, so a stopped NoMoney never blanks the rest of the panel.
- */
 export async function overviewRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/admin/overview', async (request, reply) => {
     const user = await requireAdminSession(request, reply, services);
     if (!user) return;
-    const [notifications, links, nostar, backup, nomoney] = await Promise.all([
+    const [notifications, links, backup] = await Promise.all([
       block(async () => {
         const feed = await services.notificationService.list(user, { limit: 1 });
         return { unread: feed.unreadCount, urgent: feed.urgentUnreadCount };
@@ -33,15 +29,11 @@ export async function overviewRoutes(app: FastifyInstance, services: AppServices
         const unchecked = all.filter((link) => link.healthCheckEnabled !== false && link.healthStatus == null).length;
         return { total: all.length, unchecked, broken: broken.length, examples: broken.slice(0, 3).map((link) => ({ id: link.id, name: link.name, url: link.url })) };
       }),
-      block(async () => ({
-        unreadReleases: await services.prisma.noStarRelease.count({ where: { userId: user.id, isRead: false } }),
-      })),
       block(async () => {
         const automation = await services.backupAutomationService.get();
         return { enabled: automation.settings.enabled, ...automation.status };
       }),
-      block(() => services.productOverviewReader('nomoney')),
     ]);
-    return sendOk(reply, { generatedAt: new Date().toISOString(), notifications, links, nostar, backup, nomoney });
+    return sendOk(reply, { generatedAt: new Date().toISOString(), notifications, links, backup });
   });
 }

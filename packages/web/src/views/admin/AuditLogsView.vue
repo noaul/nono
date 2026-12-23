@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { getActivePinia } from 'pinia';
 import {
   CheckCircle2,
   ChevronDown,
@@ -14,11 +15,14 @@ import {
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
 import { apiRequest, jsonBody } from '@/api/client';
 import type { AuditLogEntry, AuditLogPage, AuditSettings } from '@/api/types';
+import { useAuthStore } from '@/stores/auth';
 import { useI18n } from '@/composables/useI18n';
 import type { MessageKey } from '@/locales';
 import { formatShanghaiDateTime } from '@/utils/dateTime';
 
 const { t } = useI18n();
+const auth = getActivePinia() ? useAuthStore() : null;
+const canEditRetention = computed(() => (auth ? auth.isPlatformOwner : true));
 
 const logs = ref<AuditLogEntry[]>([]);
 const total = ref(0);
@@ -54,7 +58,10 @@ const resourceKeys = [
   ['passkey', 'audit.rPasskey'],
   ['llm', 'audit.rLlm'],
   ['nodesk', 'audit.rNodesk'],
-  ['nostar', 'audit.rNostar'],
+  ['group', 'audit.rGroup'],
+  ['attribute', 'audit.rAttribute'],
+  ['plan', 'audit.rPlan'],
+  ['permission', 'audit.rPermission'],
   ['system', 'audit.rSystem'],
   ['audit', 'audit.rAudit'],
 ] as const satisfies ReadonlyArray<readonly [string, MessageKey]>;
@@ -192,10 +199,12 @@ onMounted(() => {
               type="number"
               min="7"
               max="3650"
+              :disabled="!canEditRetention"
               :aria-label="t('audit.retentionDays')"
             />
             <span class="audit-retention-unit">{{ t('audit.days') }}</span>
             <button
+              v-if="canEditRetention"
               class="icon-button secondary"
               data-testid="audit-save-retention"
               type="button"

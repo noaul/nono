@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { normalizeServerUrl, serverOriginPattern } from './popup-workflow.js';
+import { CONNECTION_KEYS, sameConnection } from './settings-draft.js';
 
 /** Opt-in: when on, the active tab's URL is looked up on the user's NoNo server. */
 export const SAVED_BADGE_KEY = 'savedBadge';
@@ -23,7 +24,8 @@ export function createLookupCache() {
 export async function refreshSavedBadge(tab, chromeApi, cache, fetchImpl = fetch, now = () => Date.now()) {
   if (!tab?.id || !tab.url) return null;
   if (!/^https?:/.test(tab.url)) return clearSavedBadge(tab.id, chromeApi);
-  const settings = await chromeApi.storage.local.get(['serverUrl', 'token', SAVED_BADGE_KEY]);
+  const keys = [...CONNECTION_KEYS, SAVED_BADGE_KEY];
+  const settings = await chromeApi.storage.local.get(keys);
   if (!settings[SAVED_BADGE_KEY] || !settings.serverUrl || !settings.token) return clearSavedBadge(tab.id, chromeApi);
   let serverUrl;
   try {
@@ -36,19 +38,22 @@ export async function refreshSavedBadge(tab, chromeApi, cache, fetchImpl = fetch
   if (!await chromeApi.permissions.contains({ origins: [serverOriginPattern(serverUrl)] })) return clearSavedBadge(tab.id, chromeApi);
 
   let entry = cache.get(tab.url);
-  if (!entry || now() - entry.at > CACHE_TTL_MS) {
+  if (!entry || !sameConnection(settings, entry.connection) || now() - entry.at > CACHE_TTL_MS) {
     try {
-      entry = { link: await lookup(fetchImpl, serverUrl, settings.token, tab.url), at: now() };
+      entry = { link: await lookup(fetchImpl, serverUrl, settings.token, tab.url), at: now(), connection: settings };
     } catch {
       // Lookups overlap as the user switches tabs; a slow answer must not touch a tab that moved on.
-      if (await isStillOn(tab, chromeApi)) await clearSavedBadge(tab.id, chromeApi);
+      const current = await chromeApi.storage.local.get(keys);
+      if (sameConnection(settings, current) && await isStillOn(tab, chromeApi)) await clearSavedBadge(tab.id, chromeApi);
       return null;
     }
-    cache.delete(tab.url);
-    cache.set(tab.url, entry);
-    while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
   }
   if (!await isStillOn(tab, chromeApi)) return null;
+  const current = await chromeApi.storage.local.get(keys);
+  if (!current[SAVED_BADGE_KEY] || !sameConnection(settings, current)) return null;
+  cache.delete(tab.url);
+  cache.set(tab.url, entry);
+  while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
 
   if (entry.link) {
     const folder = (entry.link.folderPath || []).join(' / ');
@@ -66,9 +71,9 @@ export async function refreshSavedBadge(tab, chromeApi, cache, fetchImpl = fetch
  * Removes the "already saved" mark from a tab. Only the mark itself: a one-click save's OK / ! badge
  * stays until the popup has explained it.
  */
-export async function clearSavedBadge(tabId, chromeApi) {
+export async function clearSavedBadge(tabId, chromeApi, clearOutcome = false) {
   const text = await chromeApi.action.getBadgeText({ tabId }).catch(() => '');
-  if (text !== BADGE.text) return null;
+  if (text !== BADGE.text && !(clearOutcome && (text === 'OK' || text === '!'))) return null;
   chromeApi.action.setBadgeText({ text: '', tabId });
   chromeApi.action.setTitle({ title: t('actionTitle'), tabId });
   return null;

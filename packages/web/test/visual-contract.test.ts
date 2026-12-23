@@ -366,21 +366,21 @@ describe('visual contracts', () => {
     expect(source).not.toContain('data-testid="bulk-move"');
   });
 
-  it('keeps bookmark creation in the admin shell without embedding NoDesk', async () => {
+  it('keeps bookmark creation in the dashboard shell without embedding NoDesk', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
     const routerSource = fs.readFileSync(path.resolve(process.cwd(), 'src/router/index.ts'), 'utf8');
-    const layoutSource = fs.readFileSync(path.resolve(process.cwd(), 'src/components/AdminLayout.vue'), 'utf8');
+    const layoutSource = fs.readFileSync(path.resolve(process.cwd(), 'src/components/DashboardLayout.vue'), 'utf8');
 
-    expect(routerSource).toContain("path: '/admin/add-bookmark', redirect: '/admin/links'");
-    expect(routerSource).not.toContain("path: '/admin/nodesk'");
-    expect(layoutSource).not.toContain("to: '/admin/add-bookmark'");
-    expect(layoutSource).not.toContain("to: '/admin/nodesk'");
+    expect(routerSource).toContain("path: '/dashboard/add-bookmark', redirect: '/dashboard/links'");
+    expect(routerSource).not.toContain("path: '/dashboard/nodesk'");
+    expect(layoutSource).not.toContain("to: '/dashboard/add-bookmark'");
+    expect(layoutSource).not.toContain("to: '/dashboard/nodesk'");
     expect(layoutSource).toContain('<RouterLink class="sidebar-brand" to="/">');
-    expect(routerSource).toContain("path: '/admin/bookmarks', redirect: '/admin/links'");
-    expect(layoutSource).not.toContain("to: '/admin/automation'");
-    expect(routerSource).toContain("path: '/admin/import', component: ImportView");
-    expect(routerSource).toContain("{ path: '/admin/automation', redirect: '/admin/import' }");
+    expect(routerSource).toContain("path: '/dashboard/bookmarks', redirect: '/dashboard/links'");
+    expect(layoutSource).not.toContain("to: '/dashboard/automation'");
+    expect(routerSource).toContain("path: '/dashboard/import', component: ImportView");
+    expect(routerSource).toContain("{ path: '/dashboard/automation', redirect: '/dashboard/import' }");
     expect(fs.existsSync(path.resolve(process.cwd(), 'src/views/admin/NodeskView.vue'))).toBe(false);
   });
 
@@ -416,9 +416,11 @@ describe('visual contracts', () => {
     expect(source).toContain('fileName');
   });
 
-  it('renders admin pages with the redesigned operations shell', () => {
+  it('renders admin pages with the redesigned operations shell', async () => {
+    const { useAuthStore } = await import('../src/stores/auth');
     const pinia = createPinia();
     setActivePinia(pinia);
+    useAuthStore().user = { id: 1, username: 'nono', email: 'nono@example.test', displayName: 'NoNo', role: 'admin', isOwner: true };
     const wrapper = mount(AdminLayout, {
       props: { title: '总览' },
       global: {

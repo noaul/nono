@@ -4,14 +4,16 @@ import type { PublicFetchResult, SafeRequestOptions } from '../utils/safe-fetch.
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 
 // Order is restore order.
-export const BACKUP_MODULES = ['nono', 'nodesk', 'nostar', 'nomoney'] as const;
+export const BACKUP_MODULES = ['nono', 'nodesk'] as const;
 export type BackupModule = (typeof BACKUP_MODULES)[number];
-/**
- * Module of the retired Yumi product. Older WebDAV batches and local bundles may still carry it; it
- * is ignored when reading them (its domains now live in NoMoney) and its files are still cleaned up
- * when such a batch is deleted.
- */
-export const RETIRED_BACKUP_MODULE = 'yumi';
+export const RETIRED_BACKUP_MODULES = ['nostar', 'nomoney', 'yumi', 'clipper'] as const;
+type RetiredBackupModule = (typeof RETIRED_BACKUP_MODULES)[number];
+type RestoreModule = BackupModule | RetiredBackupModule;
+
+interface BackupModuleRestoreResult {
+  restored: BackupModule[];
+  skippedRetiredModules?: RetiredBackupModule[];
+}
 
 const CONFIG_KEY = 'backupCenterWebdav';
 const BATCH_KIND = 'nono.webdav-backup-batch';
@@ -62,6 +64,7 @@ export interface BackupBatchManifest {
   createdAt: string;
   sourceCommit: string;
   modules: Partial<Record<BackupModule, BackupBatchModuleRecord>>;
+  skippedRetiredModules?: RetiredBackupModule[];
 }
 
 interface StoredWebDavConfig {
@@ -79,9 +82,9 @@ export interface BackupCenterService {
   backupToWebDav(userId: number, modules?: readonly BackupModule[]): Promise<BackupBatchManifest>;
   listWebDavBatches(): Promise<BackupBatchManifest[]>;
   removeWebDavBatch(batchId: string): Promise<boolean>;
-  restoreWebDavBatch(userId: number, batchId: string, modules?: readonly BackupModule[]): Promise<{ batchId: string; restored: BackupModule[] }>;
+  restoreWebDavBatch(userId: number, batchId: string, modules?: readonly RestoreModule[]): Promise<BackupModuleRestoreResult & { batchId: string }>;
   createLocalBackup(userId: number, module: BackupModule | 'all'): Promise<{ filename: string; contentType: 'application/json'; body: Buffer }>;
-  restoreLocalBackup(userId: number, module: BackupModule | 'all', body: Buffer): Promise<{ restored: BackupModule[] }>;
+  restoreLocalBackup(userId: number, module: RestoreModule | 'all', body: Buffer): Promise<BackupModuleRestoreResult>;
   /** True once a WebDAV URL, username and password are saved. */
   isWebDavConfigured(): Promise<boolean>;
   /** Uploads one file under /nono/<folder>/, creating the folder if needed. */
@@ -182,24 +185,23 @@ export function createBackupCenterService(options: {
     if (!body) return [];
     const parsed = parseJson(body, 'WebDAV history index');
     if (!Array.isArray(parsed)) throw httpError(409, 'WebDAV history index is invalid');
-    return parsed.map(parseManifest).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+    return parsed.map((raw: unknown) => ({ raw, manifest: parseManifest(raw) }))
+      .sort((left, right) => right.manifest.createdAt.localeCompare(left.manifest.createdAt));
   }
 
-  async function writeIndex(config: StoredWebDavConfig & { password: string }, batches: BackupBatchManifest[]) {
-    await put(config, INDEX_PATH, Buffer.from(JSON.stringify(batches.slice(0, 200), null, 2)), 'application/json');
+  async function writeIndex(config: StoredWebDavConfig & { password: string }, entries: Awaited<ReturnType<typeof readIndex>>) {
+    // Keep the original archived metadata, including records this release cannot restore.
+    let currentBatches = 0;
+    const batches = entries.filter(({ manifest }) => manifest.skippedRetiredModules || currentBatches++ < 200).map(({ raw }) => raw);
+    await put(config, INDEX_PATH, Buffer.from(JSON.stringify(batches, null, 2)), 'application/json');
   }
 
   async function loadManifest(config: StoredWebDavConfig & { password: string }, id: string) {
-    return (await loadManifestWithRetired(config, id)).manifest;
-  }
-
-  async function loadManifestWithRetired(config: StoredWebDavConfig & { password: string }, id: string) {
     assertBatchId(id);
     const body = await get(config, `/nono/batches/${id}.json`);
-    const raw = parseJson(body!, 'WebDAV batch manifest');
-    const manifest = parseManifest(raw);
+    const manifest = parseManifest(parseJson(body!, 'WebDAV batch manifest'));
     if (manifest.id !== id) throw httpError(409, 'WebDAV batch manifest identifier mismatch');
-    return { manifest, retiredPaths: retiredModulePaths(raw, id) };
+    return manifest;
   }
 
   async function cleanupUploads(config: StoredWebDavConfig & { password: string }, paths: readonly string[]) {
@@ -336,7 +338,7 @@ export function createBackupCenterService(options: {
         uploadedPaths.push(manifestPath);
         await put(config, manifestPath, Buffer.from(JSON.stringify(manifest, null, 2)), 'application/json');
         const index = await readIndex(config);
-        await writeIndex(config, [manifest, ...index.filter((batch) => batch.id !== id)]);
+        await writeIndex(config, [{ manifest, raw: manifest }, ...index.filter((entry) => entry.manifest.id !== id)]);
         return manifest;
       } catch (error) {
         await cleanupUploads(config, uploadedPaths);
@@ -345,21 +347,27 @@ export function createBackupCenterService(options: {
     },
 
     async listWebDavBatches() {
-      return readIndex(await requiredConfig());
+      return (await readIndex(await requiredConfig())).map(({ manifest }) => manifest);
     },
 
     async removeWebDavBatch(batchId) {
       const config = await requiredConfig();
-      const { manifest, retiredPaths } = await loadManifestWithRetired(config, batchId);
-      const paths = [...Object.values(manifest.modules).map((record) => record?.path), ...retiredPaths];
-      for (const path of paths) {
+      const manifest = await loadManifest(config, batchId);
+      const index = await readIndex(config);
+      const retired = RETIRED_BACKUP_MODULES.filter((module) =>
+        manifest.skippedRetiredModules?.includes(module) || index.some((entry) =>
+          entry.manifest.id === batchId && entry.manifest.skippedRetiredModules?.includes(module)));
+      if (retired.length) {
+        throw httpError(409, `This WebDAV batch is protected because it contains retired modules: ${retired.join(', ')}`);
+      }
+      for (const path of Object.values(manifest.modules).map((record) => record?.path)) {
         if (!path) continue;
         const response = await webDavRequest(config, path, 'DELETE');
         if (![200, 204, 404].includes(response.statusCode)) throw httpError(502, `WebDAV delete failed for ${path}`);
       }
+      await writeIndex(config, index.filter((entry) => entry.manifest.id !== batchId));
       const manifestResponse = await webDavRequest(config, `/nono/batches/${batchId}.json`, 'DELETE');
       if (![200, 204, 404].includes(manifestResponse.statusCode)) throw httpError(502, 'WebDAV batch manifest could not be deleted');
-      await writeIndex(config, (await readIndex(config)).filter((batch) => batch.id !== batchId));
       return true;
     },
 
@@ -367,7 +375,14 @@ export function createBackupCenterService(options: {
       const config = await requiredConfig();
       const manifest = await loadManifest(config, batchId);
       const available = BACKUP_MODULES.filter((module) => Boolean(manifest.modules[module]));
-      const modules = normalizeModules(requestedModules?.length ? requestedModules : available);
+      const skippedRetiredModules = RETIRED_BACKUP_MODULES.filter((module) => (
+        manifest.skippedRetiredModules?.includes(module) || requestedModules?.includes(module)
+      ));
+      const selected = requestedModules?.length
+        ? requestedModules.filter((module): module is BackupModule => !isRetiredModule(module))
+        : available;
+      if (!selected.length && skippedRetiredModules.length) throw retiredRestoreError(skippedRetiredModules);
+      const modules = normalizeModules(selected);
       const bodies = new Map<BackupModule, Buffer>();
 
       for (const module of modules) {
@@ -380,7 +395,7 @@ export function createBackupCenterService(options: {
       }
 
       await restoreBodies(userId, modules, bodies);
-      return { batchId, restored: modules };
+      return { batchId, ...restoreResult(modules, skippedRetiredModules) };
     },
 
     async createLocalBackup(userId, requestedModule) {
@@ -413,20 +428,29 @@ export function createBackupCenterService(options: {
     },
 
     async restoreLocalBackup(userId, requestedModule, body) {
+      if (isRetiredModule(requestedModule)) throw retiredRestoreError([requestedModule]);
       const parsed = parseJson(body, 'Local backup');
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw httpError(400, 'Local backup is invalid');
       const document = parsed as Record<string, unknown>;
       const artifacts = new Map<BackupModule, Buffer>();
+      if (document.kind === LOCAL_MODULE_KIND && document.version === 1 && isRetiredModule(document.module)) {
+        throw retiredRestoreError([document.module]);
+      }
+      let skippedRetiredModules: RetiredBackupModule[] = [];
 
       if (requestedModule === 'all') {
         if (document.kind !== LOCAL_BUNDLE_KIND || document.version !== 1 || !document.modules || typeof document.modules !== 'object' || Array.isArray(document.modules)) {
           throw httpError(400, 'Selected restore type does not match the local backup bundle');
         }
+        const bundle = document.modules as Record<string, unknown>;
+        skippedRetiredModules = presentRetiredModules(bundle);
         for (const module of BACKUP_MODULES) {
-          const artifact = (document.modules as Record<string, unknown>)[module];
-          if (artifact) artifacts.set(module, parseLocalArtifact(artifact, module));
+          if (Object.hasOwn(bundle, module)) artifacts.set(module, parseLocalArtifact(bundle[module], module));
         }
-        if (artifacts.size !== BACKUP_MODULES.length) throw httpError(400, 'Local full-site backup must contain all backup modules');
+        if (!artifacts.size && skippedRetiredModules.length) throw retiredRestoreError(skippedRetiredModules);
+        if (!skippedRetiredModules.length && artifacts.size !== BACKUP_MODULES.length) {
+          throw httpError(400, 'Local full-site backup must contain all backup modules');
+        }
       } else {
         if (document.kind !== LOCAL_MODULE_KIND || document.version !== 1 || document.module !== requestedModule) {
           throw httpError(400, 'Selected module does not match the local backup artifact');
@@ -437,7 +461,7 @@ export function createBackupCenterService(options: {
       const modules = BACKUP_MODULES.filter((module) => artifacts.has(module));
       if (!modules.length) throw httpError(400, 'Local backup does not contain any modules');
       await restoreBodies(userId, modules, artifacts);
-      return { restored: modules };
+      return restoreResult(modules, skippedRetiredModules);
     },
   };
 }
@@ -482,7 +506,9 @@ function normalizeModules(input: readonly BackupModule[]) {
 function parseManifest(value: unknown): BackupBatchManifest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw httpError(409, 'WebDAV batch manifest is invalid');
   const record = value as Partial<BackupBatchManifest>;
-  if (record.kind !== BATCH_KIND || record.version !== BATCH_VERSION || !record.id || !BATCH_ID_PATTERN.test(record.id) || !record.createdAt || !record.modules) {
+  if (record.kind !== BATCH_KIND || record.version !== BATCH_VERSION || !record.id ||
+      !BATCH_ID_PATTERN.test(record.id) || typeof record.createdAt !== 'string' ||
+      !record.modules || typeof record.modules !== 'object' || Array.isArray(record.modules)) {
     throw httpError(409, 'WebDAV batch manifest is invalid');
   }
   const modules: Partial<Record<BackupModule, BackupBatchModuleRecord>> = {};
@@ -497,18 +523,29 @@ function parseManifest(value: unknown): BackupBatchManifest {
     }
     modules[module] = item;
   }
-  return { ...record, modules } as BackupBatchManifest;
+  const { skippedRetiredModules: _ignored, ...metadata } = record;
+  const retired = presentRetiredModules(record.modules);
+  return {
+    ...metadata,
+    modules,
+    ...(retired.length ? { skippedRetiredModules: retired } : {}),
+  } as BackupBatchManifest;
 }
 
-/** Paths of retired-module files in a raw batch manifest, so deleting the batch removes them too. */
-function retiredModulePaths(value: unknown, id: string): string[] {
-  const modules = value && typeof value === 'object' ? (value as { modules?: unknown }).modules : null;
-  if (!modules || typeof modules !== 'object') return [];
-  const item = (modules as Record<string, unknown>)[RETIRED_BACKUP_MODULE] as Partial<BackupBatchModuleRecord> | undefined;
-  const filename = item?.filename;
-  if (typeof filename !== 'string' || !filename.startsWith(`${RETIRED_BACKUP_MODULE}-${id}.`) || /[/\\]/.test(filename) || filename.includes('..')) return [];
-  const expectedPath = `/nono/${RETIRED_BACKUP_MODULE}/${filename}`;
-  return item?.path === expectedPath ? [expectedPath] : [];
+function presentRetiredModules(modules: object) {
+  return RETIRED_BACKUP_MODULES.filter((module) => Object.hasOwn(modules, module));
+}
+
+function isRetiredModule(value: unknown): value is RetiredBackupModule {
+  return RETIRED_BACKUP_MODULES.some((module) => module === value);
+}
+
+function restoreResult(restored: BackupModule[], skippedRetiredModules: RetiredBackupModule[]): BackupModuleRestoreResult {
+  return { restored, ...(skippedRetiredModules.length ? { skippedRetiredModules } : {}) };
+}
+
+function retiredRestoreError(modules: RetiredBackupModule[]) {
+  return httpError(409, `No supported module was selected. Restore the retired modules with their matching legacy release: ${modules.join(', ')}`);
 }
 
 function parseJson(body: Buffer, label: string): unknown {

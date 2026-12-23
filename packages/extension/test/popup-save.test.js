@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SAVED_BADGE_KEY, SAVED_LOOKUP_STALE_MESSAGE } from '../shared/saved-badge.js';
+import { CONNECTION_DRAFT_KEY, LAST_QUICK_SAVE_KEY } from '../shared/settings-draft.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
@@ -13,7 +14,7 @@ describe('popup save', () => {
     const storeTab = { id: 5, url: 'https://chromewebstore.google.com/detail/nono/abc', title: 'NoNo - Chrome Web Store' };
     const chrome = {
       runtime: { getManifest: () => ({ version: '0.6.0' }), sendMessage: vi.fn(async () => undefined) },
-      storage: { local: { get: async () => ({ serverUrl: 'https://nono.example', token: 'nono_token', lastFolderId: '1' }), set: async () => {}, remove: async () => {} } },
+      storage: { local: { get: async () => ({ serverUrl: 'https://nono.example', token: 'nono_token', spaceId: 7, lastFolderId: '1' }), set: async () => {}, remove: async () => {} } },
       permissions: { contains: async () => true },
       tabs: {
         query: async () => [storeTab],
@@ -25,7 +26,7 @@ describe('popup save', () => {
     };
     const fetch = vi.fn(async (url, init = {}) => {
       if (url.endsWith('/api/auth/session')) return ok({ user: { username: 'me' } });
-      if (url.endsWith('/api/admin/tokens/current')) return ok({ expiresAt: null });
+      if (url.endsWith('/api/admin/tokens/current')) return ok({ expiresAt: null, spaceId: 7 });
       if (url.endsWith('/api/admin/folders')) return ok([{ id: 1, name: 'Inbox' }]);
       if (url.endsWith('/api/admin/links') && init.method === 'GET') return ok([]);
       if (url.endsWith('/api/admin/links')) return ok({ id: 9, name: 'NoNo', url: storeTab.url });
@@ -36,6 +37,7 @@ describe('popup save', () => {
 
     await import('../popup/popup.js');
     await vi.waitFor(() => expect(document.querySelector('#folderSelect').value).toBe('1'));
+    expect(document.querySelector('#boundSpace').textContent).toBe('Bound space #7');
     expect(chrome.scripting.executeScript).toHaveBeenCalled();
 
     document.querySelector('#saveBookmark').click();
@@ -43,9 +45,54 @@ describe('popup save', () => {
 
     const post = fetch.mock.calls.find(([url, init]) => url.endsWith('/api/admin/links') && init.method === 'POST');
     expect(JSON.parse(post[1].body)).toMatchObject({ url: storeTab.url, folderId: 1 });
+    expect(post[1].headers).not.toHaveProperty('X-Space-Id');
     expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ text: 'OK', tabId: 5 });
     expect(chrome.action.setBadgeText.mock.calls.every(([details]) => details.tabId === 5)).toBe(true);
     expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: SAVED_LOOKUP_STALE_MESSAGE, url: storeTab.url });
+  });
+
+  it('keeps the active connection while testing a new token and loads only the new space after saving', async () => {
+    document.documentElement.innerHTML = await readFile(path.resolve('popup/popup.html'), 'utf8');
+    const tab = { id: 5, url: 'https://page.example/a', title: 'Article' };
+    const stored = { serverUrl: 'https://nono.example', token: 'old-fixture', spaceId: 1, lastFolderId: '11' };
+    const chrome = {
+      runtime: { getManifest: () => ({ version: '0.6.0' }), sendMessage: vi.fn(async () => undefined) },
+      storage: { local: {
+        get: async keys => Object.fromEntries(keys.map(key => [key, stored[key]])),
+        set: async values => Object.assign(stored, values),
+        remove: async key => { delete stored[key]; },
+      } },
+      permissions: { contains: async () => true, request: async () => true },
+      tabs: { query: async () => [tab], sendMessage: async () => ({ title: 'Article' }) },
+      action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
+      i18n: { getUILanguage: () => 'en' },
+    };
+    const fetch = vi.fn(async (url, init) => {
+      const old = init.headers.authorization === 'Bearer old-fixture';
+      if (url.endsWith('/api/auth/session')) return ok({ user: { username: 'fixture' } });
+      if (url.endsWith('/api/admin/tokens/current')) return ok({ expiresAt: null, spaceId: old ? 1 : 2 });
+      if (url.endsWith('/api/admin/folders')) return ok([{ id: old ? 11 : 22, name: old ? 'Home' : 'Work' }]);
+      if (url.endsWith('/api/admin/links')) return ok(old ? [{ id: 2, name: 'Previously saved', url: tab.url }] : []);
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal('chrome', chrome);
+    vi.stubGlobal('fetch', fetch);
+
+    await import('../popup/popup.js');
+    await vi.waitFor(() => expect(document.querySelector('#duplicateMessage').textContent).toContain('Previously saved'));
+    stored[LAST_QUICK_SAVE_KEY] = { status: 'saved' };
+    document.querySelector('#settingsButton').click();
+    document.querySelector('#token').value = 'new-fixture';
+    document.querySelector('#testConnection').click();
+    await vi.waitFor(() => expect(document.querySelector('#tokenStatus').textContent).toContain('Bound space #2'));
+    expect(stored).toMatchObject({ token: 'old-fixture', spaceId: 1, lastFolderId: '11', [CONNECTION_DRAFT_KEY]: { token: 'new-fixture' } });
+    expect(document.querySelector('#boundSpace').textContent).toBe('Bound space #1');
+
+    document.querySelector('#saveSettings').click();
+    await vi.waitFor(() => expect(document.querySelector('#folderSelect').value).toBe('22'));
+    expect(stored).toMatchObject({ token: 'new-fixture', spaceId: 2, lastFolderId: null, [LAST_QUICK_SAVE_KEY]: null });
+    expect(document.querySelector('#boundSpace').textContent).toBe('Bound space #2');
+    expect(document.querySelector('#duplicateMessage').textContent).toBe('');
   });
 });
 

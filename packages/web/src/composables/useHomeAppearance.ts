@@ -15,8 +15,9 @@ export function useHomeAppearance(options: {
   visualSite: Ref<Site | null>;
   savedSite: Ref<Site | undefined>;
   username: Ref<string>;
+  spaceSlug?: Ref<string>;
 }) {
-  const { visualSite, savedSite, username } = options;
+  const { visualSite, savedSite, username, spaceSlug } = options;
   const visibleBackgroundImage = ref('');
   const loadedBackgroundImage = ref('');
   let backgroundPreloadVersion = 0;
@@ -107,7 +108,11 @@ export function useHomeAppearance(options: {
   const backgroundImageUrl = computed(() => {
     if (!savedBackgroundImageUrl.value) return '';
     const endpoint = `/api/navigation/${encodeURIComponent(username.value)}/background`;
-    return savedSite.value?.updatedAt ? `${endpoint}?v=${encodeURIComponent(savedSite.value.updatedAt)}` : endpoint;
+    const params = new URLSearchParams();
+    if (spaceSlug?.value) params.set('space', spaceSlug.value);
+    if (savedSite.value?.updatedAt) params.set('v', savedSite.value.updatedAt);
+    const qs = params.toString();
+    return qs ? `${endpoint}?${qs}` : endpoint;
   });
 
   function removeBackgroundHints() {

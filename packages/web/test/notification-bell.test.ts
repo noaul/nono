@@ -16,12 +16,12 @@ describe('NotificationBell', () => {
       generatedAt: '2026-07-18T08:00:00.000Z',
       unreadCount: 1,
       items: [{
-        key: 'nostar:abc',
-        source: 'nostar',
-        severity: 'info',
-        title: 'owner/tool 发布 v2',
-        description: 'Stable',
-        href: '/nostar/',
+        key: 'links:abc',
+        source: 'links',
+        severity: 'warning',
+        title: '书签访问异常',
+        description: 'HTTP 503',
+        href: '/dashboard/links',
         occurredAt: '2026-07-18T07:00:00.000Z',
         dueAt: null,
         read: false,
@@ -40,8 +40,8 @@ describe('NotificationBell', () => {
     expect(wrapper.get('.notification-badge').text()).toBe('1');
 
     await wrapper.get('[aria-label="通知"]').trigger('click');
-    expect(wrapper.get('.notification-popover').text()).toContain('owner/tool 发布 v2');
-    expect(wrapper.findComponent(RouterLinkStub).props('to')).toBe('/admin/notifications');
+    expect(wrapper.get('.notification-popover').text()).toContain('书签访问异常');
+    expect(wrapper.findAllComponents(RouterLinkStub).at(-1)?.props('to')).toBe('/dashboard/notifications');
     wrapper.unmount();
   });
 

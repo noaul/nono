@@ -2,10 +2,10 @@
 import '@/styles/public.css';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute } from 'vue-router';
-import { Activity, ArrowUpRight, Check, FolderIcon, Layers3, Link2, LogIn, ServerCog, Settings, Star, Trash2, WalletCards } from '@lucide/vue';
+import { Activity, ArrowUpRight, Check, ChevronDown, Copy, FolderIcon, Layers3, Link2, LogIn, ServerCog, Settings, Star, Trash2, WalletCards } from '@lucide/vue';
 import FolderCard from '@/components/FolderCard.vue';
 import SearchBar from '@/components/SearchBar.vue';
-import { buildSearchUrl } from '@/api/client';
+import { apiRequest, buildSearchUrl, jsonBody } from '@/api/client';
 import type { Folder, Link, Site } from '@/api/types';
 import { useHomeAppearance } from '@/composables/useHomeAppearance';
 import { useHomeFolders } from '@/composables/useHomeFolders';
@@ -43,7 +43,9 @@ const appearanceOpen = ref(false);
 const appearanceDirty = ref(false);
 const appearancePreview = ref<Site | null>(null);
 const unlocking = ref(false);
-// Cards animate in once, on arrival; switching NoTabs or searching afterwards just swaps them.
+const spaceMenuOpen = ref(false);
+const spaceMenuRef = ref<HTMLElement | null>(null);
+const spaceMenuNotice = ref('');
 const cardsSettled = ref(false);
 
 /**
@@ -77,7 +79,20 @@ function updateTabIndicator() {
 }
 
 const username = computed(() => String(route.params.username || 'admin'));
+const spaceSlug = computed(() => String(route.params.spaceSlug || ''));
 const payload = computed(() => navigation.payload);
+const currentSpace = computed(() => payload.value?.space || null);
+const availableSpaces = computed(() => payload.value?.spaces || []);
+const showSpaceSwitcher = computed(() => Boolean(currentSpace.value && (canEditAppearance.value || availableSpaces.value.length > 1)));
+const fixedSpacePath = computed(() => {
+  if (!currentSpace.value) return route.path || '/';
+  const match = availableSpaces.value.find((item) => item.id === currentSpace.value?.id);
+  if (match?.path) return match.path;
+  const owner = auth.user && auth.user.id === payload.value?.site.userId
+    ? auth.user.username
+    : payload.value?.site.slug || username.value;
+  return `/${encodeURIComponent(owner)}/${encodeURIComponent(currentSpace.value.slug)}`;
+});
 const {
   debouncedQuery,
   normalizedQuery,
@@ -106,9 +121,9 @@ const {
   activeBackgroundImage,
   loadedBackgroundImage,
   backgroundStyle,
-} = useHomeAppearance({ visualSite, savedSite: computed(() => payload.value?.site), username });
+} = useHomeAppearance({ visualSite, savedSite: computed(() => payload.value?.site), username, spaceSlug });
 const appearanceEntryHref = computed(() => {
-  if (auth.authenticated && auth.user) return `/${encodeURIComponent(auth.user.username)}`;
+  if (auth.authenticated && auth.user) return '/dashboard';
   return `/login?next=${encodeURIComponent(route.fullPath || '/')}`;
 });
 const appearanceEntryLabel = computed(() => (auth.authenticated ? t('nav.mySettings') : t('nav.adminLogin')));
@@ -148,7 +163,7 @@ const {
   resetFolderBatch,
   renderAllFolders,
   updateTabIndicator,
-  reload: () => navigation.load(username.value),
+  reload: () => navigation.load(username.value, '', false, spaceSlug.value),
   t,
 });
 // The public page owns the site payload, so it publishes the admin-chosen default language to
@@ -183,7 +198,39 @@ function selectCategory(id: string) {
 }
 
 async function load() {
-  await navigation.load(username.value).catch(() => undefined);
+  await navigation.load(username.value, '', false, spaceSlug.value).catch(() => undefined);
+}
+
+async function copyCurrentSpaceLink() {
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  try {
+    await navigator.clipboard.writeText(`${origin}${fixedSpacePath.value}`);
+    spaceMenuNotice.value = t('spaces.copiedLink');
+    window.setTimeout(() => { spaceMenuNotice.value = ''; }, 2400);
+  } catch {
+    spaceMenuNotice.value = '';
+  }
+}
+
+async function setCurrentSpaceDefault() {
+  if (!currentSpace.value || !canEditAppearance.value) return;
+  try {
+    await apiRequest(`/api/admin/spaces/${currentSpace.value.id}`, {
+      method: 'PATCH',
+      body: jsonBody({ makeDefault: true }),
+    });
+    spaceMenuNotice.value = t('spaces.updated');
+    window.setTimeout(() => { spaceMenuNotice.value = ''; }, 2400);
+  } catch {
+    spaceMenuNotice.value = '';
+  }
+}
+
+function onSpaceMenuDocumentClick(event: MouseEvent) {
+  if (!spaceMenuOpen.value) return;
+  if (spaceMenuRef.value && event.target instanceof Node && !spaceMenuRef.value.contains(event.target)) {
+    spaceMenuOpen.value = false;
+  }
 }
 
 async function submitSearch() {
@@ -192,7 +239,7 @@ async function submitSearch() {
     if (!q || unlocking.value) return;
     unlocking.value = true;
     try {
-      const unlocked = await navigation.unlock(username.value, q);
+      const unlocked = await navigation.unlock(username.value, q, spaceSlug.value);
       if (unlocked) {
         query.value = '';
         debouncedQuery.value = '';
@@ -316,14 +363,26 @@ function onGlobalKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('beforeunload', guardAppearanceUnload);
+  document.addEventListener('click', onSpaceMenuDocumentClick);
   load();
   window.addEventListener('keydown', onGlobalKeydown);
   window.addEventListener('resize', updateTabIndicator);
 });
-watch(username, load);
-watch(username, () => {
+watch([username, spaceSlug], () => {
   query.value = '';
   debouncedQuery.value = '';
+  selectedCategoryId.value = 'all';
+  expandedFolder.value = null;
+  verifying.value = null;
+  appearanceOpen.value = false;
+  appearanceDirty.value = false;
+  appearancePreview.value = null;
+  spaceMenuOpen.value = false;
+  exitOrganizeMode();
+  void load();
+});
+watch(() => auth.user?.id, (nextId, prevId) => {
+  if (nextId !== prevId) void load();
 });
 watch(accessLocked, async (locked) => {
   if (!locked) return;
@@ -351,6 +410,7 @@ watch(
 );
 onUnmounted(() => {
   window.removeEventListener('beforeunload', guardAppearanceUnload);
+  document.removeEventListener('click', onSpaceMenuDocumentClick);
   window.removeEventListener('keydown', onGlobalKeydown);
   window.removeEventListener('resize', updateTabIndicator);
 });
@@ -373,6 +433,55 @@ onUnmounted(() => {
       :mode="resolvedMode"
       :tuning="sceneTuning"
     />
+    <div v-if="showSpaceSwitcher && currentSpace" ref="spaceMenuRef" class="public-space-corner" data-testid="public-space-switcher">
+      <button
+        class="portal-corner-link public-space-trigger"
+        data-testid="public-space-trigger"
+        type="button"
+        aria-haspopup="menu"
+        :aria-expanded="spaceMenuOpen"
+        @click="spaceMenuOpen = !spaceMenuOpen"
+      >
+        <Layers3 :size="16" />
+        <span>{{ currentSpace.name }}</span>
+        <ChevronDown :size="14" />
+      </button>
+      <div v-if="spaceMenuOpen" class="public-space-menu" data-testid="public-space-menu" role="menu">
+        <RouterLink
+          v-for="item in availableSpaces"
+          :key="item.id"
+          class="public-space-option"
+          :class="{ 'is-active': item.id === currentSpace.id }"
+          :data-testid="`public-space-option-${item.slug}`"
+          :to="item.path"
+          role="menuitem"
+          @click="spaceMenuOpen = false"
+        >
+          <span>{{ item.name }}</span>
+          <small>/{{ item.slug }}</small>
+          <Check v-if="item.id === currentSpace.id" :size="14" />
+        </RouterLink>
+        <div class="public-space-menu-actions">
+          <button class="public-space-action" data-testid="public-space-copy-link" type="button" @click="void copyCurrentSpaceLink()">
+            <Copy :size="14" /> {{ t('spaces.copyLink') }}
+          </button>
+          <button
+            v-if="canEditAppearance"
+            class="public-space-action"
+            data-testid="public-space-make-default"
+            type="button"
+            @click="void setCurrentSpaceDefault()"
+          >
+            <Star :size="14" /> {{ t('spaces.makeDefault') }}
+          </button>
+          <a v-if="canEditAppearance" class="public-space-action" data-testid="public-space-manage" href="/dashboard/spaces">
+            <Settings :size="14" /> {{ t('spaces.manageSpaces') }}
+          </a>
+        </div>
+        <p v-if="spaceMenuNotice" class="public-space-notice" role="status">{{ spaceMenuNotice }}</p>
+      </div>
+    </div>
+
     <div class="public-corner-actions">
       <button
         v-if="canEditAppearance"
@@ -436,7 +545,7 @@ onUnmounted(() => {
           <div v-if="organizing" class="organize-toolbar" role="status">
             <span>{{ t('nav.organizing') }}</span>
             <div>
-              <a class="organize-icon-button" href="/admin/trash" :title="t('nav.openTrash')" :aria-label="t('nav.openTrash')"><Trash2 :size="16" /></a>
+              <a class="organize-icon-button" href="/dashboard/trash" :title="t('nav.openTrash')" :aria-label="t('nav.openTrash')"><Trash2 :size="16" /></a>
               <button class="organize-done-button" type="button" data-testid="finish-organizing" @click="exitOrganizeMode"><Check :size="16" />{{ t('nav.done') }}</button>
             </div>
           </div>
@@ -496,6 +605,7 @@ onUnmounted(() => {
           <div class="adaptive-folder-grid" :class="{ 'cards-settled': cardsSettled }">
             <FolderCard
               :username="username"
+              :space-slug="spaceSlug"
               v-for="(folder, index) in renderedFolders"
               :key="folder.id"
               :data-testid="`public-folder-card-${folder.id}`"
@@ -523,6 +633,14 @@ onUnmounted(() => {
           <button v-if="hasMoreFolders" ref="folderLoadSentinel" class="folder-load-more" type="button" @click="loadMoreFolders">
             {{ t('nav.loadMoreFolders') }}
           </button>
+          <div v-if="!query.trim() && !foldersWithLinks.length && canEditAppearance" class="public-empty-state" data-testid="public-space-empty">
+            <p><strong>{{ t('spaces.emptySpaceTitle') }}</strong></p>
+            <p>{{ t('spaces.emptySpaceHint') }}</p>
+            <div class="public-empty-actions">
+              <a class="button" href="/dashboard/links">{{ t('spaces.openLinks') }}</a>
+              <a class="button secondary" href="/dashboard/import">{{ t('spaces.openImport') }}</a>
+            </div>
+          </div>
           <div v-if="query.trim() && !foldersWithLinks.length" class="public-empty-state">
             <p>{{ t('nav.noLocalHits') }}</p>
             <a v-if="externalSearchUrl" class="button external-search-cta" :href="externalSearchUrl">
@@ -535,7 +653,7 @@ onUnmounted(() => {
 
     <FolderExpandModal v-if="expandedFolder" :folder="expandedFolder" :highlight="debouncedQuery" @close="expandedFolder = null" />
 
-    <FolderUnlockModal v-if="verifying" :folder="verifying" :username="username" @close="verifying = null" @verified="onFolderVerified" />
+    <FolderUnlockModal v-if="verifying" :folder="verifying" :username="username" :space-slug="spaceSlug" @close="verifying = null" @verified="onFolderVerified" />
 
     <BookmarkDeleteDialog
       v-if="pendingDelete"
@@ -569,6 +687,7 @@ onUnmounted(() => {
       v-if="payload?.site && canEditAppearance"
       :open="appearanceOpen"
       :site="payload.site"
+      :space-id="currentSpace?.id"
       @close="closeAppearance"
       @preview="onAppearancePreview"
       @focus="focusAppearanceArea"

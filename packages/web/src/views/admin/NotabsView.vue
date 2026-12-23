@@ -6,7 +6,7 @@ import ContentManagementTabs from '@/components/admin/ContentManagementTabs.vue'
 import LoadingOverlay from '@/components/admin/LoadingOverlay.vue';
 import SortableList from '@/components/admin/SortableList.vue';
 import { apiRequest, jsonBody } from '@/api/client';
-import type { Folder, Link, NavigationEntry, Site } from '@/api/types';
+import type { Folder, FolderVisibility, Link, NavigationEntry, Site } from '@/api/types';
 import { useConfirm } from '@/composables/useConfirm';
 import { notifyError, notifySuccess } from '@/composables/useToasts';
 import { defaultNavigationEntries, getNavigationEntries, navigationEntriesVersion } from '@/utils/navigationEntries';
@@ -29,7 +29,7 @@ const draftNotabIds = shallowRef<number[]>([]);
 const isSavingSort = ref(false);
 const isCreatingNotab = ref(false);
 const isSavingNotab = ref(false);
-const newNotab = reactive({ name: '', icon: '', description: '' });
+const newNotab = reactive({ name: '', icon: '', description: '', visibility: 'inherited' as FolderVisibility });
 const portal = reactive({ ...portalDefaults, label: 'NoDesk', url: '/nodesk' });
 const navigationEntries = ref<NavigationEntry[]>(defaultNavigationEntries.map((entry) => ({ ...entry })));
 const isSavingEntries = ref(false);
@@ -64,14 +64,14 @@ async function load() {
 }
 
 function startCreateNotab() {
-  Object.assign(newNotab, { name: '', icon: '', description: '' });
+  Object.assign(newNotab, { name: '', icon: '', description: '', visibility: 'inherited' });
   isCreatingNotab.value = true;
   stopSorting();
 }
 
 function cancelCreateNotab() {
   isCreatingNotab.value = false;
-  Object.assign(newNotab, { name: '', icon: '', description: '' });
+  Object.assign(newNotab, { name: '', icon: '', description: '', visibility: 'inherited' });
 }
 
 async function saveNewNotab() {
@@ -81,7 +81,13 @@ async function saveNewNotab() {
   try {
     const saved = await apiRequest<Folder>('/api/admin/folders', {
       method: 'POST',
-      body: jsonBody({ parentId: null, name, icon: newNotab.icon, description: newNotab.description }),
+      body: jsonBody({
+        parentId: null,
+        name,
+        icon: newNotab.icon,
+        description: newNotab.description,
+        visibility: newNotab.visibility,
+      }),
     });
     folders.value = [...folders.value, saved];
     cancelCreateNotab();
@@ -188,6 +194,25 @@ async function saveRename(notab: Folder) {
     notifySuccess(t('notabs.renamed'));
   } catch (event) {
     notifyError(event instanceof Error ? event.message : t('notabs.renameFailed'));
+  } finally {
+    const next = new Set(savingNotabIds.value);
+    next.delete(notab.id);
+    savingNotabIds.value = next;
+  }
+}
+
+async function updateNotabVisibility(notab: Folder, visibility: FolderVisibility) {
+  if (savingNotabIds.value.has(notab.id) || notab.isInbox) return;
+  savingNotabIds.value = new Set([...savingNotabIds.value, notab.id]);
+  try {
+    const saved = await apiRequest<Folder>(`/api/admin/folders/${notab.id}`, {
+      method: 'PUT',
+      body: jsonBody({ visibility }),
+    });
+    folders.value = folders.value.map((folder) => (folder.id === notab.id ? { ...folder, ...saved } : folder));
+    notifySuccess(t('notabs.visibilityUpdated'));
+  } catch (event) {
+    notifyError(event instanceof Error ? event.message : t('notabs.visibilityUpdateFailed'));
   } finally {
     const next = new Set(savingNotabIds.value);
     next.delete(notab.id);
@@ -321,11 +346,13 @@ onMounted(load);
         </div>
       </div>
 
+      <p class="notab-visibility-hint">{{ t('folders.visibilityHint') }}</p>
       <LoadingOverlay v-if="isInitialLoading" :label="t('notabs.loading')" />
       <div v-else class="admin-table notab-table mobile-card-table" :class="{ 'is-sorting': sortMode }">
         <div class="admin-table-head">
           <span>{{ sortMode ? t('notabs.sort') : t('notabs.icon') }}</span>
           <span>{{ t('notabs.name') }}</span>
+          <span>{{ t('notabs.visibility') }}</span>
           <span>{{ t('notabs.folders') }}</span>
           <span>{{ t('notabs.bookmarks') }}</span>
           <span>{{ t('notabs.actions') }}</span>
@@ -354,6 +381,20 @@ onMounted(load);
               />
               <button v-else class="text-button" type="button" :disabled="sortMode" @click="startRename(notab)">{{ notab.name }}</button>
             </span>
+            <span :data-label="t('notabs.visibility')">
+              <select
+                class="notab-visibility-select"
+                :data-testid="`notab-visibility-${notab.id}`"
+                :aria-label="t('notabs.visibility')"
+                :value="notab.visibility || 'inherited'"
+                :disabled="sortMode || savingNotabIds.has(notab.id) || Boolean(notab.isInbox)"
+                @change="updateNotabVisibility(notab, ($event.target as HTMLSelectElement).value as FolderVisibility)"
+              >
+                <option value="inherited">{{ t('folders.visibilityInherited') }}</option>
+                <option value="public">{{ t('folders.visibilityPublic') }}</option>
+                <option value="private">{{ t('folders.visibilityPrivate') }}</option>
+              </select>
+            </span>
             <span :data-label="t('notabs.folders')">{{ t('notabs.folderCount', { count: descendantFolderCount(notab.id) }) }}</span>
             <span :data-label="t('notabs.bookmarks')">{{ t('notabs.bookmarkCount', { count: bookmarkCount(notab.id) }) }}</span>
             <span class="row-actions" :data-label="t('notabs.actions')">
@@ -375,6 +416,18 @@ onMounted(load);
         <article v-if="isCreatingNotab" class="admin-table-row inline-create-row">
           <span class="folder-sort-cell"><Plus :size="18" /></span>
           <span class="notab-name-cell"><input v-model="newNotab.name" data-testid="new-notab-name" maxlength="16" :aria-label="t('notabs.newNameAria')" @keydown.enter.prevent="saveNewNotab" /></span>
+          <span :data-label="t('notabs.visibility')">
+            <select
+              v-model="newNotab.visibility"
+              class="notab-visibility-select"
+              data-testid="new-notab-visibility"
+              :aria-label="t('notabs.visibility')"
+            >
+              <option value="inherited">{{ t('folders.visibilityInherited') }}</option>
+              <option value="public">{{ t('folders.visibilityPublic') }}</option>
+              <option value="private">{{ t('folders.visibilityPrivate') }}</option>
+            </select>
+          </span>
           <span></span>
           <span></span>
           <span class="row-actions">
@@ -399,8 +452,26 @@ onMounted(load);
 <style scoped>
 .notab-table .admin-table-head,
 .notab-table .admin-table-row {
-  grid-template-columns: 72px minmax(220px, 1.5fr) minmax(120px, 0.7fr) minmax(120px, 0.7fr) 180px;
-  min-width: 760px;
+  grid-template-columns: 72px minmax(180px, 1.3fr) 136px minmax(100px, 0.65fr) minmax(100px, 0.65fr) 160px;
+  min-width: 780px;
+}
+
+.notab-visibility-hint {
+  color: var(--admin-text-muted);
+  font-size: 12px;
+  margin: -4px 0 10px;
+}
+
+.notab-visibility-select {
+  background: var(--admin-surface-elevated);
+  border: 1px solid var(--admin-border-strong);
+  border-radius: 7px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  min-height: 32px;
+  padding: 4px 8px;
+  width: 100%;
 }
 
 .notab-name-cell {

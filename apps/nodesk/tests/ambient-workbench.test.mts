@@ -70,14 +70,14 @@ test('selects a compact mix of incomplete tasks and upcoming schedules', () => {
 	])
 })
 
-test('filters workbench search results across tasks, bookmarks, repositories', () => {
+test('filters workbench search results across tasks, bookmarks, and events', () => {
 	const results = filterWorkbenchItems('node', [
 		{ id: 'task:1', kind: 'task', title: 'Finish Nodesk', subtitle: 'Task' },
 		{ id: 'bookmark:1', kind: 'bookmark', title: 'React docs', subtitle: 'Bookmark', href: 'https://react.dev' },
-		{ id: 'repo:1', kind: 'repository', title: 'nodejs/node', subtitle: 'GitHub', href: 'https://github.com/nodejs/node' },
+		{ id: 'event:1', kind: 'event', title: 'Node meetup', subtitle: '2026-12-23 · 18:00' },
 	])
 
-	assert.deepEqual(results.map(result => result.id), ['task:1', 'repo:1'])
+	assert.deepEqual(results.map(result => result.id), ['task:1', 'event:1'])
 })
 
 test('ranks common bookmarks by persisted usage and recent clicks', () => {
@@ -120,14 +120,14 @@ test('normalizes the server-backed NoDesk app switcher settings', () => {
 		navigationEntriesVersion: 5,
 		nodeskWorkbench: { quickEntriesVisible: false },
 		navigationEntries: [
-			{ id: 'nomoney', label: '资产', url: '/nomoney', icon: 'wallet-cards', enabled: true, openInNewTab: false },
+			{ id: 'calendar', label: '日历', url: '/nodesk/clock', icon: 'wallet-cards', enabled: true, openInNewTab: false },
 			{ id: 'unsafe', label: '危险地址', url: 'javascript:alert(1)', enabled: true },
 			{ id: 'hidden', label: '隐藏入口', url: '/hidden', enabled: false }
 		]
 	}), {
 		quickEntriesVisible: false,
 		entries: [
-			{ id: 'nomoney', label: '资产', url: '/nomoney', icon: 'wallet-cards', openInNewTab: false }
+			{ id: 'calendar', label: '日历', url: '/nodesk/clock', icon: 'wallet-cards', openInNewTab: false }
 		]
 	})
 
@@ -140,15 +140,11 @@ test('normalizes the server-backed NoDesk app switcher settings', () => {
 		navigationEntriesVersion: 4,
 		navigationEntries: [
 			{ id: 'home', label: '书签', url: '/', icon: 'bookmark', enabled: true },
-			{ id: 'nomoney', label: 'NoMoney', url: '/nomoney', icon: 'wallet-cards', enabled: true },
-			{ id: 'nostar', label: 'NoStar', url: '/nostar', icon: 'star', enabled: true },
 			{ id: 'custom-home', label: '个人主页', url: '/', icon: 'link', enabled: true }
 		]
-	}).entries.map(entry => entry.id), ['nomoney', 'nostar', 'custom-home'])
+	}).entries.map(entry => entry.id), ['custom-home'])
 
-	assert.deepEqual(normalizeWorkbenchNavigation(null).entries.map(entry => entry.id), [
-		'nomoney', 'nostar'
-	])
+	assert.deepEqual(normalizeWorkbenchNavigation(null).entries, [])
 })
 
 test('replaces the legacy card canvas with an ambient dock-driven workbench', async () => {
@@ -213,7 +209,7 @@ test('syncs the ambient workbench with Shanghai time and Nono home data', async 
 	assert.match(workbench, /timeZone: 'Asia\/Shanghai'/)
 	assert.match(workbench, /上海时间/)
 	assert.match(workbench, /\/api\/navigation\/admin\/background/)
-	assert.match(workbench, /repositories\?limit=1000/)
+	assert.match(workbench, /\/api\/admin\/links/)
 	assert.match(workbench, /\/api\/admin\/notifications\?limit=100/)
 	assert.match(workbench, /<AmbientNotificationIsland/)
 	assert.match(workbench, /clickCount/)
@@ -240,9 +236,7 @@ test('uses a wider lower search trigger and links integration panels to their pr
 	const workbench = await read('src/app/(home)/ambient-workbench.tsx')
 	const styles = await read('src/styles/ambient-workbench.css')
 
-	assert.match(workbench, /shortcutHref: '\/admin\/links', shortcutLabel: '打开书签管理'/)
-	assert.match(workbench, /shortcutHref: '\/nostar\/', shortcutLabel: '打开 NoStar'/)
-	assert.doesNotMatch(workbench, /\/yumi|Yumi/)
+	assert.match(workbench, /shortcutHref: '\/dashboard\/links', shortcutLabel: '打开书签管理'/)
 	assert.match(workbench, /href=\{activeDockItem\.shortcutHref\}/)
 	assert.doesNotMatch(workbench, /返回 Nono 主页/)
 	assert.doesNotMatch(workbench, /DOCK_ITEMS\.find\(item => item\.id === activePanel\)\?\.detail/)
@@ -281,7 +275,7 @@ test('phones get a five-button dock, header search, and a 更多 panel', async (
 	const workbench = await read('src/app/(home)/ambient-workbench.tsx')
 	const styles = await read('src/styles/ambient-workbench.css')
 
-	for (const id of ['github', 'focus', 'settings']) {
+	for (const id of ['focus', 'settings']) {
 		assert.match(workbench, new RegExp(`id: '${id}'[^}]*placement: 'secondary'`))
 	}
 	assert.match(workbench, /\{ id: 'more', label: '更多', icon: LayoutGrid, placement: 'phone-only' \}/)
@@ -411,15 +405,15 @@ test('server bookmark hits replace the local bookmark filter once they arrive', 
 })
 
 test('the app dock adds NoNo unless a shortcut already opens it', () => {
-	const nostar = { id: 'nostar', label: 'NoStar', url: '/nostar/', icon: 'star', openInNewTab: false }
-	assert.deepEqual(appDockEntries([nostar]), [NONO_APP_ENTRY, nostar])
+	const calendar = { id: 'calendar', label: '日历', url: '/nodesk/clock', icon: 'link', openInNewTab: false }
+	assert.deepEqual(appDockEntries([calendar]), [NONO_APP_ENTRY, calendar])
 	assert.deepEqual(appDockEntries([]), [NONO_APP_ENTRY])
 	const home = { id: 'home', label: '我的主页', url: '/', icon: 'link', openInNewTab: false }
-	assert.deepEqual(appDockEntries([home, nostar]), [home, nostar])
+	assert.deepEqual(appDockEntries([home, calendar]), [home, calendar])
 	assert.equal(NONO_APP_ENTRY.url, '/')
 	const admin = { id: 'mine', label: '后台', url: '/admin', icon: 'link', openInNewTab: false }
 	assert.deepEqual(appDockEntries([admin]), [NONO_APP_ENTRY, admin])
-	assert.equal(appDockEntries([{ ...nostar, id: 'nono' }]).length, 1)
+	assert.equal(appDockEntries([{ ...calendar, id: 'nono' }]).length, 1)
 })
 
 test('counts focus time from the end time, so a hidden tab cannot slow it down', async () => {

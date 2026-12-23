@@ -2,40 +2,25 @@ import type { FastifyInstance } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { isBearerRequest, requireAdmin } from '../../plugins/auth.js';
+import { requireAdminSession } from '../../plugins/auth.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { sendOk } from '../../plugins/responses.js';
-import { BACKUP_MODULES, RETIRED_BACKUP_MODULE, type BackupModule } from '../../services/backup-center.service.js';
+import { BACKUP_MODULES, RETIRED_BACKUP_MODULES } from '../../services/backup-center.service.js';
 import type { AppServices } from '../../types.js';
 
 const moduleSchema = z.enum(BACKUP_MODULES);
-/**
- * Module lists from older clients may still name the retired `yumi` module (its domains now live in
- * NoMoney); it is dropped rather than rejected. A list naming nothing else is still invalid.
- */
-const moduleListSchema = z.array(z.union([moduleSchema, z.literal(RETIRED_BACKUP_MODULE)]))
-  .max(BACKUP_MODULES.length + 1)
-  .transform((modules) => modules.filter((module): module is BackupModule => module !== RETIRED_BACKUP_MODULE))
-  .pipe(z.array(moduleSchema).min(1));
+const moduleListSchema = z.array(moduleSchema).min(1).max(BACKUP_MODULES.length);
+const restoreModuleSchema = z.enum([...BACKUP_MODULES, ...RETIRED_BACKUP_MODULES]);
+const restoreModulesSchema = z.array(restoreModuleSchema).min(1)
+  .max(BACKUP_MODULES.length + RETIRED_BACKUP_MODULES.length);
 const modulesSchema = z.object({ modules: moduleListSchema.optional() });
 
 export async function backupCenterRoutes(app: FastifyInstance, services: AppServices) {
-  /**
-   * Every route here either uses stored WebDAV credentials or moves the whole dataset, so all of
-   * them need an administrator at a browser, not a token. A `*`-scoped API token would otherwise
-   * export the entire database in one GET and overwrite it in one POST.
-   */
-  async function admin(request: Parameters<typeof requireAdmin>[0], reply: Parameters<typeof requireAdmin>[1]) {
-    const user = await requireAdmin(request, reply, services);
-    if (!user) return null;
-    if (isBearerRequest(request)) {
-      reply.status(403).send({ code: 403, data: null, message: 'Backup and restore require an administrator session' });
-      return null;
-    }
-    return user;
+  function admin(request: Parameters<typeof requireAdminSession>[0], reply: Parameters<typeof requireAdminSession>[1]) {
+    return requireAdminSession(request, reply, services);
   }
 
-  function submit(request: Parameters<typeof requireAdmin>[0], reply: Parameters<typeof requireAdmin>[1], userId: number, kind: string, input: unknown, work: () => Promise<unknown>) {
+  function submit(request: Parameters<typeof requireAdminSession>[0], reply: Parameters<typeof requireAdminSession>[1], userId: number, kind: string, input: unknown, work: () => Promise<unknown>) {
     const requestId = z.string().min(1).max(128).parse(request.headers['idempotency-key']);
     const job = services.backupJobService.submit({ userId, requestId, kind, fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex') }, work);
     setAuditContext(request, { action: kind.includes('restore') ? 'restore' : 'create', resourceType: 'backup', resourceId: job.id, resourceLabel: '备份任务已接受', details: { jobId: job.id, status: job.status } });
@@ -104,7 +89,7 @@ export async function backupCenterRoutes(app: FastifyInstance, services: AppServ
   app.post('/api/admin/backup-center/webdav/restore', { bodyLimit: 2 * 1024 * 1024 }, async (request, reply) => {
     const user = await admin(request, reply);
     if (!user) return;
-    const input = z.object({ batchId: z.string().regex(/^\d{8}T\d{6}Z(?:-[a-f0-9]{6})?$/), modules: moduleListSchema.optional() }).parse(request.body);
+    const input = z.object({ batchId: z.string().regex(/^\d{8}T\d{6}Z(?:-[a-f0-9]{6})?$/), modules: restoreModulesSchema.optional() }).parse(request.body);
     return submit(request, reply, user.id, 'webdav-restore', input, () => services.backupCenterService.restoreWebDavBatch(user.id, input.batchId, input.modules));
   });
 
@@ -126,7 +111,7 @@ export async function backupCenterRoutes(app: FastifyInstance, services: AppServ
   app.post('/api/admin/backup-center/local/:module/restore', { bodyLimit: 256 * 1024 * 1024 }, async (request, reply) => {
     const user = await admin(request, reply);
     if (!user) return;
-    const module = z.union([moduleSchema, z.literal('all')]).parse((request.params as { module?: string }).module);
+    const module = z.union([restoreModuleSchema, z.literal('all')]).parse((request.params as { module?: string }).module);
     const body = Buffer.from(JSON.stringify(request.body));
     return submit(request, reply, user.id, 'local-restore', { module, body: request.body }, () => services.backupCenterService.restoreLocalBackup(user.id, module, body));
   });

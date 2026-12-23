@@ -1,3 +1,5 @@
+export type { SpaceContext } from './services/space.service.js';
+import type { Membership, PlatformPermission } from './services/access-policy.service.js';
 import type { FastifyRequest } from 'fastify';
 import type { BookmarkExportService } from './services/bookmark-export.service.js';
 import type { PrismaClient } from './generated/prisma/client.js';
@@ -25,6 +27,11 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: Role;
+  isOwner?: boolean;
+  status?: 'active' | 'disabled';
+  membership?: Membership;
+  vipExpiresAt?: Date | null;
+  platformPermissions?: PlatformPermission[];
 }
 
 export interface AppServices {
@@ -32,8 +39,6 @@ export interface AppServices {
   repo: Repository;
   sessionSecret: string;
   bootstrapToken: string;
-  /** Shared secret NoMoney presents on /api/internal calls; empty disables those routes. */
-  internalToken: string;
   encryptionKey: string;
   nodeskContentDir: string;
   llmClient?: LlmClient;
@@ -54,8 +59,6 @@ export interface AppServices {
   auditLogService: AuditLogService;
   notificationService: NotificationService;
   notificationDispatcher: NotificationDispatcher;
-  /** Reads NoMoney's internal overview for the NoDesk "today" panel. */
-  productOverviewReader: (product: 'nomoney') => Promise<Record<string, unknown>>;
   mobileStore: MobileStore;
   mobileDevices: MobileDeviceService;
   mobilePushOutbox: MobilePushOutbox;
@@ -65,7 +68,6 @@ export interface AppServices {
 export type ReadinessChecks = {
   postgres: boolean;
   nodesk: boolean;
-  nomoney: boolean;
 };
 
 export interface LlmClient {

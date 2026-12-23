@@ -1,0 +1,18 @@
+{
+  "name": "@nono/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional Cloudflare Workers + D1 bookmark-only prototype for NoNo (Plan Section 8)",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --format=esm --target=es2022 --platform=neutral --conditions=workerd --outfile=dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/worker-d1.test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "esbuild": "^0.25.0",
+    "miniflare": "^5.20261217.1",
+    "typescript": "^5.8.2"
+  }
+}

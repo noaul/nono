@@ -15,11 +15,9 @@ describe('backup restoration', () => {
   let root: string;
   let backupDir: string;
   let nodeskContentDir: string;
-  let nomoneyDataDir: string;
-  let yumiDataDir: string;
-  let extractedDir: string;
   let extractedValues: Record<string, string>;
   let tarListing: string;
+  let nodeskListing: string;
   let calls: Array<{ command: string; args: string[]; env?: NodeJS.ProcessEnv }>;
   let run: ReturnType<typeof vi.fn>;
 
@@ -27,21 +25,17 @@ describe('backup restoration', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'nono-backup-restore-'));
     backupDir = path.join(root, 'backups');
     nodeskContentDir = path.join(root, 'nodesk');
-    nomoneyDataDir = path.join(root, 'nomoney');
-    yumiDataDir = path.join(root, 'yumi');
-    extractedDir = path.join(root, 'extracted-source');
-    for (const directory of [backupDir, nodeskContentDir, nomoneyDataDir, yumiDataDir, extractedDir]) fs.mkdirSync(directory, { recursive: true });
+    for (const directory of [backupDir, nodeskContentDir]) fs.mkdirSync(directory, { recursive: true });
     fs.writeFileSync(path.join(nodeskContentDir, 'old.md'), 'old nodesk');
-    fs.writeFileSync(path.join(nomoneyDataDir, 'app.db'), 'old sqlite');
-    fs.writeFileSync(path.join(yumiDataDir, 'app.db'), 'old yumi sqlite');
 
-    writeFixture({ version: 2, yumi: true });
+    writeFixture(4);
+    nodeskListing = './\n./restored.md\n';
 
     calls = [];
     run = vi.fn(async (command: string, args: string[], options: { env?: NodeJS.ProcessEnv } = {}) => {
       calls.push({ command, args: [...args], env: options.env });
       if (command === 'tar' && args[0] === '-tzf') {
-        return { stdout: tarListing, stderr: '' };
+        return { stdout: args[1].endsWith('nodesk.tar.gz') ? nodeskListing : tarListing, stderr: '' };
       }
       if (command === 'tar' && args[0] === '-xzf' && args[1].includes(`nono-backup-${backupId}`)) {
         const destination = args[args.indexOf('-C') + 1];
@@ -54,28 +48,27 @@ describe('backup restoration', () => {
         return { stdout: '', stderr: '' };
       }
       if (command === 'pg_restore' && args.includes('--list')) return { stdout: 'toc\n', stderr: '' };
-      if (command === 'sqlite3') return { stdout: 'ok\n', stderr: '' };
       return { stdout: '', stderr: '' };
     });
   });
 
-  /** v2 archives carried the separate Yumi database; v3 archives (Yumi retired) do not. */
-  function writeFixture(options: { version: 2 | 3; yumi: boolean }) {
+  function writeFixture(version: 1 | 2 | 3 | 4) {
     extractedValues = {
       'postgres.dump': 'postgres-dump',
       'nodesk.tar.gz': 'nodesk-archive',
-      'nomoney.db': 'new sqlite',
-      ...(options.yumi ? { 'yumi.db': 'new yumi sqlite' } : {}),
+      ...(version < 4 ? { 'nomoney.db': 'legacy NoMoney' } : {}),
+      ...(version === 2 ? { 'yumi.db': 'legacy Yumi' } : {}),
     };
     const components: Record<string, { filename: string; size: number; sha256: string }> = {
       postgres: { filename: 'postgres.dump', ...fingerprint(extractedValues['postgres.dump']) },
       nodesk: { filename: 'nodesk.tar.gz', ...fingerprint(extractedValues['nodesk.tar.gz']) },
-      nomoney: { filename: 'nomoney.db', ...fingerprint(extractedValues['nomoney.db']) },
+
     };
-    if (options.yumi) components.yumi = { filename: 'yumi.db', ...fingerprint(extractedValues['yumi.db']) };
+    if (version < 4) components.nomoney = { filename: 'nomoney.db', ...fingerprint(extractedValues['nomoney.db']) };
+    if (version === 2) components.yumi = { filename: 'yumi.db', ...fingerprint(extractedValues['yumi.db']) };
     const innerManifest = {
       kind: 'nono.full-backup',
-      version: options.version,
+      version,
       id: backupId,
       createdAt: '2026-07-18T14:00:00.000Z',
       sourceCommit: 'abcdef123456',
@@ -106,8 +99,6 @@ describe('backup restoration', () => {
     return createBackupService({
       backupDir,
       nodeskContentDir,
-      nomoneyDataDir,
-      yumiDataDir,
       databaseUrl: 'postgresql://nono:secret-password@postgres:5432/nono?schema=public',
       run,
     });
@@ -118,53 +109,42 @@ describe('backup restoration', () => {
 
     await expect(service.verify(backupId)).resolves.toMatchObject({ id: backupId });
     expect(calls.some((call) => call.command === 'pg_restore' && call.args.includes('--list'))).toBe(true);
-    expect(calls.some((call) => call.command === 'sqlite3')).toBe(true);
 
-    extractedValues['nomoney.db'] = 'tampered sqlite';
-    await expect(service.verify(backupId)).rejects.toThrow('nomoney component checksum mismatch');
+    extractedValues['nodesk.tar.gz'] = 'tampered NoDesk';
+    await expect(service.verify(backupId)).rejects.toThrow('nodesk component checksum mismatch');
   });
 
-  it('restores a v2 archive, putting its Yumi database back for the NoMoney domain merge', async () => {
-    await expect(makeService().restore(backupId)).resolves.toMatchObject({ id: backupId, version: 2 });
-    expect(fs.readFileSync(path.join(nomoneyDataDir, 'app.db'), 'utf8')).toBe('new sqlite');
-    expect(fs.readFileSync(path.join(yumiDataDir, 'app.db'), 'utf8')).toBe('new yumi sqlite');
+  it.each([1, 2, 3] as const)('preserves v%i combined snapshots and requires the matching legacy image', async (version) => {
+    writeFixture(version);
+    const service = makeService();
+    await expect(service.list()).resolves.toEqual([
+      expect.objectContaining({ id: backupId, version, restoreRequiresLegacyImage: true }),
+    ]);
+    for (const action of [service.resolveDownload, service.verify, service.drill, service.restore, service.remove]) {
+      await expect(action.call(service, backupId)).rejects.toMatchObject({
+        statusCode: 409,
+        message: expect.stringContaining('matching legacy image'),
+      });
+    }
+    expect(calls).toEqual([]);
+    expect(fs.readdirSync(backupDir)).toHaveLength(2);
+    expect(fs.readFileSync(path.join(nodeskContentDir, 'old.md'), 'utf8')).toBe('old nodesk');
   });
 
-  it('still checks the integrity of the Yumi database inside a v2 archive', async () => {
-    run.mockImplementation(async (command: string, args: string[]) => {
-      calls.push({ command, args: [...args] });
-      if (command === 'tar' && args[0] === '-tzf') return { stdout: tarListing, stderr: '' };
-      if (command === 'tar' && args[0] === '-xzf') {
-        const destination = args[args.indexOf('-C') + 1];
-        for (const [filename, value] of Object.entries(extractedValues)) fs.writeFileSync(path.join(destination, filename), value);
-        return { stdout: '', stderr: '' };
-      }
-      if (command === 'sqlite3') return { stdout: args[0].endsWith('yumi.db') ? 'corrupt\n' : 'ok\n', stderr: '' };
-      return { stdout: '', stderr: '' };
-    });
-    await expect(makeService().verify(backupId)).rejects.toThrow('Yumi SQLite integrity check failed');
-    expect(fs.readFileSync(path.join(yumiDataDir, 'app.db'), 'utf8')).toBe('old yumi sqlite');
-  });
-
-  it('restores a v3 archive without touching the legacy Yumi data', async () => {
-    writeFixture({ version: 3, yumi: false });
-    await expect(makeService().restore(backupId)).resolves.toMatchObject({ id: backupId, version: 3, components: ['postgres', 'nodesk', 'nomoney'] });
-    expect(fs.readFileSync(path.join(nomoneyDataDir, 'app.db'), 'utf8')).toBe('new sqlite');
-    expect(fs.readFileSync(path.join(yumiDataDir, 'app.db'), 'utf8')).toBe('old yumi sqlite');
-    expect(calls.filter((call) => call.command === 'sqlite3').map((call) => path.basename(call.args[0]))).toEqual(['nomoney.db']);
-  });
-
-  it('rejects a v3 archive that smuggles in a Yumi database or claims a Yumi component', async () => {
-    writeFixture({ version: 3, yumi: false });
+  it('rejects a v4 archive that contains unexpected entries', async () => {
     tarListing += './yumi.db\n';
     await expect(makeService().verify(backupId)).rejects.toThrow('unexpected file');
-
-    writeFixture({ version: 3, yumi: true });
-    await expect(makeService().verify(backupId)).rejects.toThrow('Backup not found');
-    expect(fs.readFileSync(path.join(yumiDataDir, 'app.db'), 'utf8')).toBe('old yumi sqlite');
   });
 
-  it('restores PostgreSQL, NoDesk and NoMoney only after verification', async () => {
+  it('handles an empty NoDesk directory and checks its archive before changing PostgreSQL', async () => {
+    nodeskListing = './\n';
+    await expect(makeService().verify(backupId)).resolves.toMatchObject({ id: backupId });
+    nodeskListing = '';
+    await expect(makeService().restore(backupId)).rejects.toThrow('archive is empty');
+    expect(calls.every((call) => call.command !== 'pg_restore' || call.args.includes('--list'))).toBe(true);
+  });
+
+  it('restores PostgreSQL and NoDesk only after verification', async () => {
     const service = makeService();
 
     await expect(service.restore(backupId)).resolves.toMatchObject({ id: backupId });
@@ -175,8 +155,6 @@ describe('backup restoration', () => {
     expect(restore?.env?.PGPASSWORD).toBe('secret-password');
     expect(fs.existsSync(path.join(nodeskContentDir, 'old.md'))).toBe(false);
     expect(fs.readFileSync(path.join(nodeskContentDir, 'restored.md'), 'utf8')).toBe('restored nodesk');
-    expect(fs.readFileSync(path.join(nomoneyDataDir, 'app.db'), 'utf8')).toBe('new sqlite');
-    expect(fs.readFileSync(path.join(yumiDataDir, 'app.db'), 'utf8')).toBe('new yumi sqlite');
   });
 
   it('disables restored phone bindings right after the database restore', async () => {
@@ -209,8 +187,6 @@ describe('backup restoration', () => {
     expect(restore?.args).toContain(`--dbname=${createdb?.args.at(-1)}`);
     expect(dropdb?.args).toEqual(['--if-exists', createdb?.args.at(-1)]);
     expect(fs.readFileSync(path.join(nodeskContentDir, 'old.md'), 'utf8')).toBe('old nodesk');
-    expect(fs.readFileSync(path.join(nomoneyDataDir, 'app.db'), 'utf8')).toBe('old sqlite');
-    expect(fs.readFileSync(path.join(yumiDataDir, 'app.db'), 'utf8')).toBe('old yumi sqlite');
   });
 
   it('restores content without removing the mounted NoDesk directory', async () => {

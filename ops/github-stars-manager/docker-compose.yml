@@ -1,0 +1,58 @@
+name: github-stars-manager
+
+# Upstream reference:
+#   https://github.com/AmintaCCCP/GithubStarsManager/blob/v0.9.4/docker-compose.fullstack.yml
+# Verified multi-arch OCI manifest index (2026-12-23):
+#   Tag: v0.9.4 (identical to 0.9.4)
+#   Index digest: sha256:24086b00d974dfaed4c9e8f27bffdb1f8cc9f4085673e99b6464e92725b5bab6
+#   linux/amd64:  sha256:d100b90cf56f900df4f1c76b450203f80d5aea155bde0ab9a2fc0df48e818b72
+#   linux/arm64:  sha256:669d71968d40e80081b31ebfe13af846e28ac08f672d63fed6df7a0febe64343
+
+services:
+  app:
+    image: ${GSM_IMAGE:-ghcr.io/amintacccp/github-stars-manager-fullstack:v0.9.4@sha256:24086b00d974dfaed4c9e8f27bffdb1f8cc9f4085673e99b6464e92725b5bab6}
+    container_name: github-stars-manager
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-18097}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DB_PATH: /app/data/data.db
+      API_SECRET: ${API_SECRET:?Set API_SECRET in .env before starting}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set 64-hex ENCRYPTION_KEY in .env before starting}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      CSP_UPGRADE_INSECURE_REQUESTS: ${CSP_UPGRADE_INSECURE_REQUESTS:-true}
+      CSP_CONNECT_SRC: ${CSP_CONNECT_SRC:-}
+      NODE_OPTIONS: ${NODE_OPTIONS:---max-old-space-size=384}
+    volumes:
+      - backend-data:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: ${MEM_LIMIT:-512m}
+    memswap_limit: ${MEMSWAP_LIMIT:-768m}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  backend-data:
+    name: github_stars_manager_data

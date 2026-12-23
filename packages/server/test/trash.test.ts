@@ -79,7 +79,7 @@ describe('trash pagination', () => {
       { id: 'b', userId: 7, kind: 'bookmark', entityId: 1, label: 'B', deletedAt: new Date('2026-09-02T00:00:00.000Z') },
       { id: 'a', userId: 7, kind: 'bookmark', entityId: 1, label: 'A', deletedAt: new Date('2026-09-01T00:00:00.000Z') },
     ];
-    const prisma = { trashItem: { findMany: vi.fn().mockResolvedValue(rows), count: vi.fn().mockResolvedValue(9) } };
+    const prisma = { space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) }, trashItem: { findMany: vi.fn().mockResolvedValue(rows), count: vi.fn().mockResolvedValue(9) } };
     const prismaRepo = createPrismaRepository(prisma as never);
 
     const page = await prismaRepo.listTrashItems(7, { limit: 2 });
@@ -91,6 +91,7 @@ describe('trash pagination', () => {
     await prismaRepo.listTrashItems(7, { limit: 2, cursor: page.nextCursor });
     expect(prisma.trashItem.findMany.mock.calls[1][0].where).toEqual({
       userId: 7,
+      spaceId: 9,
       OR: [
         { deletedAt: { lt: rows[1].deletedAt } },
         { deletedAt: rows[1].deletedAt, id: { lt: 'b' } },
@@ -122,7 +123,7 @@ describe('trash retention', () => {
   });
 
   it('purges with one bounded deleteMany in Prisma', async () => {
-    const prisma = { trashItem: { deleteMany: vi.fn().mockResolvedValue({ count: 3 }) } };
+    const prisma = { space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) }, trashItem: { deleteMany: vi.fn().mockResolvedValue({ count: 3 }) } };
     const cutoff = new Date('2026-09-01T00:00:00.000Z');
     await expect(createPrismaRepository(prisma as never).purgeTrashBefore(cutoff)).resolves.toBe(3);
     expect(prisma.trashItem.deleteMany).toHaveBeenCalledWith({ where: { deletedAt: { lt: cutoff } } });

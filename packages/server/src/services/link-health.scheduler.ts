@@ -61,7 +61,7 @@ export async function runScheduledLinkHealthCheck(
   return { checked, failed };
 }
 
-async function checkUserLinks(services: AppServices, user: { id: number; role: string }, staleBefore: Date) {
+async function checkUserLinks(services: AppServices, user: { id: number; role: string; isOwner?: boolean }, staleBefore: Date) {
   const links = await services.repo.listLinks(user.id);
   const due = links.filter((link) => (
     link.healthCheckEnabled !== false
@@ -70,7 +70,7 @@ async function checkUserLinks(services: AppServices, user: { id: number; role: s
   ));
   if (!due.length) return 0;
   const result = await checkLinksHealth(due, services.safeRequester, {
-    allowPrivateHosts: user.role === 'admin' ? services.privateOutboundHosts : [],
+    allowPrivateHosts: user.isOwner === true ? services.privateOutboundHosts : [],
     concurrency: 4,
   });
   await services.repo.updateLinkHealth(user.id, result.results.map((item) => ({

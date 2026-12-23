@@ -1,0 +1,10 @@
+name = "nono-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# Prototype D1 binding (local Miniflare/Wrangler testing only; no cloud account_id or secrets).
+[[d1_databases]]
+binding = "DB"
+database_name = "nono-bookmarks-prototype"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

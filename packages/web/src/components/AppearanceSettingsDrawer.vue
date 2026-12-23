@@ -11,7 +11,7 @@ import type { Site } from '@/api/types';
 import { APPEARANCE_FIELDS, appearanceDefaults, getAppearanceSettings, type AppearanceKey, type AppearanceSettings } from '@/utils/appearance';
 import { PUBLIC_THEMES, accentCssVars, getSceneIntensity, getTheme, type PublicTheme } from '@/utils/themes';
 
-const props = defineProps<{ open: boolean; site: Site }>();
+const props = defineProps<{ open: boolean; site: Site; spaceId?: number }>();
 const emit = defineEmits<{
   close: [];
   saved: [site: Site, hasPendingEdits: boolean];
@@ -163,6 +163,7 @@ async function persist(successMessage = t('appearance.saved')) {
   try {
     const updated = await apiRequest<Site>('/api/admin/site', {
       method: 'PUT',
+      ...(props.spaceId ? { headers: { 'x-space-id': String(props.spaceId) } } : {}),
       body: jsonBody({
         backgroundColor: submitted.backgroundColor,
         fontColor: submitted.fontColor,
@@ -318,7 +319,7 @@ onBeforeUnmount(() => {
             <a
               class="header-secondary"
               data-testid="appearance-admin-link"
-              href="/admin"
+              href="/dashboard"
               target="_blank"
               rel="noreferrer"
             >

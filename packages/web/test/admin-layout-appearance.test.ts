@@ -1,7 +1,9 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import DashboardLayout from '../src/components/DashboardLayout.vue';
 import AdminLayout from '../src/components/AdminLayout.vue';
+import { useAuthStore } from '../src/stores/auth';
 import { apiRequest } from '../src/api/client';
 
 vi.mock('../src/api/client', () => ({
@@ -10,22 +12,23 @@ vi.mock('../src/api/client', () => ({
 
 const mockedApiRequest = vi.mocked(apiRequest);
 
-describe('AdminLayout appearance settings', () => {
+describe('AdminLayout and DashboardLayout appearance settings', () => {
   beforeEach(() => {
     mockedApiRequest.mockReset();
-    const pinia = createPinia();
-    setActivePinia(pinia);
+    setActivePinia(createPinia());
   });
 
-  it('uses a fixed admin surface without loading public appearance settings', async () => {
+  it('uses a fixed personal dashboard surface without loading public appearance settings', async () => {
     mockedApiRequest.mockResolvedValue({ items: [], unreadCount: 0, generatedAt: '2026-07-18T08:00:00.000Z' });
-    const wrapper = mount(AdminLayout, {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(DashboardLayout, {
       props: { title: '站点配置' },
       global: {
         stubs: { RouterLink: RouterLinkStub },
-        plugins: [createPinia()],
+        plugins: [pinia],
         mocks: {
-          $route: { path: '/admin/site' },
+          $route: { path: '/dashboard/site' },
         },
       },
     });
@@ -41,10 +44,35 @@ describe('AdminLayout appearance settings', () => {
     expect(wrapper.get('.admin-nav').findAll('.nav-button').filter((item) => item.text() === '内容管理')).toHaveLength(1);
     expect(wrapper.get('.admin-nav').text()).not.toContain('新增书签');
     expect(wrapper.get('.admin-nav').text()).not.toContain('NoDesk');
-    // Import and trash are content tabs now, and LLM lives in Account, so none get a nav row.
     for (const merged of ['导入导出', '回收站', 'LLM']) expect(wrapper.get('.admin-nav').text()).not.toContain(merged);
     expect(wrapper.get('.admin-nav').text()).toContain('通知中心');
-    // One shell class only: the admin surface no longer stacks skins.
     expect(wrapper.get('.admin-shell').classes()).toEqual(['admin-shell']);
+  });
+
+  it('uses a dedicated platform console layout for /admin', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore().user = { id: 1, username: 'nono', email: 'nono@example.test', displayName: 'NoNo', role: 'admin', isOwner: true };
+    const wrapper = mount(AdminLayout, {
+      props: { title: '平台概览' },
+      global: {
+        stubs: { RouterLink: RouterLinkStub },
+        plugins: [pinia],
+        mocks: {
+          $route: { path: '/admin' },
+        },
+      },
+    });
+
+    await flushPromises();
+
+    expect(wrapper.get('.admin-shell').classes()).toEqual(['admin-shell']);
+    expect(wrapper.get('.admin-nav').text()).toContain('用户管理');
+    expect(wrapper.get('.admin-nav').text()).toContain('用户组');
+    expect(wrapper.get('.admin-nav').text()).toContain('VIP 与方案');
+    expect(wrapper.get('.admin-nav').text()).toContain('注册管理');
+    expect(wrapper.get('.admin-nav').text()).toContain('登录策略');
+    expect(wrapper.get('.admin-nav').text()).toContain('审计日志');
+    expect(wrapper.find('[data-testid="switch-to-personal"]').exists()).toBe(true);
   });
 });

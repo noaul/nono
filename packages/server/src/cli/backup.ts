@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createBackupServiceFromEnv } from '../services/backup.service.js';
 import { enforceBackupRetention } from '../services/backup-automation.service.js';
 import { createPrismaRepository } from '../services/prisma.repository.js';
@@ -24,7 +24,7 @@ export function parseBackupCliArgs(argv: string[]): BackupCliOptions {
 }
 
 export async function runBackupCli(options: BackupCliOptions) {
-  const nodeskContentDir = process.env.NODESK_CONTENT_DIR || path.resolve(process.cwd(), '../../../apps/nodesk');
+  const nodeskContentDir = process.env.NODESK_CONTENT_DIR || fileURLToPath(new URL('../../../../apps/nodesk', import.meta.url));
   const service = createBackupServiceFromEnv(nodeskContentDir);
   if (options.command === 'create') {
     const backup = await service.create();

@@ -3,6 +3,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 import { z } from 'zod';
 import type { AppServices } from '../types.js';
 import { requireBrowserSession } from '../plugins/auth.js';
+import { assertLoginMethod } from '../services/login-policy.service.js';
 import { sendOk } from '../plugins/responses.js';
 import { publicUser } from '../services/repository.js';
 import { issueBrowserSession } from '../services/session.service.js';
@@ -89,6 +90,7 @@ export async function passkeyRoutes(app: FastifyInstance, services: AppServices)
   });
 
   app.post('/api/auth/passkey/options', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    assertLoginMethod(await services.repo.getConfig(), 'passkey');
     const context = webAuthnContext(request, services);
     const options = await services.webAuthn.generateAuthenticationOptions({
       rpID: context.rpID,
@@ -104,6 +106,7 @@ export async function passkeyRoutes(app: FastifyInstance, services: AppServices)
   });
 
   app.post('/api/auth/passkey/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    assertLoginMethod(await services.repo.getConfig(), 'passkey');
     const input = authenticationSchema.parse(request.body);
     const challenge = await services.repo.consumeWebAuthnChallenge(input.challengeId, 'authentication', null);
     if (!challenge) throw unauthorized();
@@ -125,12 +128,12 @@ export async function passkeyRoutes(app: FastifyInstance, services: AppServices)
     });
     if (!verification.verified) throw unauthorized();
     await services.repo.updatePasskeyCounter(passkey.userId, passkey.id, BigInt(verification.authenticationInfo.newCounter));
-    await issueBrowserSession(services.repo, passkey.userId, request, reply);
+    await issueBrowserSession(services.repo, passkey.userId, request, reply, 'passkey');
     return sendOk(reply, { user: publicUser(passkey.user) });
   });
 }
 
-function webAuthnContext(request: FastifyRequest, services: AppServices) {
+export function webAuthnContext(request: FastifyRequest, services: AppServices) {
   const candidate = services.webAuthnOrigin || request.headers.origin || `${request.protocol}://${request.hostname}`;
   let origin: URL;
   try {

@@ -16,7 +16,7 @@ async function submit() {
   error.value = '';
   try {
     await auth.setup(form);
-    await router.push('/admin');
+    await router.push('/dashboard');
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('auth.setupFailed');
   }

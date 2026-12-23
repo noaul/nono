@@ -44,8 +44,15 @@ function openPanel() {
   if (open.value) void load();
 }
 
-function isAdminRoute(item: AdminNotification) {
-  return item.href.startsWith('/admin');
+function resolveInternalHref(href: string) {
+  if (/^\/admin\/(?:site|notabs|folders|add-bookmark|links|bookmarks|import|automation|trash|notifications|account|llm|tokens)(?:[/?#]|$)/.test(href)) {
+    return `/dashboard${href.slice('/admin'.length)}`;
+  }
+  return href;
+}
+
+function isSpaRoute(item: AdminNotification) {
+  return item.href.startsWith('/dashboard') || item.href.startsWith('/admin');
 }
 
 function markRead(item: AdminNotification) {
@@ -94,10 +101,10 @@ onBeforeUnmount(() => {
       <div v-else class="notification-preview-list">
         <template v-for="item in feed.items" :key="item.key">
           <RouterLink
-            v-if="isAdminRoute(item)"
+            v-if="isSpaRoute(item)"
             class="notification-preview-item"
             :class="{ 'is-unread': !item.read }"
-            :to="item.href"
+            :to="resolveInternalHref(item.href)"
             @click="markRead(item); open = false"
           >
             <i :class="`severity-${item.severity}`" aria-hidden="true"></i>
@@ -117,7 +124,7 @@ onBeforeUnmount(() => {
           </a>
         </template>
       </div>
-      <RouterLink class="notification-popover-footer" to="/admin/notifications" @click="open = false">
+      <RouterLink class="notification-popover-footer" to="/dashboard/notifications" @click="open = false">
         <CheckCheck :size="15" /> {{ t('ui.viewAll') }}
       </RouterLink>
     </section>

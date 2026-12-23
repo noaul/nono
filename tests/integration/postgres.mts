@@ -10,6 +10,8 @@ import { createPrismaMobileStore } from '../../packages/server/src/services/mobi
 import { createMobileDeviceService } from '../../packages/server/src/services/mobile-devices.service.ts';
 import { createMobilePushOutbox } from '../../packages/server/src/services/mobile-push-outbox.service.ts';
 import { DISABLE_RESTORED_MOBILE_DEVICES_SQL } from '../../packages/server/src/services/backup.service.ts';
+import { createBackupCenterService } from '../../packages/server/src/services/backup-center.service.ts';
+import { createBackupModuleAdapters } from '../../packages/server/src/services/backup-module-adapters.ts';
 
 const integrationKey = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -59,13 +61,26 @@ try {
   await prisma.$executeRawUnsafe(`INSERT INTO "Clip" ("userId","linkId","url","canonicalUrl","title","domain","excerpt","contentHtml","contentMd","contentHash","extractor","updatedAt") VALUES (${user.id},${bookmark.id},'https://example.test/clip','https://example.test/clip','Delete','example.test','old','<p>old</p>','old','hash','test',NOW())`);
   await prisma.trashItem.create({ data: { userId: user.id, kind: 'clip', entityId: 1, label: 'Delete', payload: { clip: { contentMd: 'old' } } } });
   await prisma.trashItem.create({ data: { userId: user.id, kind: 'bookmark', entityId: bookmark.id, label: 'Keep', payload: { link: { id: bookmark.id }, linkedClipIds: [1] } } });
-  const historicNoStar = await prisma.noStarRepository.create({ data: { userId: user.id, githubId: 1_800_000_000_000n, name: 'tool', fullName: 'historic/tool', htmlUrl: 'https://github.com/historic/tool', ownerLogin: 'historic', aiSummary: 'preserve migration data' } });
-  const historicRelease = await prisma.noStarRelease.create({ data: { userId: user.id, githubId: 88000n, repositoryId: historicNoStar.id, tagName: 'v1', repoFullName: 'historic/tool', repoName: 'tool', isRead: true } });
+  const [historicNoStar] = await prisma.$queryRaw<Array<{ id: number }>>`
+    INSERT INTO "NoStarRepository" ("userId", "githubId", "name", "fullName", "htmlUrl", "ownerLogin", "aiSummary", "updatedAt")
+    VALUES (${user.id}, 1800000000000, 'tool', 'historic/tool', 'https://github.com/historic/tool', 'historic', 'preserve migration data', NOW()) RETURNING id
+  `;
+  const [historicRelease] = await prisma.$queryRaw<Array<{ id: number }>>`
+    INSERT INTO "NoStarRelease" ("userId", "githubId", "repositoryId", "tagName", "repoFullName", "repoName", "isRead", "updatedAt")
+    VALUES (${user.id}, 88000, ${historicNoStar.id}, 'v1', 'historic/tool', 'tool', TRUE, NOW()) RETURNING id
+  `;
   migrate();
   await assertRetired();
-  assert.equal((await prisma.noStarRepository.findUniqueOrThrow({ where: { id: historicNoStar.id } })).aiSummary, 'preserve migration data');
-  assert.equal((await prisma.noStarRelease.findUniqueOrThrow({ where: { id: historicRelease.id } })).repositoryId, historicNoStar.id);
-  await prisma.noStarRepository.create({ data: { userId: user.id, githubId: 42000n, name: 'tool', fullName: 'historic/tool', htmlUrl: 'https://github.com/historic/tool', ownerLogin: 'historic' } });
+  const [retained] = await prisma.$queryRaw<Array<{ aiSummary: string, repositoryId: number, isRead: boolean }>>`
+    SELECT repo."aiSummary", release."repositoryId", release."isRead"
+    FROM "NoStarRepository" AS repo JOIN "NoStarRelease" AS release ON repo.id = release."repositoryId"
+    WHERE repo.id = ${historicNoStar.id} AND release.id = ${historicRelease.id}
+  `;
+  assert.deepEqual(retained, { aiSummary: 'preserve migration data', repositoryId: historicNoStar.id, isRead: true });
+  await prisma.$executeRaw`
+    INSERT INTO "NoStarRepository" ("userId", "githubId", "name", "fullName", "htmlUrl", "ownerLogin", "updatedAt")
+    VALUES (${user.id}, 42000, 'tool', 'historic/tool', 'https://github.com/historic/tool', 'historic', NOW())
+  `;
   console.log('PASS NoStar identity index upgrade preserves repository/release rows and accepts reused names');
   assert.equal(await prisma.link.count(), 1);
   assert.deepEqual((await prisma.apiToken.findFirstOrThrow()).scopes, ['bookmarks:read']);
@@ -73,6 +88,72 @@ try {
   assert.deepEqual((await prisma.trashItem.findFirstOrThrow()).payload, { link: { id: bookmark.id } });
   assert.deepEqual((await prisma.appConfig.findUniqueOrThrow({ where: { id: 1 } })).settings, { keep: true, navigationEntries: [{ id: 'custom', url: 'https://example.test/' }] });
   console.log('PASS upgrade deletes only clipping tables, scopes and trash payloads');
+
+  {
+    await reset();
+    const legacySchema = path.join(temporary, 'pre-space', 'schema.prisma');
+    await fs.mkdir(path.dirname(legacySchema));
+    await fs.copyFile(schema, legacySchema);
+    await fs.cp(path.dirname(schema) + '/migrations', path.join(path.dirname(legacySchema), 'migrations'), {
+      recursive: true,
+      filter: (source) => !/2026122300[23]000_/.test(source),
+    });
+    migrate(legacySchema);
+    await prisma.$executeRawUnsafe(`
+      INSERT INTO "User" (id, username, email, "displayName", "passwordHash", role, "isOwner", "updatedAt")
+      VALUES (101, 'nono', 'nono@example.test', 'NoNo', 'legacy-hash', 'admin', true, NOW()),
+             (102, 'bob', 'bob@example.test', 'Bob', 'legacy-hash', 'user', false, NOW());
+      `.trim());
+    await prisma.$executeRaw`
+      INSERT INTO "Site" (id, "userId", name, description, slug, "guestAccessEnabled", "guestAccessPasswordHash", settings, "updatedAt")
+      VALUES (201, 101, 'Original home', 'Original description', 'Nono', true, 'legacy-site-password', '{"appearance":{"density":"compact"}}', NOW())
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO "Folder" (id, "userId", name, "passwordHash", "updatedAt") VALUES
+        (301, 101, 'Legacy root', 'legacy-folder-password', NOW()), (302, 101, 'Legacy child', NULL, NOW())
+    `;
+    await prisma.$executeRaw`UPDATE "Folder" SET "parentId" = 301 WHERE id = 302`;
+    await prisma.$executeRaw`
+      INSERT INTO "Link" (id, "folderId", name, url, tags, "updatedAt")
+      VALUES (401, 302, 'Legacy link', 'https://legacy.example/', ARRAY['legacy'], NOW())
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO "FolderShare" (id, "userId", "folderId", "tokenHash", "tokenEncrypted")
+      VALUES (501, 101, 301, 'share-hash', 'share-ciphertext')
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO "ApiToken" (id, "userId", name, token, "tokenPrefix", scopes)
+      VALUES (601, 101, 'Legacy token', 'token-hash', 'prefix', ARRAY['bookmarks:read'])
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO "TrashItem" (id, "userId", kind, "entityId", label, payload)
+      VALUES ('historic-trash', 101, 'bookmark', 402, 'Historical trash', '{"link":{"id":402,"folderId":302}}')
+    `;
+    await prisma.$executeRaw`
+      INSERT INTO "MobileBookmarkRequest" (id, "userId", "requestId", "contentHash", "linkId", outcome)
+      VALUES (801, 101, 'historic-request', 'payload-hash', 401, 'created')
+    `;
+    migrate();
+
+    const home = await prisma.space.findFirstOrThrow({ where: { userId: 101 } });
+    assert.deepEqual([home.ordinal, home.slug, home.legacySlug, home.name, home.visibility, home.isHome, home.isDefault],
+      [1, '1', 'Nono', 'Original home', 'legacy', true, true]);
+    const bob = await prisma.space.findFirstOrThrow({ where: { userId: 102 } });
+    assert.deepEqual([bob.visibility, bob.isHome, bob.isDefault], ['private', false, true]);
+    const retainedSite = await prisma.site.findUniqueOrThrow({ where: { id: 201 } });
+    assert.equal(retainedSite.guestAccessPasswordHash, 'legacy-site-password');
+    assert.deepEqual(retainedSite.settings, { appearance: { density: 'compact' } });
+    const folder = await prisma.folder.findUniqueOrThrow({ where: { id: 302 }, include: { parent: true, links: true } });
+    assert.equal(folder.spaceId, home.id);
+    assert.equal(folder.parent?.passwordHash, 'legacy-folder-password');
+    assert.deepEqual(folder.links.map((link) => [link.id, link.tags]), [[401, ['legacy']]]);
+    assert.equal((await prisma.folderShare.findUniqueOrThrow({ where: { id: 501 } })).spaceId, home.id);
+    assert.equal((await prisma.apiToken.findUniqueOrThrow({ where: { id: 601 } })).spaceId, home.id);
+    assert.equal((await prisma.trashItem.findUniqueOrThrow({ where: { id: 'historic-trash' } })).spaceId, home.id);
+    assert.equal((await prisma.mobileBookmarkRequest.findUniqueOrThrow({ where: { id: 801 } })).spaceId, home.id);
+    assert.equal(await prisma.folder.count({ where: { spaceId: bob.id } }), 0);
+    console.log('PASS existing sites, legacy addresses, folder tree, tokens, shares, trash and mobile requests backfill into original spaces');
+  }
 
   await reset();
   migrate();
@@ -108,63 +189,10 @@ try {
     assert.deepEqual(token.json().data.scopes, ['bookmarks:read', 'bookmarks:write', 'ai:analyze']);
     const blocked = await app.inject({ method: 'GET', url: '/api/admin/backup-center/webdav/config', headers: { authorization: `Bearer ${token.json().data.token}` } });
     assert.equal(blocked.statusCode, 403);
-    for (const url of ['/clipper/', '/api/clipper/clips', '/api/clipper/search?q=old']) {
+    for (const url of ['/clipper/', '/api/clipper/clips', '/api/clipper/search?q=old', '/nomoney/', '/nostar/', '/yumi/', '/api/nostar/repositories', '/nomoney/api/readyz']) {
       assert.equal((await app.inject({ method: 'GET', url, headers })).statusCode, 404);
     }
     console.log('PASS real database setup, cookie auth, tenant isolation, bookmark trash/restore, token scopes and retired APIs');
-
-    {
-      const noStarOwner = await prisma.user.findUniqueOrThrow({ where: { username: 'owner' } });
-      const legacyId = 1_800_000_000_001;
-      const repository = (id: number, full_name: string, extra = {}) => ({ id, full_name, name: full_name.split('/')[1], html_url: `https://github.com/${full_name}`, owner: { login: full_name.split('/')[0] }, ...extra });
-      const putRepositories = async (repositories: unknown[], extra = {}) => {
-        const response = await app.inject({ method: 'PUT', url: '/api/nostar/repositories', headers, payload: { repositories, ...extra } });
-        assert.equal(response.statusCode, 200, response.body);
-      };
-      await putRepositories([repository(legacyId, 'identity/tool', { custom_description: 'baseline', ai_summary: 'legacy analysis' })]);
-      const original = await prisma.noStarRepository.findUniqueOrThrow({ where: { userId_githubId: { userId: noStarOwner.id, githubId: BigInt(legacyId) } } });
-      await prisma.noStarRelease.create({ data: { userId: noStarOwner.id, githubId: 900001n, repositoryId: original.id, tagName: 'v1', repoFullName: 'identity/tool', repoName: 'tool', isRead: true } });
-      const base = (await app.inject({ method: 'GET', url: '/api/nostar/repositories', headers })).json().repositories;
-      await prisma.noStarRepository.update({ where: { id: original.id }, data: { customDescription: 'concurrent remote edit' } });
-      await putRepositories([{ ...base[0], id: 42001, custom_category: 'local category' }], { baseRepositories: base, isFullSync: true });
-      const adopted = await prisma.noStarRepository.findUniqueOrThrow({ where: { userId_githubId: { userId: noStarOwner.id, githubId: 42001n } } });
-      assert.equal(adopted.id, original.id, 'adoption preserves the database primary key');
-      assert.equal(adopted.customDescription, 'concurrent remote edit');
-      assert.equal(adopted.customCategory, 'local category');
-      assert.equal((await prisma.noStarRelease.findUniqueOrThrow({ where: { userId_githubId: { userId: noStarOwner.id, githubId: 900001n } } })).repositoryId, original.id);
-
-      const twinId = 1_800_000_000_002;
-      await putRepositories([repository(42002, 'identity/twin'), repository(twinId, 'identity/twin', { ai_summary: 'twin analysis' })]);
-      // Seed the old duplicate explicitly: new writes already normalize this pair.
-      const twinCanonical = await prisma.noStarRepository.findUniqueOrThrow({ where: { userId_githubId: { userId: noStarOwner.id, githubId: 42002n } } });
-      const staleTwin = await prisma.noStarRepository.create({ data: { userId: noStarOwner.id, githubId: BigInt(twinId), name: 'twin', fullName: 'identity/twin', htmlUrl: 'https://github.com/identity/twin', ownerLogin: 'identity', aiSummary: 'twin analysis' } });
-      await prisma.noStarRelease.create({ data: { userId: noStarOwner.id, githubId: 900002n, repositoryId: staleTwin.id, tagName: 'v1', repoFullName: 'identity/twin', repoName: 'twin', isRead: true } });
-      await putRepositories([repository(42002, 'identity/twin')]);
-      assert.equal(await prisma.noStarRepository.count({ where: { userId: noStarOwner.id, githubId: BigInt(twinId) } }), 0);
-      const reparented = await prisma.noStarRelease.findUniqueOrThrow({ where: { userId_githubId: { userId: noStarOwner.id, githubId: 900002n } } });
-      assert.equal(reparented.repositoryId, twinCanonical.id);
-      assert.equal(reparented.isRead, true);
-      await putRepositories([repository(42002, 'identity/renamed', { ai_summary: 'twin analysis' })]);
-      const imported = await app.inject({ method: 'POST', url: '/api/nostar/sync/import', headers, payload: {
-        repositories: [repository(twinId, 'identity/twin', { custom_category: 'old backup category' })],
-        settings: { releaseSubscriptions: [twinId], repositoryIdentityAliases: { [twinId]: 42001 } },
-      } });
-      assert.equal(imported.statusCode, 200, imported.body);
-      const renamed = await prisma.noStarRepository.findUniqueOrThrow({ where: { id: twinCanonical.id } });
-      assert.equal(renamed.fullName, 'identity/renamed');
-      assert.equal(renamed.customCategory, 'old backup category');
-      assert.equal(await prisma.noStarRepository.count({ where: { userId: noStarOwner.id, githubId: BigInt(twinId) } }), 0);
-      const savedSettings = (await app.inject({ method: 'GET', url: '/api/nostar/settings', headers })).json();
-      assert.deepEqual(savedSettings.releaseSubscriptions, [42002]);
-      assert.equal(savedSettings.repositoryIdentityAliases, undefined, 'internal aliases stay private to reconciliation');
-      const internalAliases = (await prisma.noStarSetting.findUniqueOrThrow({ where: { userId_key: { userId: noStarOwner.id, key: 'repositoryIdentityAliases' } } })).value as Record<string, number>;
-      assert.equal(internalAliases[String(twinId)], 42002, 'imports cannot overwrite established identity aliases');
-      await putRepositories([repository(42003, 'identity/reused', { ai_summary: 'old identity' }), repository(42004, 'identity/reused')]);
-      const reused = await prisma.noStarRepository.findMany({ where: { userId: noStarOwner.id, fullName: 'identity/reused' }, orderBy: { githubId: 'asc' } });
-      assert.deepEqual(reused.map(repo => [Number(repo.githubId), repo.aiSummary]), [[42003, 'old identity'], [42004, null]]);
-      console.log('PASS NoStar real-ID adoption, baseline merge, release FK/read-state preservation, rename/stale import and reused-name isolation');
-    }
-
 
     {
       const folderId = folderResponse.json().data.id;
@@ -262,6 +290,42 @@ try {
     assert.equal(nested?.parent?.name, 'Imported');
     console.log('PASS bookmark import commits nested folders and links in one transaction');
 
+    {
+      const nodeskContentDir = path.join(temporary, 'nodesk-backup-round-trip');
+      await fs.mkdir(nodeskContentDir);
+      const entry = path.join(nodeskContentDir, 'notes.md');
+      await fs.writeFile(entry, 'NoDesk snapshot');
+      const user = await prisma.user.create({
+        data: { username: 'backup-owner', email: 'backup@example.test', displayName: 'Backup Owner', passwordHash: 'not-a-login', role: 'user' },
+      });
+      const folder = await prisma.folder.create({ data: { userId: user.id, name: 'Backed up' } });
+      const link = await prisma.link.create({ data: { folderId: folder.id, name: 'Snapshot', url: 'https://example.test/snapshot' } });
+      const otherUser = await prisma.user.findUniqueOrThrow({ where: { username: 'other' } });
+      const otherFolders = await prisma.folder.findMany({ where: { userId: otherUser.id }, orderBy: { id: 'asc' } });
+      const center = createBackupCenterService({
+        repo: createPrismaRepository(prisma),
+        encryptionKey: integrationKey,
+        adapters: createBackupModuleAdapters({ prisma, nodeskContentDir }),
+      });
+
+      const backup = await center.createLocalBackup(user.id, 'all');
+      const bundle = JSON.parse(backup.body.toString());
+      assert.deepEqual(Object.keys(bundle.modules), ['nono', 'nodesk']);
+      bundle.modules.nomoney = { module: 'nomoney' };
+      await fs.writeFile(entry, 'Changed NoDesk content');
+      await prisma.link.update({ where: { id: link.id }, data: { name: 'Changed bookmark' } });
+
+      assert.deepEqual(await center.restoreLocalBackup(user.id, 'all', Buffer.from(JSON.stringify(bundle))), {
+        restored: ['nono', 'nodesk'],
+        skippedRetiredModules: ['nomoney'],
+      });
+      assert.equal(await fs.readFile(entry, 'utf8'), 'NoDesk snapshot');
+      const restored = await prisma.link.findFirstOrThrow({ where: { folder: { userId: user.id } } });
+      assert.deepEqual({ name: restored.name, url: restored.url }, { name: link.name, url: link.url });
+      assert.deepEqual(await prisma.folder.findMany({ where: { userId: otherUser.id }, orderBy: { id: 'asc' } }), otherFolders);
+      console.log('PASS NoNo and NoDesk module backup round-trip with a retired module and isolated bookmarks');
+    }
+
     // Mobile share saves: the (userId, requestId) unique key must hold under real concurrency.
     const shareFolder = folderResponse.json().data.id;
     const share = { requestId: 'c8d1e2f3-0a4b-4c5d-8e6f-7a8b9c0d1e2f', folderId: shareFolder, name: 'Shared', url: 'https://share.example/concurrent' };
@@ -280,6 +344,59 @@ try {
     assert.equal(await prisma.mobileBookmarkRequest.count(), 1);
     assert.equal(await prisma.link.count(), linksBeforeShare + 1);
     console.log('PASS concurrent mobile saves with one requestId create exactly one bookmark');
+
+    {
+      const owner = await prisma.user.findUniqueOrThrow({ where: { username: 'owner' } });
+      const first = await prisma.space.findFirstOrThrow({ where: { userId: owner.id, isDefault: true } });
+      const secondResponse = await app.inject({ method: 'POST', url: '/api/admin/spaces', headers, payload: { name: 'Work' } });
+      assert.equal(secondResponse.statusCode, 200, secondResponse.body);
+      const second = secondResponse.json().data;
+      const scoped = { ...headers, 'x-space-id': String(second.id) };
+      const foreignSpace = await prisma.space.findFirstOrThrow({ where: { userId: other.id } });
+
+      assert.equal((await app.inject({ url: '/api/admin/links', headers: { ...headers, 'x-space-id': String(foreignSpace.id) } })).statusCode, 404);
+      assert.equal((await app.inject({ url: '/api/navigation/owner?space=2' })).statusCode, 404);
+      assert.deepEqual((await app.inject({ url: '/api/admin/links', headers: scoped })).json().data, []);
+      const folder = await prisma.folder.create({ data: { userId: owner.id, spaceId: second.id, name: 'Work directory' } });
+      await assert.rejects(prisma.folder.create({ data: { userId: owner.id, spaceId: second.id, name: 'Cross-space child', parentId: shareFolder } }));
+      await assert.rejects(prisma.folder.create({ data: { userId: other.id, spaceId: second.id, name: 'Cross-user folder' } }));
+      await assert.rejects(prisma.folderShare.create({ data: { userId: owner.id, spaceId: second.id, folderId: shareFolder, tokenHash: 'other-space', tokenEncrypted: 'cipher' } }));
+
+      await prisma.user.update({ where: { id: owner.id }, data: { quotaOverrides: { bookmarks: 1 } } });
+      const create = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/admin/links', headers: scoped, payload: { folderId: folder.id, ...payload } });
+      const duplicate = { name: 'Work multispacesentinel', nameMode: 'manual', tags: ['work-only'], url: 'https://example.test/saved' };
+      const pool = await Promise.all(Array.from({ length: 4 }, () => create(duplicate)));
+      for (const response of pool) assert.equal(response.statusCode, 200, response.body);
+      assert.equal(new Set(pool.map((response) => response.json().data.id)).size, 1);
+      const work = pool[0].json().data;
+      assert.equal((await create({ url: 'https://space.example/over-limit' })).statusCode, 409);
+      assert.equal((await create({ folderId: shareFolder, url: duplicate.url })).statusCode, 404);
+      assert.deepEqual((await app.inject({ url: '/api/admin/tags', headers: scoped })).json().data, [{ name: 'work-only', count: 1 }]);
+      assert.deepEqual((await app.inject({ url: '/api/admin/links/search?q=multispacesentinel', headers: scoped })).json().data.items.map((item: { id: number }) => item.id), [work.id]);
+      assert.equal((await app.inject({ url: '/api/admin/links/search?q=multispacesentinel', headers })).json().data.items.length, 0);
+      const batch = await app.inject({ method: 'POST', url: '/api/admin/links/bulk-delete', headers: scoped, payload: { ids: [work.id, link.json().data.id] } });
+      assert.equal(batch.statusCode, 404, batch.body);
+      assert.ok(await prisma.link.findUnique({ where: { id: work.id } }));
+
+      const select = (id: number, payload: Record<string, unknown>) => app.inject({ method: 'PATCH', url: `/api/admin/spaces/${id}`, headers, payload });
+      assert.equal((await select(second.id, { makeDefault: true })).statusCode, 200);
+      assert.equal((await app.inject({ url: '/api/navigation/admin' })).json().data.space.id, first.id);
+      assert.equal((await app.inject({ url: '/api/navigation/owner', headers })).json().data.space.id, second.id);
+      const bearer = { authorization: `Bearer ${token.json().data.token}` };
+      assert.ok((await app.inject({ url: '/api/admin/links', headers: bearer })).json().data.some((item: { id: number }) => item.id === link.json().data.id));
+      assert.equal((await app.inject({ url: '/api/admin/links', headers: { ...bearer, 'x-space-id': String(second.id) } })).statusCode, 404);
+      assert.equal((await select(first.id, { makeDefault: true })).statusCode, 200);
+
+      await app.inject({ method: 'DELETE', url: `/api/admin/links/${work.id}`, headers: scoped });
+      const trashItem = (await app.inject({ url: '/api/admin/trash', headers: scoped })).json().data.items[0];
+      assert.equal((await app.inject({ method: 'POST', url: `/api/admin/trash/${trashItem.id}/restore`, headers })).statusCode, 404);
+      assert.equal((await create({ url: 'https://space.example/replacement' })).statusCode, 200);
+      assert.equal((await app.inject({ method: 'POST', url: `/api/admin/trash/${trashItem.id}/restore`, headers: scoped })).statusCode, 409);
+      assert.equal((await select(second.id, { archived: true })).statusCode, 200);
+      assert.equal((await create(duplicate)).statusCode, 404);
+      console.log('PASS PostgreSQL space ownership constraints, atomic quota/deduplication, search/tag isolation and fixed default/home/token bindings');
+    }
+
   } finally { await app.close(); }
 
   // Phone bindings: session deletion must reach push eligibility through the real foreign keys.

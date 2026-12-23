@@ -13,6 +13,6 @@ describe('backup center route contract', () => {
     expect(source).toContain("'/api/admin/backup-center/webdav/restore'");
     expect(source).toContain("'/api/admin/backup-center/local/:module'");
     expect(source).toContain("'/api/admin/backup-center/local/:module/restore'");
-    expect(source).toContain('isBearerRequest');
+    expect(source).toContain('requireAdminSession');
   });
 });

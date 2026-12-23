@@ -17,7 +17,10 @@ const error = ref('');
 const isPasskeyLoading = ref(false);
 
 async function enterApplication() {
-  const nextPath = resolveInternalRedirect(route.query.next, '/admin');
+  const requested = resolveInternalRedirect(route.query.next, '/dashboard');
+  const nextPath = (requested === '/admin' || requested.startsWith('/admin/')) && !auth.canAccessPlatform
+    ? '/dashboard'
+    : requested;
   if (requiresDocumentNavigation(nextPath)) {
     window.location.assign(nextPath);
     return;
@@ -75,22 +78,31 @@ async function loginWithPasskey() {
       </header>
       <p v-if="auth.setupRequired" class="notice">{{ t('auth.setupNotice') }}</p>
       <p v-if="error" class="error">{{ error }}</p>
-      <div class="field">
-        <label>{{ t('auth.username') }}</label>
-        <input v-model="username" autocomplete="username" />
-      </div>
-      <div class="field">
-        <label>{{ t('auth.password') }}</label>
-        <input v-model="password" type="password" autocomplete="current-password" />
-      </div>
-      <button class="button" type="submit">{{ t('auth.signIn') }}</button>
-      <div class="auth-divider"><span>{{ t('auth.or') }}</span></div>
-      <button class="button secondary passkey-login" data-testid="passkey-login" type="button" :disabled="isPasskeyLoading" @click="loginWithPasskey">
+      <template v-if="auth.loginMethods.includes('password')">
+        <div class="field">
+          <label>{{ t('auth.username') }}</label>
+          <input v-model="username" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label>{{ t('auth.password') }}</label>
+          <input v-model="password" type="password" autocomplete="current-password" />
+        </div>
+        <button class="button" type="submit">{{ t('auth.signIn') }}</button>
+      </template>
+      <div v-if="auth.loginMethods.includes('password') && auth.loginMethods.includes('passkey')" class="auth-divider"><span>{{ t('auth.or') }}</span></div>
+      <button v-if="auth.loginMethods.includes('passkey')" class="button secondary passkey-login" data-testid="passkey-login" type="button" :disabled="isPasskeyLoading" @click="loginWithPasskey">
         <Fingerprint :size="18" /> {{ isPasskeyLoading ? t('auth.passkeyVerifying') : t('auth.usePasskey') }}
       </button>
       <footer class="auth-footer">
         <a class="auth-footer-link" href="/"><ArrowLeft :size="14" /> {{ t('auth.backHome') }}</a>
-        <RouterLink class="auth-footer-link" to="/setup">{{ t('auth.initAdmin') }}</RouterLink>
+        <div class="auth-footer-actions">
+          <RouterLink v-if="auth.registrationOpen" class="auth-footer-link" data-testid="register-link" to="/register">
+            {{ t('auth.createAccount') }}
+          </RouterLink>
+          <RouterLink v-if="auth.setupRequired" class="auth-footer-link" to="/setup">
+            {{ t('auth.initAdmin') }}
+          </RouterLink>
+        </div>
       </footer>
     </form>
   </main>
@@ -118,5 +130,11 @@ async function loginWithPasskey() {
   display: inline-flex;
   gap: 8px;
   justify-content: center;
+}
+
+.auth-footer-actions {
+  align-items: center;
+  display: inline-flex;
+  gap: 14px;
 }
 </style>

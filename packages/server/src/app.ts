@@ -10,6 +10,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import type { PrismaClient } from './generated/prisma/client.js';
+import { mcpRoutes } from './routes/mcp.js';
 import { authRoutes } from './routes/auth.js';
 import { navigationRoutes } from './routes/navigation.js';
 import { faviconRoutes } from './routes/favicon.js';
@@ -24,7 +25,6 @@ import { accountRoutes } from './routes/admin/account.js';
 import { metaRoutes } from './routes/admin/meta.js';
 import { aiRoutes } from './routes/ai.js';
 import { nodeskRoutes } from './routes/nodesk.js';
-import { nostarRoutes } from './routes/nostar.js';
 import { passkeyRoutes } from './routes/passkeys.js';
 import { backupRoutes } from './routes/admin/backups.js';
 import { backupCenterRoutes } from './routes/admin/backup-center.js';
@@ -50,7 +50,6 @@ import { createAuditLogService } from './services/audit.service.js';
 import { createBackupCenterService, type BackupBatchManifest, type BackupCenterService } from './services/backup-center.service.js';
 import { createBackupModuleAdapters } from './services/backup-module-adapters.js';
 import { BackupOperationGate, createBackupJobService, gateBackupService } from './services/backup-jobs.service.js';
-import { createLegacyChannelReader, createProductDueReader, createProductOverviewReader } from './services/product-due-client.js';
 import { overviewRoutes } from './routes/admin/overview.js';
 import { createNotificationDispatcher } from './services/notification-dispatch.service.js';
 import { registerNotificationDispatchScheduler } from './services/notification-dispatch.scheduler.js';
@@ -88,7 +87,7 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
     repo,
     encryptionKey,
     sourceCommit: process.env.NONO_BUILD_COMMIT || 'unknown',
-    adapters: createBackupModuleAdapters({ prisma, encryptionKey, nodeskContentDir }),
+    adapters: createBackupModuleAdapters({ prisma, nodeskContentDir }),
     request: safeRequester,
     allowPrivateHosts: privateOutboundHosts,
   }), backupOperationGate, ['backupToWebDav', 'restoreWebDavBatch', 'createLocalBackup', 'restoreLocalBackup', 'removeWebDavBatch', 'saveWebDavConfig', 'testWebDavConnection']);
@@ -113,11 +112,6 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
       const planner = (site?.settings.nodeskPlanner as { events?: unknown } | undefined)?.events;
       return { calendarEvents: [...(Array.isArray(planner) ? planner : []), ...(Array.isArray(legacy) ? legacy : [])] };
     },
-    noMoneyReader: createProductDueReader({
-      port: Number(process.env.NOMONEY_INTERNAL_PORT || 2030),
-      token: process.env.NOMONEY_INTERNAL_TOKEN || '',
-      serviceName: 'NoMoney',
-    }),
     backupService: backupTarget,
     backupAutomationService,
   });
@@ -127,17 +121,6 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
     notificationService,
     delivery: { encryptionKey, safeRequester, publicAddressResolver, privateOutboundHosts },
     publicUrl: process.env.NONO_PUBLIC_URL || null,
-    readLegacyChannels: createLegacyChannelReader({
-      ports: { nomoney: Number(process.env.NOMONEY_INTERNAL_PORT || 2030) },
-      token: process.env.NOMONEY_INTERNAL_TOKEN || '',
-    }),
-    legacySmtpEnv: {
-      host: process.env.NOMONEY_SMTP_HOST || process.env.SMTP_HOST,
-      port: process.env.NOMONEY_SMTP_PORT || process.env.SMTP_PORT,
-      user: process.env.NOMONEY_SMTP_USER || process.env.SMTP_USER,
-      password: process.env.NOMONEY_SMTP_PASS || process.env.SMTP_PASS,
-      from: process.env.NOMONEY_SMTP_FROM || process.env.SMTP_FROM,
-    },
     listBrokenLinks: (userId) => listBrokenLinks(repo, userId),
   });
   const mobileStore = overrides.mobileStore || (repo instanceof MemoryRepository ? new MemoryMobileStore(repo) : createPrismaMobileStore(prisma));
@@ -148,7 +131,6 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
     repo,
     sessionSecret: resolveSessionSecret(overrides.sessionSecret),
     bootstrapToken: resolveBootstrapToken(overrides.bootstrapToken),
-    internalToken: overrides.internalToken ?? process.env.NOMONEY_INTERNAL_TOKEN ?? '',
     encryptionKey,
     nodeskContentDir,
     llmClient: overrides.llmClient || new FetchLlmClient(safeRequester),
@@ -169,10 +151,6 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
     auditLogService,
     notificationService,
     notificationDispatcher,
-    productOverviewReader: overrides.productOverviewReader || createProductOverviewReader({
-      ports: { nomoney: Number(process.env.NOMONEY_INTERNAL_PORT || 2030) },
-      token: process.env.NOMONEY_INTERNAL_TOKEN || '',
-    }),
     mobileStore,
     mobileDevices,
     mobilePushOutbox,
@@ -181,7 +159,9 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
 
   const app = fastify({
     bodyLimit: 2 * 1024 * 1024,
-    logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL || 'info' },
+    logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.LOG_LEVEL || 'info', serializers: {
+      req: (req) => ({ method: req.method, url: req.url.split('?')[0], remoteAddress: req.ip }),
+    } },
     trustProxy: '127.0.0.1',
   });
 
@@ -246,6 +226,7 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
     return reply.send({ code: ok ? 0 : 503, data: { ok, checks }, message: ok ? '' : 'Service is not ready' });
   });
 
+  await app.register(async (child) => mcpRoutes(child, services));
   await authRoutes(app, services);
   await passkeyRoutes(app, services);
   await navigationRoutes(app, services);
@@ -273,7 +254,6 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
   await metaRoutes(app, services);
   await aiRoutes(app, services);
   await nodeskRoutes(app, services);
-  await nostarRoutes(app, services);
   registerLinkHealthScheduler(app, services);
   registerTrashRetentionScheduler(app, services);
   registerBackupAutomationScheduler(app, services);
@@ -285,27 +265,21 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
   app.addHook('onRequest', async (request, reply) => {
     let pathname = request.url.split('?', 1)[0];
     try { pathname = decodeURIComponent(pathname); } catch { return sendError(reply, 400, 'Invalid path'); }
-    if (/^\/clipper(?:\/|$)/i.test(pathname)) return sendError(reply, 404, 'Not found');
+    if (/^\/(?:clipper|nostar|nomoney|yumi)(?:\/|$)/i.test(pathname)) return sendError(reply, 404, 'Not found');
   });
   if (fs.existsSync(path.join(webDist, 'index.html'))) {
-    const noStarIndexPath = path.join(webDist, 'nostar/index.html');
     // 构建产物在进程生命周期内不会变化，启动时读入内存，避免每个 SPA 请求都同步读盘。
     const indexHtml = fs.readFileSync(path.join(webDist, 'index.html'), 'utf8');
-    const noStarHtml = fs.existsSync(noStarIndexPath) ? fs.readFileSync(noStarIndexPath, 'utf8') : null;
     await app.register(fastifyStatic, { root: webDist, wildcard: false });
     app.setNotFoundHandler((request, reply) => {
-      if (request.url.startsWith('/api/')) return sendError(reply, 404, 'Not found');
+      if (/^\/(?:api|mcp|oauth|\.well-known)(?:[/?]|$)/.test(request.url) && request.url.split('?')[0] !== '/oauth/consent') return sendError(reply, 404, 'Not found');
       const pathname = request.url.split('?', 1)[0];
       if (pathname === '/clipper' || pathname.startsWith('/clipper/')) return sendError(reply, 404, 'Not found');
-      if (pathname === '/nostar') return reply.redirect('/nostar/');
-      if (noStarHtml && request.url.startsWith('/nostar/')) {
-        return reply.type('text/html; charset=utf-8').send(noStarHtml);
-      }
       return reply.type('text/html; charset=utf-8').send(indexHtml);
     });
   } else {
     app.setNotFoundHandler((request, reply) => {
-      if (request.url.startsWith('/api/')) return sendError(reply, 404, 'Not found');
+      if (/^\/(?:api|mcp|oauth|\.well-known)(?:[/?]|$)/.test(request.url) && request.url.split('?')[0] !== '/oauth/consent') return sendError(reply, 404, 'Not found');
       return sendError(reply, 404, 'Not found');
     });
   }
@@ -315,21 +289,13 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
 
 function createReadinessCheck(prisma: PrismaClient, nodeskStore: NodeskContentStore) {
   return async (): Promise<ReadinessChecks> => {
-    const nomoneyPort = Number(process.env.NOMONEY_INTERNAL_PORT || 2030);
-    const [postgres, nodesk, nomoney] = await Promise.allSettled([
+    const [postgres, nodesk] = await Promise.allSettled([
       prisma.$queryRawUnsafe('SELECT 1'),
       nodeskStore.readPublicJson('site'),
-      fetch(`http://127.0.0.1:${nomoneyPort}/api/readyz`, {
-        signal: AbortSignal.timeout(2_000),
-        redirect: 'error',
-      }).then((response) => {
-        if (!response.ok) throw new Error('NoMoney is not ready');
-      }),
     ]);
     return {
       postgres: postgres.status === 'fulfilled',
       nodesk: nodesk.status === 'fulfilled',
-      nomoney: nomoney.status === 'fulfilled',
     };
   };
 }
@@ -343,7 +309,7 @@ function envOrThrow(name: string) {
 
 function webDavAutomationTarget(center: BackupCenterService, prisma: PrismaClient): BackupService {
   async function adminUserId() {
-    const user = await prisma.user.findFirst({ where: { role: 'admin' }, orderBy: { id: 'asc' }, select: { id: true } });
+    const user = await prisma.user.findFirst({ where: { role: 'admin', isOwner: true }, orderBy: { id: 'asc' }, select: { id: true } });
     if (!user) throw Object.assign(new Error('An administrator account is required for automatic WebDAV backup'), { statusCode: 503 });
     return user.id;
   }
@@ -352,7 +318,8 @@ function webDavAutomationTarget(center: BackupCenterService, prisma: PrismaClien
     const serialized = JSON.stringify(batch);
     return {
       kind: 'nono.full-backup',
-      version: 3,
+      version: 4,
+      ...(batch.skippedRetiredModules?.length ? { restoreRequiresLegacyImage: true } : {}),
       id: batch.id,
       filename: `${batch.id}.json`,
       createdAt: batch.createdAt,
@@ -360,7 +327,7 @@ function webDavAutomationTarget(center: BackupCenterService, prisma: PrismaClien
       size: modules.reduce((sum, item) => sum + Number(item?.size || 0), 0),
       sha256: createHash('sha256').update(serialized).digest('hex'),
       status: 'verified',
-      components: ['postgres', 'nodesk', 'nomoney'],
+      components: ['postgres', 'nodesk'],
       componentRecords: {},
     };
   };

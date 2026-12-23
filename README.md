@@ -4,34 +4,21 @@
 
 <p align="center"><img src="design/icons/nono-duo-512.png" width="96" height="96" alt="NoNo"></p>
 
-NoNo 是一个可自托管的个人数字工作台，将网址导航、内容站、个人资产与域名、GitHub Stars 放在同一域名下。适合个人及少量可信用户使用。
+NoNo 是可以自托管的多用户书签导航和 NoDesk 工作台。站长在 `/admin` 管理平台，所有用户在 `/dashboard` 管理自己的书签。
 
-## 产品与入口
+| 入口 | 用途 |
+| --- | --- |
+| `/`、`/nodesk` | 站长指定的首页和 NoDesk |
+| `/alice` | 用户 alice 的当前默认空间 |
+| `/alice/1`、`/alice/2`、`/alice/work` | 原始空间、自动编号的新空间和自定义短名空间 |
+| `/dashboard/spaces` | 创建、切换、重命名、设为默认、设置可见性和归档 |
+| `/dashboard/connections` | 查看和撤销 MCP 授权、管理扩展令牌和 AI 配置 |
+| `/admin` | 用户、用户组、属性、权限、会员方案、注册、登录和审计 |
+| `/mcp` | 远程书签 MCP，支持读取、收藏和整理 |
 
-| 产品 | 入口 | 主要功能 | 账号与存储 |
-| --- | --- | --- | --- |
-| **NoNo** | `/`、`/admin` | 公开导航、树形文件夹、书签搜索与整理、导入导出、回收站、链接检查 | NoNo 账号；PostgreSQL |
-| **NoDesk** | `/nodesk` | 文章、图片、项目、友链、片段、日程与首页工作台 | 编辑复用 NoNo 管理员登录；文件卷 |
-| **NoMoney** | `/nomoney` | 电话卡、订阅、账号、域名（RDAP/TLS 检查）、支出统计、到期提醒 | NoNo 管理员登录；SQLite |
-| **NoStar** | `/nostar` | GitHub Stars 同步、分类、搜索、README、Release、AI 分析 | 复用 NoNo 登录；PostgreSQL |
-| **Chrome 扩展** | 浏览器弹窗、右键菜单 | 提取当前网页、AI 辅助整理、快速保存书签 | NoNo 专用 API Token |
-| **Android 应用** | APK（[apps/android](apps/android/README.md)） | 在手机上使用 NoDesk、NoMoney、NoStar 与书签，系统分享收藏网址 | NoNo 登录 |
+新账户的默认空间和每个新增空间都为空白私密空间。公开空间仅展示路径上所有目录都设为公开的书签。已有主页保留原展示规则。普通用户与 VIP 是会员方案，管理员是独立角色。授予 VIP 不会授予平台管理权限。
 
-NoNo 支持密码、Passkey、设备会话管理、限权 API Token，以及站点和文件夹访问密码。NoNo 与 NoStar 可配置 OpenAI/Claude 兼容服务；调用第三方 AI 时，待分析内容会发送到所配置的服务。
-
-主要使用入口：
-
-- **书签与文件夹**：后台“书签”统一管理，搜索覆盖全部文件夹（服务端 trigram 检索，支持中文子串）；主页优先打开名为 nono 的 NoTab（不区分大小写），找不到时打开第一项。长按“全部”进入整理模式后，轻点可切换 NoTab，拖动可排序。
-- **书签健康筛选** 在“文件夹及书签管理”中选择健康状态，可跨文件夹查找失效、超时或未检测的链接，也可叠加标签和关键词。筛选只读取上次检测结果。点击“健康检查”可复查已勾选的书签，未勾选时检查当前结果。清空筛选后返回原文件夹。异常书签可点击“忽略”停止检查，书签会保留在原文件夹。要重新检查，在“已忽略”中点击“恢复”。
-- **今日待办** 管理员在 NoDesk 的“今日”面板或 NoNo 后台总览切换到“待处理”，可以直接查看异常书签、最紧急的到期项目和未读版本。异常书签仅包含已启用检查且结果为失效、超时或无效的记录。普通用户在后台只能看到自己账户的书签摘要。
-- **到期管理** 在 NoMoney 控制台按逾期、今天、1–7 天或 8–30 天筛选，还可以叠加资产类型、名称或到期日期。打开清单不会自动续费。
-- **版本阅读** 在 NoStar 发布页切换“全部”和“未读”。直达未读列表会保留订阅来源、预发布和搜索偏好，打开列表不会自动标记已读。
-- **账户设置**：密码、Passkey、API Token、LLM 配置、登录设备；管理员另有“用户与注册”。
-- **通知中心**：NoDesk 设置中心 →“通知中心”，集中查看书签、NoStar、日程、NoMoney、备份的通知，并配置邮件、Telegram、Bark、Webhook 推送渠道。NoNo 自身的新通知每 5 分钟汇总推送一次；NoMoney 的电话卡、订阅和域名到期提醒通过 NoNo 立即推送到管理员的渠道。升级后首次启动会自动导入 NoMoney 原有的渠道配置（`NOMONEY_SMTP_*` 仅用于这次导入）。
-- **备份与自动备份**：NoDesk 设置中心，支持当前账户的模块备份、本地下载与 WebDAV。
-- **外观**：中英文、明暗模式及精简后的布局、字体、背景、场景设置；同域应用共享部分浏览器偏好。
-
-旧的独立用户、LLM、Token 和文件夹管理入口已合并；音乐卡片、剪藏和 Yumi（VPS 管理与状态监控）已退出当前版本，Yumi 的域名管理并入 NoMoney，旧 `/yumi` 地址会重定向到 NoMoney。自助注册页面已移除，管理员开启注册后仍可通过 API 创建普通用户。所有应用统一使用 NoNo 登录：登录一次即可进入 NoMoney、NoStar 和后台；未登录时这些入口会跳转到 `/login`，退出 NoNo 即全部退出。NoMoney 只对 NoNo 管理员开放；NoStar 登录 NoNo 后再连接 GitHub。NoNo 导航页和 NoDesk 工作台仍可公开访问。
+参阅 [连接 ChatGPT、Gemini、扩展和 Android](docs/deployment/bookmark-mcp.md)、[Cloudflare 部署](docs/deployment/cloudflare-tunnel.md) 和 [独立 Workers 原型](apps/nono-worker/README.md)。
 
 ## 快速开始
 
@@ -51,8 +38,6 @@ cp .env.example .env
 | `SESSION_SECRET` | NoNo 会话密钥，至少 32 个字符 |
 | `BOOTSTRAP_TOKEN` | 首次创建管理员所需的独立令牌 |
 | `ENCRYPTION_KEY` | NoNo 敏感配置加密密钥，64 位十六进制 |
-| `NOMONEY_INTERNAL_TOKEN` | 产品间受保护接口的独立令牌 |
-| `NOMONEY_ENCRYPTION_KEY` | NoMoney 加密密钥，64 位十六进制；建议与 `ENCRYPTION_KEY` 分别生成 |
 | `NONO_PUBLIC_URL` | 浏览器访问 NoNo 的实际地址 |
 | `NODESK_PUBLIC_URL` | 同域 NoDesk 地址，通常为 `https://example.com/nodesk` |
 | `PORT` | Compose 端口绑定，默认 `127.0.0.1:3000` |
@@ -67,25 +52,22 @@ docker compose ps
 curl --fail http://127.0.0.1:3000/readyz
 ```
 
-打开 `http://localhost:3000/setup`，填写 `BOOTSTRAP_TOKEN` 并创建第一个管理员。之后可添加书签、配置站点、设置 AI，以及为扩展创建独立 Token。NoMoney 无需单独初始化账号，管理员登录后即可直接使用。
+打开 `http://localhost:3000/setup`，填写 `BOOTSTRAP_TOKEN` 并创建第一个管理员。之后可添加书签、配置站点、设置 AI，以及为扩展创建独立 Token。
 
-注册默认关闭。运行时注册开关以数据库中的配置为准，在“账户设置 → 用户与注册”修改；修改 `.env` 不会覆盖已保存的配置。`ALLOW_REGISTRATION` 仅参与直接运行服务时的初始配置，当前 Compose 不传入此变量。
+注册默认关闭。站长可在 `/admin/registration` 开放注册，在 `/admin/login` 设置登录方式。
 
 停止使用 `docker compose down`。**不要在普通升级中使用 `down -v`，它会删除数据卷。**
 
 ## 架构与数据
 
-一个应用容器运行网关、NoNo API、NoDesk 和 NoMoney；NoStar 静态资源及 API 由 NoNo 提供。网关按路径转发，同域入口无需分别暴露内部服务端口。PostgreSQL 使用独立容器。
+应用容器运行网关、NoNo API 和 NoDesk。PostgreSQL 使用独立容器。
 
 | 数据卷 | 内容 |
 | --- | --- |
-| `nono_pg18_data` | NoNo、NoStar、用户、会话、Passkey、审计与系统配置（PostgreSQL 18） |
+| `nono_pg18_data` | NoNo、用户、会话、Passkey、审计与系统配置（PostgreSQL 18） |
 | `nodesk_content` | NoDesk 内容、图片与站点配置 |
-| `nomoney_data` | NoMoney SQLite 数据库 |
-| `yumi_data` | 旧版 Yumi SQLite 数据库，仅作为域名一次性合并进 NoMoney 的数据来源保留 |
 | `nono_backups` | 整站备份、清单及部署安全快照 |
 
-NoMoney 使用 `sql.js` 持久化 SQLite 文件，同一个数据卷不能运行多个写入实例。本项目的默认部署不提供多节点高可用。
 
 加密密钥必须随数据长期保存：更换密钥会导致已有密文无法读取。更换会话密钥会使既有登录失效；修改 `.env` 中的数据库密码不会修改已有 PostgreSQL 卷内的角色密码。
 
@@ -112,7 +94,7 @@ node scripts/accept-deployment.mjs --base-url http://127.0.0.1:8188
 docker compose ps
 ```
 
-`/healthz` 是存活检查；`/readyz` 还检查数据库、NoDesk 内容及 NoMoney。仅收到首页 200 不能替代完整验收。
+`/healthz` 是存活检查；`/readyz` 还检查数据库、NoDesk 内容。仅收到首页 200 不能替代完整验收。
 
 部署脚本在开放访问前失败时会尝试恢复；开放后不能任意回退数据，以免丢失新写入。需要回到旧版本时，使用部署记录中的不可变镜像：
 
@@ -128,7 +110,7 @@ flock -n /var/lock/nono-deploy.lock npm run deploy:rollback -- \
 
 区分两种备份：
 
-- **账户模块备份**：NoDesk 设置中心操作，可选 NoNo、NoDesk、NoMoney、NoStar，支持本地文件、WebDAV 和定时计划。任务在后台执行，网络断开后应先查看原任务状态。
+- NoDesk 设置中心支持 NoNo 和 NoDesk 的本地与 WebDAV 模块备份。整站归档 v1–v3 只能列出，请使用匹配的历史镜像恢复。
 - **整站灾难恢复备份**：服务器侧操作，覆盖 PostgreSQL 和全部应用数据卷，包括账号与会话。
 
 ```bash
@@ -148,7 +130,7 @@ flock -n /var/lock/nono-deploy.lock npm run backup:restore -- \
 
 整站归档本身没有额外加密，不包含 `.env`、证书和反向代理配置。请单独保存密钥，并将备份加密复制到异机。部署安全快照存放在备份卷的 `deployment-safety` 子目录，与常规保留策略分开。
 
-完整说明见 [备份与恢复手册](docs/deployment/full-backup-restore.md)。历史数据迁移见 [NoMoney 迁移](docs/deployment/nomoney-production-migration.md) 和 [Yumi 合并回 NoMoney](docs/deployment/yumi-merge-back.md)。
+[完整备份与恢复手册](docs/deployment/full-backup-restore.md)
 
 ## 本地开发与测试
 
@@ -159,7 +141,7 @@ npm run install:all
 npm run prisma:generate
 ```
 
-`install:all` 严格按四套锁文件安装：根 npm、NoDesk pnpm、NoMoney npm、NoStar npm。不要用其他包管理器重写这些锁文件。
+主项目使用 npm 工作区，NoDesk 使用独立的 pnpm 锁文件。
 
 仅开发 NoNo 可先运行 `npm ci`。为本地数据库填写 `.env` 的 `DATABASE_URL`，保持它与 `POSTGRES_PASSWORD` 一致，然后：
 
@@ -169,14 +151,12 @@ node --env-file=.env node_modules/prisma/build/index.js migrate dev --config pac
 PORT=3000 node --env-file=.env --import tsx packages/server/src/server.ts
 ```
 
-另开终端运行 `npm run dev:web`，访问 `http://localhost:5173`。Vite 默认代理 API 到 `127.0.0.1:3000`。注意 Compose 的 `PORT` 含绑定地址，直接运行 Node 服务时应覆盖为纯数字。涉及 NoDesk、NoMoney 的集成功能推荐用 Compose 验证。
+另开终端运行 `npm run dev:web`，访问 `http://localhost:5173`。Vite 默认代理 API 到 `127.0.0.1:3000`。注意 Compose 的 `PORT` 含绑定地址，直接运行 Node 服务时应覆盖为纯数字。涉及 NoDesk 的集成功能推荐用 Compose 验证。
 
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | NoNo API、Web、扩展测试 |
 | `npm run test:nodesk` | NoDesk 测试 |
-| `npm run test:nomoney` | NoMoney 前后端测试 |
-| `npm run test:nostar` | NoStar 测试 |
 | `npm run test:gateway` | 网关、部署、备份与恢复契约测试 |
 | `npm run build:all` | 全部产品构建 |
 | `npm run test:e2e` | Playwright 桌面与移动端测试 |
@@ -220,7 +200,6 @@ npm run package:extension
 | 现象 | 检查项 |
 | --- | --- |
 | Compose 提示变量缺失 | `.env` 是否存在，全部占位值是否替换，首次初始化令牌是否配置 |
-| 打开 NoMoney 显示“暂时无法验证登录” | 检查 NoNo 服务是否就绪，以及 `NOMONEY_INTERNAL_TOKEN` 是否已配置 |
 | Passkey 无法使用 | HTTPS、访问域名、RP ID、Origin 是否匹配 |
 | AI 分析回退到基础结果 | 配置加载状态、连接测试、密钥和模型、最终服务 URL、私网白名单 |
 | 升级后数据库无法连接 | 环境密码与已有数据库角色密码是否一致 |
@@ -230,13 +209,11 @@ npm run package:extension
 ## 仓库与文档
 
 ```text
-packages/server    NoNo/NoStar API、Prisma、认证、备份、后台任务
+packages/server    NoNo API、Prisma、认证、备份、后台任务
 packages/web       NoNo Vue 前端
 packages/extension Chrome 扩展
 apps/android       Android 应用（Kotlin + WebView）
 apps/nodesk        NoDesk Next.js 工作台
-apps/nomoney       NoMoney Express + React
-apps/nostar        NoStar React 前端
 docker             网关与容器入口
 scripts            部署、验收、备份、恢复与迁移
 tests              E2E、集成与部署契约测试
@@ -245,10 +222,10 @@ docs               部署手册、设计约定与质量基线
 
 - [共享 UI 契约](docs/design/ui-contract.md) · [外观设置](docs/design/appearance-settings.md)
 - [审计日志](docs/deployment/audit-logs.md) · [质量基线](docs/quality/ui-performance-baseline.md)
-- [NoMoney](apps/nomoney/README.md) · [NoStar](apps/nostar/README.md)
 
 ## 许可与社区
 
-NoStar 基于 [AmintaCCCP/GithubStarsManager](https://github.com/AmintaCCCP/GithubStarsManager) 集成与演进，保留其 [MIT 许可](apps/nostar/LICENSE)。其他第三方信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。仓库目前没有根级 LICENSE，不能据此推定整个项目已授权自由复制、修改或分发。
+第三方信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。仓库目前没有根级 LICENSE，请分别确认各部分的许可。
+
 
 [GitHub](https://github.com/noaul/nono) · [问题反馈](https://github.com/noaul/nono/issues) · [隐私政策](https://noaul.com/privacy) · [LINUX DO](https://linux.do/)

@@ -9,13 +9,11 @@ function stringValues(value: unknown): string[] {
 }
 
 describe('product name casing', () => {
-  it.each([['zh', zh], ['en', en]])('uses compound No* brand names in %s copy', (_, messages) => {
+  it.each([['zh', zh], ['en', en]])('uses compound No* brand names in %s copy and drops retired product copy', (_, messages) => {
     const copy = stringValues(messages).join('\n');
-    expect(copy).not.toMatch(/\b(?:Notab|Notabs|notab|notabs|Nodesk|Nono|NONO|Nomoney|Nostar)\b/);
+    expect(copy).not.toMatch(/\b(?:Notab|Notabs|notab|notabs|Nodesk|Nono|NONO|Nomoney|Nostar|NoMoney|NoStar)\b/);
     expect(copy).toContain('NoTab');
     expect(copy).toContain('NoDesk');
-    expect(copy).toContain('NoMoney');
     expect(copy).toContain('NoNo');
-    expect(copy).toContain('NoStar');
   });
 });

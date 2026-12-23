@@ -186,7 +186,6 @@ describe('notification dispatcher', () => {
       item('a', { severity: 'critical' }),
       item('b'),
       item('read', { read: true }),
-      item('money', { source: 'nomoney' }),
       item('quiet', { severity: 'info' }),
     ]);
     await addChannel(prisma, { type: 'webhook', config: { url: 'https://hooks.test/x' } });
@@ -218,53 +217,6 @@ describe('notification dispatcher', () => {
     expect(list.mock.calls.map((call: any[]) => call[0].id).sort()).toEqual([1, 2]);
   });
 
-  it('relays product messages to the administrator, honouring severity', async () => {
-    const { prisma, posts, dispatcher } = setup([]);
-    await expect(dispatcher.relay('nomoney', { subject: 'S', text: 'T', severity: 'critical' })).rejects.toMatchObject({ statusCode: 409 });
-
-    await addChannel(prisma, { type: 'webhook', config: { url: 'https://hooks.test/x' }, minSeverity: 'critical' });
-    const skipped = await dispatcher.relay('nomoney', { subject: 'S', text: 'T', severity: 'warning' });
-    expect(skipped).toEqual([expect.objectContaining({ ok: true, skipped: true })]);
-    expect(posts).toHaveLength(0);
-
-    await dispatcher.relay('nomoney', { subject: 'Due', text: 'T', severity: 'critical' });
-    expect(posts[0].body.subject).toBe('Due');
-    expect(prisma.deliveries[0]).toMatchObject({ source: 'nomoney', status: 'sent' });
-  });
-
-  it('fails a relay when every channel fails so the product retries later', async () => {
-    const { prisma, dispatcher } = setup([], { safeRequester: vi.fn(async () => ({ statusCode: 500, headers: {}, body: Buffer.alloc(0) })) as any });
-    await addChannel(prisma, { type: 'webhook', config: { url: 'https://hooks.test/x' } });
-    await expect(dispatcher.relay('nomoney', { subject: 'S', text: 'T', severity: 'warning' })).rejects.toMatchObject({ statusCode: 502 });
-  });
-});
-
-describe('legacy channel import', () => {
-  it('imports NoMoney channels once, without asking the retired Yumi product', async () => {
-    const prisma = fakePrisma();
-    const { deps } = deliveryDeps();
-    const legacy = { email: { host: 'smtp.saved', port: 587, user: '', from: '', to: 'me@x.com' }, webhook: { url: 'https://hooks.test/x' }, telegram: { botToken: 't', chatId: '1' }, bark: { url: 'https://api.day.app/k' } };
-    const readLegacyChannels = vi.fn(async (_product: string) => legacy);
-    const dispatcher = createNotificationDispatcher({ prisma: prisma as any, notificationService: { list: vi.fn() } as any, delivery: deps, readLegacyChannels, legacySmtpEnv: { host: 'smtp.env', password: 'env-pass' } });
-
-    expect(await dispatcher.importLegacyChannels()).toBe('imported');
-    expect(prisma.channels.map((row) => row.type)).toEqual(['email', 'webhook', 'telegram', 'bark']);
-    expect(readLegacyChannels.mock.calls).toEqual([['nomoney']]);
-    const email = decodeChannelConfig(prisma.channels[0], encryptionKey);
-    expect(email).toMatchObject({ host: 'smtp.env', password: 'env-pass', to: 'me@x.com' });
-    expect(prisma.channels.every((row) => row.minSeverity === 'info' && row.userId === admin.id)).toBe(true);
-
-    expect(await dispatcher.importLegacyChannels()).toBe('skipped');
-    expect(readLegacyChannels).toHaveBeenCalledTimes(1);
-  });
-
-  it('waits for the products to come up instead of recording an empty import', async () => {
-    const prisma = fakePrisma();
-    const { deps } = deliveryDeps();
-    const dispatcher = createNotificationDispatcher({ prisma: prisma as any, notificationService: { list: vi.fn() } as any, delivery: deps, readLegacyChannels: async () => { throw new Error('ECONNREFUSED'); } });
-    expect(await dispatcher.importLegacyChannels()).toBe('unavailable');
-    expect(prisma.channels).toEqual([]);
-  });
 });
 
 describe('notification channel routes', () => {
@@ -276,7 +228,7 @@ describe('notification channel routes', () => {
     const prisma = fakePrisma();
     const { deps, posts } = deliveryDeps();
     const notificationDispatcher = createNotificationDispatcher({ prisma: prisma as any, notificationService: { list: vi.fn() } as any, delivery: deps });
-    app = await buildApp({ repo, prisma: prisma as any, sessionSecret, encryptionKey, internalToken: 'internal-secret', notificationDispatcher });
+    app = await buildApp({ repo, prisma: prisma as any, sessionSecret, encryptionKey, notificationDispatcher });
     const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { username: 'admin', email: 'admin@nono.test', password: 'Password2026!' } });
     const cookie = String(setup.headers['set-cookie']).split(';', 1)[0];
     return { prisma, posts, cookie };
@@ -303,21 +255,10 @@ describe('notification channel routes', () => {
     expect((await app.inject({ method: 'DELETE', url: `/api/admin/notification-channels/${id}`, headers: { cookie } })).statusCode).toBe(404);
   });
 
-  it('requires a browser session and keeps the relay behind the internal token', async () => {
+  it('requires a browser session and retires the product relay', async () => {
     const { cookie } = await start();
     expect((await app.inject({ method: 'GET', url: '/api/admin/notification-channels' })).statusCode).toBe(401);
-    const relay = (token?: string) => app.inject({ method: 'POST', url: '/api/internal/notifications/relay', headers: token ? { 'x-nono-internal-token': token } : {}, payload: { product: 'nomoney', subject: 'S', text: 'T' } });
-    expect((await relay()).statusCode).toBe(401);
-    expect((await relay('wrong')).statusCode).toBe(401);
-    expect((await relay('internal-secret')).statusCode).toBe(409);
-
-    await app.inject({ method: 'POST', url: '/api/admin/notification-channels', headers: { cookie }, payload: { type: 'webhook', name: 'Hook', config: { url: 'https://hooks.test/x' } } });
-    const ok = await relay('internal-secret');
-    expect(ok.statusCode).toBe(200);
-    expect(ok.json().data.results).toEqual([expect.objectContaining({ ok: true })]);
-
-    const log = await app.inject({ method: 'GET', url: '/api/admin/notification-deliveries', headers: { cookie } });
-    expect(log.json().data.items[0]).toMatchObject({ source: 'nomoney', status: 'sent', channel: { name: 'Hook', type: 'webhook' } });
+    expect((await app.inject({ method: 'POST', url: '/api/internal/notifications/relay', headers: { cookie }, payload: {} })).statusCode).toBe(404);
   });
 });
 

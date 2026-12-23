@@ -35,7 +35,7 @@ export async function nodeskRoutes(app: FastifyInstance, services: AppServices) 
     const content = await store.readPublicJson(resource);
     if (resource !== 'site' && resource !== 'site-content') return sendOk(reply, content);
     const user = await resolveUser(request, services);
-    const canReadPrivateContent = user?.role === 'admin' && Boolean(currentSessionId(request));
+    const canReadPrivateContent = user?.isOwner === true && Boolean(currentSessionId(request));
     return sendOk(reply, canReadPrivateContent ? content : withoutPrivateSiteContent(content));
   });
 

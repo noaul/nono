@@ -40,11 +40,11 @@ https://your-nono-domain.example/privacy
 
 ## 配置
 
-1. 在 NoNo 后台创建一个专用于插件、具有有效期的 API Token。
+1. 在 NoNo 书签后台选择目标空间，创建一个专用于插件的 API Token。插件会显示该 Token 绑定的空间编号，收藏只写入该空间。
 2. 打开插件设置，填写 NoNo 服务地址。
 3. 公网地址必须使用 HTTPS；本地开发可使用 `http://localhost`、`http://127.0.0.1` 或 `http://[::1]`。
 4. 填写 Token，点击“测试连接”或“保存并开始”。
-5. Chrome 会请求访问该 NoNo 服务来源；扩展不会申请其他站点的后台访问权限。
+5. Chrome 会请求访问该 NoNo 服务来源。可保存另一个空间的 Token 切换空间，切换后扩展会清理上次使用的文件夹、收藏结果与角标。
 
 Token 保存在 `chrome.storage.local`。停用设备或卸载插件前，建议在 NoNo 后台撤销对应 Token。
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-import { CHANNEL_TYPES, channelDraftFromChannel, channelPayload, emptyChannelDraft } from '../src/app/(home)/notification-center-model.ts'
+import { CHANNEL_TYPES, channelDraftFromChannel, channelPayload, emptyChannelDraft, isNotificationSource, NOTIFICATION_SOURCES_QUERY } from '../src/app/(home)/notification-center-model.ts'
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 
@@ -16,6 +16,20 @@ test('the NoDesk settings center hosts the notification center with a deep link'
 	assert.match(workbench, /requested === 'notifications'/)
 	for (const route of ['/api/admin/notifications?limit=100', '/api/admin/notification-channels', '/api/admin/notification-deliveries', '/test', '/link-digest', '/api/admin/notifications/mark-all-read']) {
 		assert.ok(center.includes(route), `notification center calls ${route}`)
+	}
+})
+
+test('the notification center and island request only supported sources', async () => {
+	const center = await read('src/app/(home)/ambient-notification-center.tsx')
+	const workbench = await read('src/app/(home)/ambient-workbench.tsx')
+	assert.equal(NOTIFICATION_SOURCES_QUERY, 'sources=links,nodesk,backup')
+	assert.equal(isNotificationSource('links'), true)
+	assert.equal(isNotificationSource('nostar'), false)
+	assert.equal(isNotificationSource('nomoney'), false)
+	assert.equal(isNotificationSource('yumi'), false)
+	for (const source of [center, workbench]) {
+		assert.match(source, /notifications\?limit=100&\$\{NOTIFICATION_SOURCES_QUERY\}/)
+		assert.match(source, /notifications\/mark-all-read\?[^\n]*NOTIFICATION_SOURCES_QUERY/)
 	}
 })
 

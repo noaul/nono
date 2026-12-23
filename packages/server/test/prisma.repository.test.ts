@@ -4,6 +4,7 @@ import { createPrismaRepository } from '../src/services/prisma.repository.js';
 describe('Prisma repository batch deletion', () => {
 	it('increments bookmark usage without allowing cross-user writes', async () => {
 		const prisma = {
+      space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) },
 			link: {
 				updateMany: vi.fn().mockResolvedValue({ count: 1 }),
 			},
@@ -12,7 +13,7 @@ describe('Prisma repository batch deletion', () => {
 
 		await expect(repo.recordLinkClick(7, 21)).resolves.toBe(true);
 		expect(prisma.link.updateMany).toHaveBeenCalledWith({
-			where: { id: 21, folder: { userId: 7 } },
+			where: { id: 21, folder: { userId: 7, spaceId: 9, space: { archivedAt: null, user: { status: 'active' } } } },
 			data: { clickCount: { increment: 1 }, lastClickedAt: expect.any(Date) },
 		});
 	});
@@ -32,6 +33,8 @@ describe('Prisma repository batch deletion', () => {
           return created;
         }),
       },
+      site: { findFirst: vi.fn() },
+      space: { findFirst: vi.fn() },
       appConfig: {
         upsert: vi.fn().mockResolvedValue({ id: 1, initializedAt: null }),
         update: vi.fn().mockImplementation(async () => events.push('mark-initialized')),
@@ -89,8 +92,12 @@ describe('Prisma repository batch deletion', () => {
     expect((await memory.findUserById(1))?.role).toBe('admin');
   });
 
-  it('treats a folder already removed by cascade as deleted', async () => {
+  it('rejects a missing folder before writing trash records', async () => {
     const transaction = {
+      $queryRaw: vi.fn(),
+      space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) },
+      user: { findUnique: vi.fn().mockResolvedValue({ id: 7, role: 'user' }) },
+      appConfig: { findUnique: vi.fn() },
       folder: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -101,8 +108,8 @@ describe('Prisma repository batch deletion', () => {
     const prisma = { ...transaction, $transaction: vi.fn(async (operation: (client: typeof transaction) => unknown) => operation(transaction)) };
     const repo = createPrismaRepository(prisma as never);
 
-    await expect(repo.deleteFolder(1, 168)).resolves.toBeUndefined();
-    expect(transaction.folder.findMany).toHaveBeenCalledWith({ where: { userId: 1 } });
+    await expect(repo.deleteFolder({ userId: 7, spaceId: 9 }, 168)).rejects.toMatchObject({ statusCode: 404 });
+    expect(transaction.folder.findMany).toHaveBeenCalledWith({ where: { userId: 7, spaceId: 9 } });
     expect(transaction.trashItem.create).not.toHaveBeenCalled();
     expect(transaction.folder.deleteMany).not.toHaveBeenCalled();
   });
@@ -110,6 +117,10 @@ describe('Prisma repository batch deletion', () => {
   it('deletes selected folder roots within the current user', async () => {
     const trashCreate = vi.fn().mockResolvedValue({});
     const transaction = {
+      $queryRaw: vi.fn(),
+      space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) },
+      user: { findUnique: vi.fn().mockResolvedValue({ id: 7, role: 'user' }) },
+      appConfig: { findUnique: vi.fn() },
       folder: {
         findMany: vi.fn().mockResolvedValue([
           { id: 12, userId: 7, parentId: null, name: 'One' },
@@ -126,11 +137,15 @@ describe('Prisma repository batch deletion', () => {
     await repo.deleteFolders(7, [12, 18]);
 
     expect(transaction.trashItem.create).toHaveBeenCalledTimes(2);
-    expect(transaction.folder.deleteMany).toHaveBeenCalledWith({ where: { userId: 7, id: { in: [12, 18] } } });
+    expect(transaction.folder.deleteMany).toHaveBeenCalledWith({ where: { userId: 7, spaceId: 9, id: { in: [12, 18] } } });
   });
 
   it('snapshots bookmarks before deleting a folder tree without retired tables', async () => {
     const transaction = {
+      $queryRaw: vi.fn(),
+      space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) },
+      user: { findUnique: vi.fn().mockResolvedValue({ id: 7, role: 'user' }) },
+      appConfig: { findUnique: vi.fn() },
       folder: {
         findMany: vi.fn().mockResolvedValue([
           { id: 12, userId: 7, parentId: null, name: 'Inbox' },
@@ -156,6 +171,10 @@ describe('Prisma repository batch deletion', () => {
 
   it('deletes selected links only when their folder belongs to the current user', async () => {
     const transaction = {
+      $queryRaw: vi.fn(),
+      space: { findFirst: vi.fn().mockResolvedValue({ id: 9, userId: 7 }) },
+      user: { findUnique: vi.fn().mockResolvedValue({ id: 7, role: 'user' }) },
+      appConfig: { findUnique: vi.fn() },
       link: {
         findMany: vi.fn().mockResolvedValue([
           { id: 21, folderId: 5, name: 'One' },
@@ -171,13 +190,13 @@ describe('Prisma repository batch deletion', () => {
     await repo.deleteLinks(7, [21, 34]);
 
 
-    expect(transaction.link.findMany).toHaveBeenCalledWith({ where: { id: { in: [21, 34] }, folder: { userId: 7 } } });
+    expect(transaction.link.findMany).toHaveBeenCalledWith({ where: { id: { in: [21, 34] }, folder: { userId: 7, spaceId: 9 } } });
     // 一次 createMany 承载全部回收站记录，而不是每条链接一次 create。
     expect(transaction.trashItem.createMany).toHaveBeenCalledTimes(1);
     expect(transaction.trashItem.createMany.mock.calls[0][0].data).toMatchObject([
       { userId: 7, kind: 'bookmark', entityId: 21, label: 'One' },
       { userId: 7, kind: 'bookmark', entityId: 34, label: 'Two' },
     ]);
-    expect(transaction.link.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [21, 34] } } });
+    expect(transaction.link.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [21, 34] }, folder: { userId: 7, spaceId: 9 } } });
   });
 });

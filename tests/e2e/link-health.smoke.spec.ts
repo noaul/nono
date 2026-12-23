@@ -26,6 +26,20 @@ test.beforeEach(async ({ page }) => {
       body: JSON.stringify({ code: 0, data: [{ id: 1, userId: 1, parentId: null, name: 'Tools', sortOrder: 100 }], message: '' }),
     });
   });
+  await page.route('**/api/admin/spaces', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 0,
+        data: {
+          defaultSpaceId: 1,
+          items: [{ id: 1, name: '默认空间', slug: '1', visibility: 'private', listed: false, isDefault: true, isHome: true, archived: false }],
+        },
+        message: '',
+      }),
+    });
+  });
   await page.route('**/api/admin/notifications?*', async (route) => {
     await route.fulfill({
       status: 200,
@@ -64,8 +78,8 @@ test('renders persisted health in the bookmark table without viewport overflow',
   await expect(page.getByTestId('link-health-10')).toContainText('重定向');
   await expect(page.locator('.admin-table-head')).toContainText('NoTab');
   await expect(page.locator('.admin-table-head')).toContainText('状态');
-  await expect(page.getByTestId('admin-shell')).toBeVisible();
-  await expect(page.getByTestId('admin-sidebar')).toHaveCount(1);
+  await expect(page.getByTestId('dashboard-shell')).toBeVisible();
+  await expect(page.getByTestId('dashboard-sidebar')).toHaveCount(1);
 
   const dimensions = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -167,7 +181,7 @@ for (const role of ['admin', 'user'] as const) {
     if (testInfo.project.name === 'mobile-chromium') await page.setViewportSize({ width: 360, height: 800 });
     await page.addInitScript(theme => localStorage.setItem('nono:color-mode', theme), role === 'admin' ? 'dark' : 'light');
     await page.route('**/api/auth/session', route => route.fulfill({
-      json: { code: 0, data: { authenticated: true, setupRequired: false, user: { ...user, role } } },
+      json: { code: 0, data: { authenticated: true, setupRequired: false, user: { ...user, role, isOwner: role === 'admin' } } },
     }));
     const links = ['broken', 'timeout', 'invalid', 'redirected', 'restricted', null, 'broken'].map((healthStatus, i) => ({
       id: i + 1, folderId: 1, name: 'Bookmark ' + i, url: 'https://example.test/' + i,
@@ -181,17 +195,15 @@ for (const role of ['admin', 'user'] as const) {
         generatedAt: '2026-12-15T02:00:00Z',
         links: { state: 'ok', data: { total: 7, broken: 3 } },
         notifications: { state: 'ok', data: { unread: 3, urgent: 1 } },
-        nostar: { state: 'ok', data: { unreadReleases: 12 } },
         backup: { state: 'unavailable' },
-        nomoney: { state: 'ok', data: { due: { buckets: { overdue: 1, today: 2 }, next: [{ name: 'Cloud', daysLeft: -2 }] } } },
       } } });
     });
-    await page.goto('/admin');
-    const issues = page.locator('a[href="/admin/links?health=issues#bookmark-tools"]');
+    await page.goto('/dashboard');
+    const issues = page.locator('a[href="/dashboard/links?health=issues#bookmark-tools"]');
     await expect(issues).toBeVisible();
     expect(requests).toBe(role === 'admin' ? 1 : 0);
-    await expect(page.locator('a[href="/nomoney/dashboard?due=overdue"]')).toHaveCount(role === 'admin' ? 1 : 0);
-    await expect(page.locator('a[href="/nostar/?view=releases&show=unread"]')).toHaveCount(role === 'admin' ? 1 : 0);
+    await expect(page.locator('a[href="/nomoney/dashboard?due=overdue"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/nostar/?view=releases&show=unread"]')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     if (captureDir) await page.screenshot({ fullPage: true, path: path.join(captureDir, `overview-${role}-${testInfo.project.name}.png`) });
     await issues.click();
@@ -206,7 +218,7 @@ for (const role of ['admin', 'user'] as const) {
     await page.getByTestId('toggle-health-1').click();
     await expect(page.getByTestId(/^link-row-/)).toHaveCount(2);
     await page.getByTestId('clear-link-filters').click();
-    await expect(page).toHaveURL(/\/admin\/links#bookmark-tools$/);
+    await expect(page).toHaveURL(/\/dashboard\/links#bookmark-tools$/);
     await expect(page.getByTestId(/^link-row-/)).toHaveCount(7);
     await expect(page.getByTestId('link-health-1')).toHaveText('已忽略');
     await expect(page.getByTestId('toggle-health-1')).toHaveText('恢复');

@@ -40,13 +40,14 @@ type ChannelField = { key: string; label: string; placeholder?: string; secret?:
 
 export const SEVERITY_LABELS: Record<Severity, string> = { info: '普通', warning: '重要', critical: '紧急' }
 
-export const NOTIFICATION_SOURCES = [
-	{ id: 'links', label: '书签' },
-	{ id: 'nostar', label: 'NoStar' },
-	{ id: 'nodesk', label: '日程' },
-	{ id: 'nomoney', label: 'NoMoney' },
-	{ id: 'backup', label: '备份' }
-]
+export const NOTIFICATION_SOURCE_LABELS = { links: '书签', nodesk: '日程', backup: '备份' } as const
+export type NotificationSource = keyof typeof NOTIFICATION_SOURCE_LABELS
+
+export const NOTIFICATION_SOURCES_QUERY = `sources=${Object.keys(NOTIFICATION_SOURCE_LABELS).join(',')}`
+
+export function isNotificationSource(source: unknown): source is NotificationSource {
+	return typeof source === 'string' && Object.hasOwn(NOTIFICATION_SOURCE_LABELS, source)
+}
 
 export const CHANNEL_TYPES: Record<ChannelType, { label: string; fields: ChannelField[]; hint?: string }> = {
 	bark: {

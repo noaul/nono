@@ -5,8 +5,13 @@ import ColorModeControl from '@/components/ColorModeControl.vue';
 import LanguageControl from '@/components/LanguageControl.vue';
 
 const route = useRoute();
-const adminPaths = ['/admin', '/login', '/register', '/setup'];
-const isAdminRoute = computed(() => route.path === '/admin' || route.path.startsWith('/admin/'));
+const adminPaths = ['/admin', '/dashboard', '/login', '/register', '/setup'];
+const isAdminRoute = computed(() => (
+  route.path === '/admin'
+  || route.path.startsWith('/admin/')
+  || route.path === '/dashboard'
+  || route.path.startsWith('/dashboard/')
+));
 const showStandaloneModeControl = computed(
   () => ['/login', '/register', '/setup', '/privacy'].includes(route.path) || route.path.startsWith('/s/'),
 );

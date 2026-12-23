@@ -3353,7 +3353,7 @@ a.ambient-small-icon {
 [data-dimmed='true'] .ambient-settings-message.is-success { color: #a7f3d0; }
 [data-dimmed='true'] .ambient-settings-message.is-error { color: #fecdd3; }
 
-/* Module entries (NoNo, NoMoney, NoStar, custom shortcuts) live in a dock on the right edge. */
+/* The app dock on the right holds NoNo and custom shortcuts. */
 .ambient-app-dock {
 	backdrop-filter: blur(32px) saturate(1.22);
 	background: var(--ambient-glass);

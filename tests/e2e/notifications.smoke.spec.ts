@@ -20,6 +20,20 @@ test.beforeEach(async ({ page }) => {
       body: JSON.stringify({ code: 0, data: { authenticated: true, setupRequired: false, user }, message: '' }),
     });
   });
+  await page.route('**/api/admin/spaces', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 0,
+        data: {
+          defaultSpaceId: 1,
+          items: [{ id: 1, name: '默认空间', slug: '1', visibility: 'private', listed: false, isDefault: true, isHome: true, archived: false }],
+        },
+        message: '',
+      }),
+    });
+  });
   await page.route(/\/api\/admin\/notifications(?:\/.*)?(?:\?.*)?$/, async (route) => {
     const url = new URL(route.request().url());
     if (route.request().method() === 'POST' && url.pathname.endsWith('/mark-all-read')) {
@@ -48,14 +62,14 @@ test.beforeEach(async ({ page }) => {
               read,
             },
             {
-              key: 'nomoney:def',
-              source: 'nomoney',
+              key: 'links:def',
+              source: 'links',
               severity: 'warning',
-              title: '域名 noaul.com 2 天后到期',
-              description: '到期日期 2026-07-20',
-              href: '/nomoney/domains',
+              title: '收藏链接访问超时',
+              description: '请求超时',
+              href: '/admin/links',
               occurredAt: '2026-07-20T23:59:00',
-              dueAt: '2026-07-20T23:59:00',
+              dueAt: null,
               read,
             },
           ],
@@ -68,11 +82,12 @@ test.beforeEach(async ({ page }) => {
 
 test('renders and updates the unified notification center without viewport overflow', async ({ page }, testInfo) => {
   await page.goto('/admin/notifications');
+  await expect(page).toHaveURL(/\/dashboard\/notifications$/);
 
-  await expect(page.getByTestId('admin-shell')).toBeVisible();
+  await expect(page.getByTestId('dashboard-shell')).toBeVisible();
   await expect(page.locator('.notification-row')).toHaveCount(2);
   await expect(page.getByText('Nono 文档访问异常')).toBeVisible();
-  await expect(page.getByText('域名 noaul.com 2 天后到期')).toBeVisible();
+  await expect(page.getByText('收藏链接访问超时')).toBeVisible();
   await expect(page.getByTestId('notification-unread-count')).toHaveText('2');
   await expect(page.locator('.notification-badge')).toHaveText('2');
 

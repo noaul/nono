@@ -1,15 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../../types.js';
-import { requireAuth } from '../../plugins/auth.js';
+import { requireBookmarkSpace } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 import { hashPassword } from '../../utils/crypto.js';
 import { createSortOrder } from '../../utils/sort-order.js';
-import type { FolderRecord } from '../../services/repository.js';
+import type { FolderRecord, SpaceContext } from '../../services/repository.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { numericParam } from '../../utils/route-params.js';
 
 const folderUpdateSchema = z.object({
+  visibility: z.enum(['inherited', 'private', 'public']).optional(),
   parentId: z.union([z.number().int().positive(), z.null(), z.literal('')]).optional(),
   name: z.string().trim().min(1).max(120).optional(),
   icon: z.string().max(120).optional(),
@@ -25,14 +26,14 @@ const folderCreateSchema = folderUpdateSchema.extend({
 
 export async function folderRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/admin/folders', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
-    return sendOk(reply, await services.repo.listFolders(user.id));
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
+    return sendOk(reply, await services.repo.listFolders(context));
   });
 
   app.post('/api/admin/folders', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const body = folderCreateSchema.parse(request.body);
     const parentId = normalizeParentId(body.parentId);
     setAuditContext(request, {
@@ -40,32 +41,33 @@ export async function folderRoutes(app: FastifyInstance, services: AppServices) 
       resourceType: parentId ? 'folder' : 'notab',
       resourceLabel: String(body.name || '').trim() || null,
     });
-    await assertValidParent(services, user.id, 0, parentId);
-    const created = await services.repo.createFolder({ userId: user.id, parentId, name: body.name, icon: body.icon || '', description: body.description || '', sortOrder: Number(body.sortOrder || createSortOrder()), passwordHash: body.password ? await hashPassword(body.password) : null, passwordHint: body.passwordHint || '' });
+    await assertValidParent(services, context, 0, parentId);
+    const created = await services.repo.createFolder({ ...context, parentId, visibility: body.visibility, name: body.name, icon: body.icon || '', description: body.description || '', sortOrder: Number(body.sortOrder || createSortOrder()), passwordHash: body.password ? await hashPassword(body.password) : null, passwordHint: body.passwordHint || '' });
     setAuditContext(request, { resourceId: created.id, resourceLabel: created.name, details: { after: folderAuditSnapshot(created) } });
     return sendOk(reply, created);
   });
 
   app.put('/api/admin/folders/reorder', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const ids = uniqueNumericIds((request.body as any).ids);
-    await services.repo.reorderFolders(user.id, ids);
+    await services.repo.reorderFolders(context, ids);
     setAuditContext(request, { action: 'reorder', resourceType: 'folder', resourceId: ids.join(','), details: { ids } });
     return sendOk(reply, { ok: true });
   });
 
   app.post('/api/admin/folders/bulk-delete', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const ids = uniqueNumericIds((request.body as any).ids);
-    const folders = await services.repo.listFolders(user.id);
-    const links = await services.repo.listLinks(user.id);
+    const folders = await services.repo.listFolders(context);
+    const links = await services.repo.listLinks(context);
     const ownedIds = new Set(folders.map((folder) => folder.id));
-    const rootIds = ids.filter((id) => ownedIds.has(id));
+    if (ids.some((id) => !ownedIds.has(id))) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
+    const rootIds = ids;
     const affectedIds = collectFolderTreeIds(folders, rootIds);
     const before = folders.filter((folder) => affectedIds.has(folder.id)).map(folderAuditSnapshot);
-    await services.repo.deleteFolders(user.id, rootIds);
+    await services.repo.deleteFolders(context, rootIds);
     setAuditContext(request, { action: 'bulk_delete', resourceType: 'folder', resourceId: rootIds.join(','), details: { before } });
     return sendOk(reply, {
       deletedFolders: affectedIds.size,
@@ -74,22 +76,22 @@ export async function folderRoutes(app: FastifyInstance, services: AppServices) 
   });
 
   app.put('/api/admin/folders/:id', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const id = numericParam(request);
     const { password, parentId, ...fields } = folderUpdateSchema.parse(request.body);
     setAuditContext(request, { action: 'update', resourceType: 'folder', resourceId: id });
-    const current = await services.repo.getFolder(user.id, id);
+    const current = await services.repo.getFolder(context, id);
     if (!current) throw Object.assign(new Error('Folder not found'), { statusCode: 404 });
     const before = folderAuditSnapshot(current);
     const input: Partial<FolderRecord> = { ...fields };
     if (parentId !== undefined) input.parentId = normalizeParentId(parentId);
     if (password !== undefined) input.passwordHash = password ? await hashPassword(password) : null;
     if ('parentId' in input) {
-      await assertValidParent(services, user.id, id, input.parentId ?? null);
+      await assertValidParent(services, context, id, input.parentId ?? null);
       if ((current.parentId ?? null) !== input.parentId) input.sortOrder = createSortOrder();
     }
-    const updated = await services.repo.updateFolder(user.id, id, input);
+    const updated = await services.repo.updateFolder(context, id, input);
     setAuditContext(request, {
       resourceType: updated.parentId ? 'folder' : 'notab',
       resourceLabel: updated.name,
@@ -99,11 +101,11 @@ export async function folderRoutes(app: FastifyInstance, services: AppServices) 
   });
 
   app.delete('/api/admin/folders/:id', async (request, reply) => {
-    const user = await requireAuth(request, reply, services);
-    if (!user) return;
+    const context = await requireBookmarkSpace(request, reply, services);
+    if (!context) return;
     const id = numericParam(request);
-    const current = await services.repo.getFolder(user.id, id);
-    await services.repo.deleteFolder(user.id, id);
+    const current = await services.repo.getFolder(context, id);
+    await services.repo.deleteFolder(context, id);
     setAuditContext(request, {
       action: 'delete',
       resourceType: current?.parentId ? 'folder' : 'notab',
@@ -122,11 +124,11 @@ function normalizeParentId(value: unknown) {
   return parentId;
 }
 
-async function assertValidParent(services: AppServices, userId: number, folderId: number, parentId: number | null) {
+async function assertValidParent(services: AppServices, context: SpaceContext, folderId: number, parentId: number | null) {
   if (!parentId) return;
   if (parentId === folderId) throw Object.assign(new Error('Folder cannot be its own parent'), { statusCode: 400 });
 
-  const folders = await services.repo.listFolders(userId);
+  const folders = await services.repo.listFolders(context);
   let cursor = folders.find((folder) => folder.id === parentId);
   if (!cursor) throw Object.assign(new Error('Parent folder not found'), { statusCode: 400 });
 

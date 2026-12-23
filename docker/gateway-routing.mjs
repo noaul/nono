@@ -3,11 +3,6 @@ const nodeskPublicFiles = new Set(['/favicon.png', '/manifest.json']);
 const versionedAvatarPath = /^\/images\/avatar-[a-f0-9]{64}\.webp$/i;
 
 export function targetFor(url = '/', ports) {
-  const nomoneyPath = stripMountPath(url, '/nomoney');
-  if (nomoneyPath !== null) {
-    return { name: 'nomoney', port: ports.nomoney, path: nomoneyPath };
-  }
-
   if (url === '/nodesk' || url.startsWith('/nodesk/') || url.startsWith('/nodesk?')) {
     return { name: 'nodesk', port: ports.nodesk, path: url };
   }
@@ -30,27 +25,42 @@ export function isPublicInternalPath(url = '/') {
   } catch {
     return true;
   }
-  return ['/nomoney/api/internal', '/api/internal'].some(
-    prefix => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+  return pathname === '/api/internal' || pathname.startsWith('/api/internal/');
 }
 
-/**
- * Yumi (the VPS + domain manager that used to run as a second NoMoney process under /yumi) is
- * retired: domains moved back into NoMoney and VPS management was dropped. Old bookmarks keep
- * working: `/yumi/domains...` lands on the same NoMoney page (rest of path and query preserved),
- * every other `/yumi` URL — including `/yumi/api/...` — lands on the NoMoney home page.
- */
-export function retiredYumiRedirect(url = '/') {
-  const rest = stripMountPath(url, '/yumi');
-  if (rest === null) return null;
-  if (rest === '/domains' || rest.startsWith('/domains/') || rest.startsWith('/domains?')) {
-    return `/nomoney${rest}`;
+const retiredSites = new Map([
+  ['nomoney', { variable: 'RETIRED_NOMONEY_REDIRECT_URL', home: 'https://money.noaul.com/' }],
+  ['yumi', { variable: 'RETIRED_NOMONEY_REDIRECT_URL', home: 'https://money.noaul.com/' }],
+  ['nostar', { variable: 'RETIRED_NOSTAR_REDIRECT_URL', home: 'https://stars.noaul.com/' }],
+]);
+
+export function retiredRouteFor({ method, url = '/', headers = {} }, env = process.env) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.split('?', 1)[0]).toLowerCase();
+  } catch {
+    return { status: 404 };
   }
-  return '/nomoney/';
-}
+  const [root, section, ...rest] = pathname.split(/[\\/]+/).filter(Boolean);
+  if (root === 'api' && retiredSites.has(section)) return { status: 404 };
 
-const signedInApps = ['/nomoney', '/nostar', '/admin'];
+  const site = retiredSites.get(root);
+  if (!site) return null;
+
+  const acceptsHtml = String(headers.accept || '').split(',').some((range) => {
+    const [type, ...parameters] = range.trim().toLowerCase().split(';');
+    return type.trim() === 'text/html' && !parameters.some((param) => /^q\s*=\s*0(?:\.0*)?$/.test(param.trim()));
+  });
+  const destination = headers['sec-fetch-dest'];
+  if ((method === 'GET' || method === 'HEAD') && acceptsHtml &&
+      (!destination || destination === 'document' || destination === 'iframe') &&
+      !['api', 'internal', 'assets', 'static', 'fonts', 'images', '_next'].includes(section) &&
+      ![section, ...rest].some((segment) => segment?.includes('.')) &&
+      env[site.variable] === site.home) {
+    return { status: 302, location: site.home };
+  }
+  return { status: 404 };
+}
 
 /**
  * A page load of an app that needs NoNo sign-in, made without even a session cookie, goes straight
@@ -61,17 +71,10 @@ export function loginRedirectFor({ method = 'GET', url = '/', headers = {} } = {
   if (method !== 'GET' && method !== 'HEAD') return null;
   if (!String(headers.accept || '').includes('text/html')) return null;
   const pathname = url.split('?', 1)[0];
-  const app = signedInApps.find(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
-  if (!app || pathname.startsWith(`${app}/api/`) || pathname.startsWith(`${app}/assets/`)) return null;
+  if (pathname !== '/admin' && !pathname.startsWith('/admin/')) return null;
+  if (pathname.startsWith('/admin/api/') || pathname.startsWith('/admin/assets/')) return null;
   if (/(?:^|;\s*)nono_session=[^;]+/.test(String(headers.cookie || ''))) return null;
   return `/login?next=${encodeURIComponent(url)}`;
-}
-
-function stripMountPath(url, mountPath) {
-  if (url === mountPath) return '/';
-  if (url.startsWith(`${mountPath}?`)) return `/${url.slice(mountPath.length)}`;
-  if (url.startsWith(`${mountPath}/`)) return url.slice(mountPath.length) || '/';
-  return null;
 }
 
 export function isRetiredNodeskPath(url = '/') {

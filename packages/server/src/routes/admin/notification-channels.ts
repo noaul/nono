@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppServices } from '../../types.js';
-import { requireBrowserSession, requireInternalToken } from '../../plugins/auth.js';
+import { requireBrowserSession } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { numericParam } from '../../utils/route-params.js';
@@ -27,13 +27,6 @@ const updateSchema = z.object({
   minSeverity: z.enum(NOTIFICATION_SEVERITIES).optional(),
   linkDigest: z.boolean().optional(),
   config: z.record(z.string(), z.unknown()).optional(),
-});
-
-const relaySchema = z.object({
-  product: z.enum(['nomoney']),
-  subject: z.string().trim().min(1).max(300),
-  text: z.string().max(100_000),
-  severity: z.enum(NOTIFICATION_SEVERITIES).optional().default('warning'),
 });
 
 const MAX_CHANNELS_PER_USER = 20;
@@ -141,13 +134,5 @@ export async function notificationChannelRoutes(app: FastifyInstance, services: 
         updatedAt: item.updatedAt,
       })),
     });
-  });
-
-  // NoMoney hands its reminders to the administrator's channels here.
-  app.post('/api/internal/notifications/relay', async (request, reply) => {
-    if (!requireInternalToken(request, reply, services)) return;
-    const input = relaySchema.parse(request.body);
-    const results = await services.notificationDispatcher.relay(input.product, input);
-    return sendOk(reply, { results });
   });
 }

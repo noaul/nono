@@ -93,11 +93,11 @@ describe('AppearanceSettingsDrawer', () => {
     expect(wrapper.emitted('saved')).toHaveLength(1);
   });
 
-  it('keeps the admin jump inside the drawer and opens it in a new window', () => {
+  it('keeps the dashboard jump inside the drawer and opens it in a new window', () => {
     const wrapper = mount(AppearanceSettingsDrawer, { props: { open: true, site } });
     const link = wrapper.get('[data-testid="appearance-admin-link"]');
 
-    expect(link.attributes('href')).toBe('/admin');
+    expect(link.attributes('href')).toBe('/dashboard');
     expect(link.attributes('target')).toBe('_blank');
     expect(link.attributes('rel')).toBe('noreferrer');
   });

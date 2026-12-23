@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { acceptDeployment } from '../scripts/accept-deployment.mjs';
 
-test('checks all public routes and recursively verifies NoStar lazy chunks', async () => {
+test('checks retained public routes and verifies retired requests stay local', async () => {
   const baseUrl = 'http://127.0.0.1:8188';
   const responses = healthyResponses(baseUrl);
   const requested = [];
@@ -19,13 +19,11 @@ test('checks all public routes and recursively verifies NoStar lazy chunks', asy
     log: () => {},
   });
 
-  assert.equal(result.routes.length, 5);
-  assert.deepEqual(result.redirects.map(({ path, status }) => [path, status]), [['/yumi/', 308], ['/yumi/domains?edit=1', 308]]);
-  assert.equal(requested.includes(`${baseUrl}/yumi/api/readyz`), false);
+  assert.deepEqual(result.routes.map(({ path }) => path), ['/readyz', '/', '/login', '/nodesk']);
   assert.deepEqual(result.assets, [{ path: '/nodesk/images/nodesk-ambient-wallpaper.png', status: 200 }]);
-  assert.equal(result.nostarAssets.some((url) => url.includes('ReadmeModal-test.js')), true);
-  assert.equal(result.nostarAssets.some((url) => url.includes('RepositoryEditModal-test.js')), true);
-  assert.equal(requested.includes(`${baseUrl}/nostar/assets/RepositoriesView-test.js`), true);
+  assert.equal(result.retiredRoutes.length, 8);
+  assert.ok(result.retiredRoutes.every(({ status }) => status === 404));
+  assert.ok(requested.every((url) => url.startsWith(baseUrl)));
   assert.equal(requested.some((url) => url.includes('/clipper/')), false);
 });
 
@@ -36,14 +34,7 @@ test('fails acceptance when the Nodesk wallpaper is not an image', async () => {
       fetchImpl: async (url) => {
         const pathname = new URL(String(url)).pathname;
         if (pathname === '/nodesk/images/nodesk-ambient-wallpaper.png') return response('not an image', 'text/html');
-        if (pathname === '/nostar/') return response('<script type="module" src="/nostar/assets/index-test.js"></script>', 'text/html');
-        if (pathname === '/nostar/assets/index-test.js') {
-          return response('import("./RepositoriesView-test.js")', 'text/javascript');
-        }
-        if (pathname === '/nostar/assets/RepositoriesView-test.js') {
-          return response('import("./ReadmeModal-test.js"); import("./RepositoryEditModal-test.js")', 'text/javascript');
-        }
-        return response('export default {}', 'text/javascript');
+        return response('ok');
       },
       log: () => {},
     }),
@@ -92,16 +83,37 @@ test('fails acceptance when a required route is unavailable', async () => {
   );
 });
 
-test('fails acceptance when a retired Yumi URL no longer redirects to NoMoney', async () => {
+test('accepts a temporary homepage redirect without following it', async () => {
+  const baseUrl = 'http://127.0.0.1:8188';
+  const responses = healthyResponses(baseUrl);
+  const home = 'https://money.noaul.com/';
+  const route = '/nomoney/dashboard?probe=discard';
+  responses.set(baseUrl + route, new Response(null, {
+    status: 302, headers: { location: home, 'referrer-policy': 'no-referrer' },
+  }));
+  const result = await acceptDeployment({
+    baseUrl,
+    fetchImpl: async (url, options) => {
+      assert.ok(String(url).startsWith(baseUrl));
+      if (url === baseUrl + route) assert.equal(options.redirect, 'manual');
+      return responses.get(String(url)) || response('missing', 'text/plain', 404);
+    },
+    log: () => {},
+  });
+  assert.equal(result.retiredRoutes[0].location, home);
+});
+
+test('fails acceptance when a retired API responds successfully', async () => {
+  const baseUrl = 'http://127.0.0.1:8188';
+  const responses = healthyResponses(baseUrl);
+  responses.set(`${baseUrl}/api/nostar/repositories`, response('{}', 'application/json'));
   await assert.rejects(
     () => acceptDeployment({
-      baseUrl: 'http://127.0.0.1:8188',
-      fetchImpl: async (url) => (new URL(String(url)).pathname === '/yumi/'
-        ? response('<main>Yumi</main>', 'text/html')
-        : healthyResponses('http://127.0.0.1:8188').get(String(url)) || response('missing', 'text/plain', 404)),
+      baseUrl,
+      fetchImpl: async (url) => responses.get(String(url)) || response('missing', 'text/plain', 404),
       log: () => {},
     }),
-    /\/yumi\/ returned HTTP 200, expected 308 to \/nomoney\//,
+    /GET \/api\/nostar\/repositories returned unexpected HTTP 200/,
   );
 });
 
@@ -109,21 +121,10 @@ function healthyResponses(baseUrl) {
   return new Map([
     [`${baseUrl}/readyz`, response('{"ok":true}', 'application/json')],
     [`${baseUrl}/`, response('<main>Nono</main>', 'text/html')],
+    [`${baseUrl}/login`, response('<main>Login</main>', 'text/html')],
     [`${baseUrl}/nodesk`, response('<main>Nodesk</main>', 'text/html')],
     [`${baseUrl}/nodesk/images/nodesk-ambient-wallpaper.png`, pngResponse()],
-    [`${baseUrl}/nomoney/api/readyz`, response('{"ok":true}', 'application/json')],
-    [`${baseUrl}/yumi/`, redirect('/nomoney/')],
-    [`${baseUrl}/yumi/domains?edit=1`, redirect('/nomoney/domains?edit=1')],
-    [`${baseUrl}/nostar/`, response('<script type="module" src="/nostar/assets/index-test.js"></script>', 'text/html')],
-    [`${baseUrl}/nostar/assets/index-test.js`, response('import("./RepositoriesView-test.js")', 'text/javascript')],
-    [`${baseUrl}/nostar/assets/RepositoriesView-test.js`, response('import("./ReadmeModal-test.js"); import("./RepositoryEditModal-test.js")', 'text/javascript')],
-    [`${baseUrl}/nostar/assets/ReadmeModal-test.js`, response('export default {}', 'text/javascript')],
-    [`${baseUrl}/nostar/assets/RepositoryEditModal-test.js`, response('export default {}', 'text/javascript')],
   ]);
-}
-
-function redirect(location) {
-  return new Response(null, { status: 308, headers: { location } });
 }
 
 function response(body, contentType = 'text/plain', status = 200) {

@@ -88,17 +88,18 @@ describe('NotabsView admin workflow', () => {
     expect(wrapper.text()).not.toContain('请先在文件夹页面创建');
     await wrapper.get('[data-testid="add-notab-row"]').trigger('click');
     await wrapper.get('[data-testid="new-notab-name"]').setValue('生活');
+    await wrapper.get('[data-testid="new-notab-visibility"]').setValue('public');
     await wrapper.get('[data-testid="save-new-notab"]').trigger('click');
     await settle(wrapper);
 
     expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/folders', {
       method: 'POST',
-      body: JSON.stringify({ parentId: null, name: '生活', icon: '', description: '' }),
+      body: JSON.stringify({ parentId: null, name: '生活', icon: '', description: '', visibility: 'public' }),
     });
     expect(wrapper.get('[data-testid="notab-row-2"]').text()).toContain('生活');
   });
 
-  it('shows NoDesk and NoMoney entry management above the NoTab list and saves custom entries', async () => {
+  it('shows NoDesk and custom entry management above the NoTab list and saves custom entries', async () => {
     apiRequest
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -114,7 +115,7 @@ describe('NotabsView admin workflow', () => {
         localSearchFirst: true,
         settings: {
           portal: { enabled: true, label: 'NoDesk', url: '/nodesk', imageUrl: '', openInNewTab: false },
-          navigationEntries: [{ id: 'nomoney', label: 'NoMoney', url: '/nomoney', icon: 'wallet-cards', enabled: true, openInNewTab: false }],
+          navigationEntries: [{ id: 'docs', label: 'Docs', url: '/docs', icon: 'link', enabled: true, openInNewTab: false }],
         },
       })
       .mockResolvedValueOnce({ ok: true });
@@ -124,7 +125,7 @@ describe('NotabsView admin workflow', () => {
 
     const entrySection = wrapper.get('[data-testid="entry-management"]');
     expect(entrySection.text()).toContain('NoDesk');
-    expect((entrySection.findAll('input')[3].element as HTMLInputElement).value).toBe('NoMoney');
+    expect((entrySection.findAll('input')[3].element as HTMLInputElement).value).toBe('Docs');
     expect(entrySection.element.compareDocumentPosition(wrapper.get('[data-testid="notab-management"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await wrapper.get('[data-testid="add-navigation-entry"]').trigger('click');
@@ -162,7 +163,10 @@ describe('NotabsView admin workflow', () => {
       .mockResolvedValueOnce({
         settings: {
           portal: { enabled: true, label: 'NoDesk', url: '/nodesk', imageUrl: '', openInNewTab: false },
-          navigationEntries: [{ id: 'nomoney', label: 'NoMoney', url: '/nomoney', icon: 'wallet-cards', enabled: true, openInNewTab: false }],
+          navigationEntries: [
+            { id: 'docs', label: 'Docs', url: '/docs', icon: 'link', enabled: true, openInNewTab: false },
+            { id: 'status', label: 'Status', url: '/status', icon: 'activity', enabled: true, openInNewTab: false },
+          ],
         },
       });
 
@@ -200,6 +204,30 @@ describe('NotabsView admin workflow', () => {
     });
     expect(wrapper.get('[data-testid="notab-row-1"]').text()).toContain('研究');
     expect(wrapper.find('[data-testid="notab-name-1"]').exists()).toBe(false);
+  });
+
+  it('updates a NoTab visibility inline so public spaces can expose top-level categories', async () => {
+    apiRequest
+      .mockResolvedValueOnce([
+        { id: 1, userId: 1, name: '工作', parentId: null, visibility: 'inherited', sortOrder: 100 },
+      ])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ settings: {} })
+      .mockResolvedValueOnce({ id: 1, userId: 1, name: '工作', parentId: null, visibility: 'public', sortOrder: 100 });
+
+    const wrapper = mountNotabsView();
+    await settle(wrapper);
+
+    const select = wrapper.get('[data-testid="notab-visibility-1"]');
+    expect((select.element as HTMLSelectElement).value).toBe('inherited');
+    await select.setValue('public');
+    await settle(wrapper);
+
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/admin/folders/1', {
+      method: 'PUT',
+      body: JSON.stringify({ visibility: 'public' }),
+    });
+    expect((wrapper.get('[data-testid="notab-visibility-1"]').element as HTMLSelectElement).value).toBe('public');
   });
 
   it('keeps drag ordering local until the user saves top-level ids', async () => {

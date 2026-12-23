@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { ArrowLeft } from '@lucide/vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useI18n } from '@/composables/useI18n';
+import { validateAccountAddress } from '@/utils/address';
 
 const { t } = useI18n();
 
@@ -12,16 +13,49 @@ const router = useRouter();
 const form = reactive({ username: '', email: '', displayName: '', password: '' });
 const error = ref('');
 const message = ref('');
+const submitting = ref(false);
+
+const trimmedUsername = computed(() => form.username.trim());
+const addressStatus = computed(() => validateAccountAddress(form.username));
+const addressPreview = computed(() => {
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const path = `/${trimmedUsername.value || 'your-name'}`;
+  return origin ? `${origin}${path}` : path;
+});
+const canSubmit = computed(() => (
+  auth.registrationOpen
+  && !submitting.value
+  && addressStatus.value === 'ok'
+  && Boolean(form.email.trim())
+  && Boolean(form.password)
+));
 
 async function submit() {
+  if (!auth.registrationOpen || submitting.value) return;
   error.value = '';
   message.value = '';
+  if (addressStatus.value === 'reserved') {
+    error.value = t('auth.addressReserved');
+    return;
+  }
+  if (addressStatus.value !== 'ok') {
+    error.value = t('auth.addressInvalid');
+    return;
+  }
+  submitting.value = true;
   try {
-    await auth.register(form);
+    await auth.register({
+      username: trimmedUsername.value,
+      email: form.email.trim(),
+      displayName: form.displayName.trim() || undefined,
+      password: form.password,
+    });
     message.value = t('auth.registerOk');
     await router.push('/login');
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('auth.registerFailed');
+  } finally {
+    submitting.value = false;
   }
 }
 </script>
@@ -49,13 +83,55 @@ async function submit() {
         <h1>{{ t('auth.registerTitle') }}</h1>
         <p class="auth-subtitle">{{ t('auth.registerSubtitle') }}</p>
       </header>
-      <p v-if="error" class="error">{{ error }}</p>
-      <p v-if="message" class="notice">{{ message }}</p>
-      <div class="field"><label>{{ t('auth.username') }}</label><input v-model="form.username" /></div>
-      <div class="field"><label>{{ t('auth.email') }}</label><input v-model="form.email" type="email" /></div>
-      <div class="field"><label>{{ t('auth.displayName') }}</label><input v-model="form.displayName" /></div>
-      <div class="field"><label>{{ t('auth.password') }}</label><input v-model="form.password" type="password" autocomplete="new-password" /></div>
-      <button class="button" type="submit">{{ t('auth.register') }}</button>
+
+      <div v-if="!auth.registrationOpen" class="notice" data-testid="registration-closed" role="status">
+        <strong>{{ t('auth.registrationClosed') }}</strong>
+        <p class="closed-hint">{{ t('auth.registrationClosedHint') }}</p>
+      </div>
+
+      <template v-else>
+        <p v-if="error" class="error">{{ error }}</p>
+        <p v-if="message" class="notice">{{ message }}</p>
+        <div class="field">
+          <label for="register-username">{{ t('auth.username') }}</label>
+          <input
+            id="register-username"
+            v-model="form.username"
+            data-testid="register-username"
+            autocomplete="username"
+            spellcheck="false"
+            maxlength="40"
+            required
+          />
+          <small class="register-hint" data-testid="address-preview">
+            {{ t('auth.addressPreview', { path: addressPreview }) }}
+          </small>
+          <small v-if="addressStatus === 'reserved'" class="register-error" data-testid="address-error">
+            {{ t('auth.addressReserved') }}
+          </small>
+          <small v-else-if="addressStatus === 'invalid'" class="register-error" data-testid="address-error">
+            {{ t('auth.addressInvalid') }}
+          </small>
+          <small v-else class="register-hint">{{ t('auth.addressRule') }}</small>
+        </div>
+        <div class="field">
+          <label for="register-email">{{ t('auth.email') }}</label>
+          <input id="register-email" v-model="form.email" data-testid="register-email" type="email" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="register-display-name">{{ t('auth.displayName') }}</label>
+          <input id="register-display-name" v-model="form.displayName" data-testid="register-display-name" maxlength="80" />
+        </div>
+        <div class="field">
+          <label for="register-password">{{ t('auth.password') }}</label>
+          <input id="register-password" v-model="form.password" data-testid="register-password" type="password" autocomplete="new-password" required />
+          <small class="register-hint">{{ t('auth.passwordRule') }}</small>
+        </div>
+        <button class="button" data-testid="register-submit" type="submit" :disabled="!canSubmit">
+          {{ t('auth.register') }}
+        </button>
+      </template>
+
       <footer class="auth-footer">
         <a class="auth-footer-link" href="/"><ArrowLeft :size="14" /> {{ t('auth.backHome') }}</a>
         <RouterLink class="auth-footer-link" to="/login">{{ t('auth.backToSignIn') }}</RouterLink>
@@ -63,3 +139,21 @@ async function submit() {
     </form>
   </main>
 </template>
+
+<style scoped>
+.register-hint {
+  color: var(--ui-text-subtle);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.register-error {
+  color: var(--ui-danger);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.closed-hint {
+  margin: 4px 0 0;
+}
+</style>

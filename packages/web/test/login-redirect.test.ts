@@ -3,22 +3,20 @@ import { requiresDocumentNavigation, resolveInternalRedirect } from '@/utils/red
 
 describe('login redirect', () => {
   it('returns to an internal application path after login', () => {
-    expect(resolveInternalRedirect('/nostar', '/admin')).toBe('/nostar');
-    expect(resolveInternalRedirect('/admin/llm?tab=nostar', '/admin')).toBe('/admin/llm?tab=nostar');
+    expect(resolveInternalRedirect('/dashboard/links', '/dashboard')).toBe('/dashboard/links');
+    expect(resolveInternalRedirect('/admin/users?status=active', '/dashboard')).toBe('/admin/users?status=active');
   });
 
   it('rejects external and protocol-relative redirects', () => {
-    expect(resolveInternalRedirect('https://example.com', '/admin')).toBe('/admin');
-    expect(resolveInternalRedirect('//example.com', '/admin')).toBe('/admin');
-    expect(resolveInternalRedirect('/\\example.com', '/admin')).toBe('/admin');
+    expect(resolveInternalRedirect('https://example.com', '/dashboard')).toBe('/dashboard');
+    expect(resolveInternalRedirect('//example.com', '/dashboard')).toBe('/dashboard');
+    expect(resolveInternalRedirect('/\\example.com', '/dashboard')).toBe('/dashboard');
   });
 
   it('uses a document navigation for applications mounted outside the Vue router', () => {
-    expect(requiresDocumentNavigation('/nostar/')).toBe(true);
-    expect(requiresDocumentNavigation('/nomoney/settings')).toBe(true);
-    // Retired, but the gateway (not the SPA) must see it to redirect it to NoMoney.
-    expect(requiresDocumentNavigation('/yumi/dashboard')).toBe(true);
     expect(requiresDocumentNavigation('/nodesk')).toBe(true);
-    expect(requiresDocumentNavigation('/admin/llm')).toBe(false);
+    expect(requiresDocumentNavigation('/nodesk/')).toBe(true);
+    expect(requiresDocumentNavigation('/dashboard/account')).toBe(false);
+    expect(requiresDocumentNavigation('/admin/users')).toBe(false);
   });
 });

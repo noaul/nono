@@ -2,12 +2,20 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runCli } from './run-cli.mjs';
 
-const REQUIRED_ROUTES = ['/readyz', '/', '/nodesk', '/nomoney/api/readyz', '/nostar/'];
-// Yumi is retired; its old URLs must keep landing in NoMoney.
-const REQUIRED_REDIRECTS = [['/yumi/', '/nomoney/'], ['/yumi/domains?edit=1', '/nomoney/domains?edit=1']];
+const REQUIRED_ROUTES = ['/readyz', '/', '/login', '/nodesk'];
 const REQUIRED_ASSETS = ['/nodesk/images/nodesk-ambient-wallpaper.png'];
-const REQUIRED_NOSTAR_CHUNKS = ['RepositoriesView-', 'ReadmeModal-', 'RepositoryEditModal-'];
-
+const RETIRED_PAGES = [
+  ['/nomoney/dashboard?probe=discard', 'https://money.noaul.com/'],
+  ['/nostar/?probe=discard', 'https://stars.noaul.com/'],
+  ['/yumi/domains?probe=discard', 'https://money.noaul.com/'],
+];
+const RETIRED_REQUESTS = [
+  ['GET', '/nomoney/api/readyz'],
+  ['GET', '/api/nostar/repositories'],
+  ['GET', '/yumi/api/internal/status'],
+  ['GET', '/nostar/assets/index.js'],
+  ['POST', '/nomoney/'],
+];
 export async function acceptDeployment({
   baseUrl = 'http://127.0.0.1:8188',
   fetchImpl = fetch,
@@ -42,85 +50,34 @@ export async function acceptDeployment({
     log(`accepted ${assetPath} (${response.status})`);
   }
 
-  const nostarUrl = `${normalizedBaseUrl}/nostar/`;
-  const htmlResponse = await fetchImpl(nostarUrl, { headers, redirect: 'follow', signal: AbortSignal.timeout(30_000) });
-  if (!htmlResponse.ok) throw new Error(`/nostar/ returned HTTP ${htmlResponse.status}`);
-  const html = await htmlResponse.text();
-  const entrySources = extractScriptSources(html).map((source) => new URL(source, nostarUrl).toString());
-  if (entrySources.length === 0) throw new Error('NoStar HTML did not contain a JavaScript entry');
-
-  const nostarAssets = await crawlJavaScriptAssets(entrySources, normalizedBaseUrl, fetchImpl, log, headers);
-  for (const requiredChunk of REQUIRED_NOSTAR_CHUNKS) {
-    if (!nostarAssets.some((url) => path.basename(new URL(url).pathname).includes(requiredChunk))) {
-      throw new Error(`NoStar lazy chunk was not reachable: ${requiredChunk}`);
+  const retiredRoutes = [];
+  for (const [method, routePath, expectedHome] of [
+    ...RETIRED_PAGES.map(([routePath, home]) => ['GET', routePath, home]),
+    ...RETIRED_REQUESTS,
+  ]) {
+    const response = await fetchImpl(`${normalizedBaseUrl}${routePath}`, {
+      method,
+      headers: { ...headers, accept: 'text/html' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(30_000),
+    });
+    const location = response.headers.get('location');
+    const blocked = response.status === 404 && !location;
+    const redirected = expectedHome && response.status === 302 && location === expectedHome &&
+      response.headers.get('referrer-policy') === 'no-referrer';
+    if (!blocked && !redirected) {
+      throw new Error(`${method} ${routePath} returned unexpected HTTP ${response.status}`);
     }
+    retiredRoutes.push({ path: routePath, method, status: response.status, location });
+    log(`accepted ${method} ${routePath} (${response.status})`);
   }
 
-  const redirects = [];
-  for (const [routePath, expected] of REQUIRED_REDIRECTS) {
-    const url = `${normalizedBaseUrl}${routePath}`;
-    const response = await fetchImpl(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
-    const location = response.headers.get('location') || '';
-    const target = location ? new URL(location, url).toString() : '';
-    if (response.status !== 308 || target !== `${normalizedBaseUrl}${expected}`) {
-      throw new Error(`${routePath} returned HTTP ${response.status}${location ? ` to ${location}` : ''}, expected 308 to ${expected}`);
-    }
-    redirects.push({ path: routePath, status: response.status, location });
-    log(`accepted ${routePath} (${response.status} -> ${location})`);
-  }
-
-  return { routes, redirects, assets, nostarAssets };
-}
-
-export function extractScriptSources(html) {
-  return [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["'][^>]*>/gi)]
-    .map((match) => match[1]);
+  return { routes, assets, retiredRoutes };
 }
 
 function hasPngSignature(bytes) {
   const expected = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   return bytes.length >= expected.length && expected.every((byte, index) => bytes[index] === byte);
-}
-
-async function crawlJavaScriptAssets(entryUrls, baseUrl, fetchImpl, log, headers = {}, prefix = '/nostar/') {
-  const queue = entryUrls.map((url) => ({ url, entry: true }));
-  const visited = new Set();
-  const expectedOrigin = new URL(baseUrl).origin;
-
-  while (queue.length > 0) {
-    const next = queue.shift();
-    if (!next || visited.has(next.url)) continue;
-    const { url, entry } = next;
-    if (visited.size >= 200) throw new Error(`${prefix} asset graph exceeded 200 JavaScript files`);
-
-    const parsed = new URL(url);
-    if (parsed.origin !== expectedOrigin || !parsed.pathname.startsWith(prefix)) continue;
-    const response = await fetchImpl(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`${parsed.pathname} returned HTTP ${response.status}`);
-    const source = await response.text();
-    visited.add(url);
-    log(`accepted ${parsed.pathname} (${response.status})`);
-
-    const specifiers = extractJavaScriptSpecifiers(source)
-      .filter((specifier) => !entry || isDefaultRouteDependency(specifier));
-    for (const specifier of specifiers) {
-      const resolved = new URL(specifier, url);
-      if (resolved.origin === expectedOrigin && resolved.pathname.startsWith(prefix) && !visited.has(resolved.toString())) {
-        queue.push({ url: resolved.toString(), entry: false });
-      }
-    }
-  }
-
-  return [...visited];
-}
-
-function isDefaultRouteDependency(specifier) {
-  return !/(?:LoginScreen|GistView|ReleaseTimeline|ForkTimeline|DiscoveryView|SettingsPanel)-/.test(specifier);
-}
-
-function extractJavaScriptSpecifiers(source) {
-  return [...source.matchAll(/["'`](\.\.?\/[^"'`]+\.js(?:\?[^"'`]*)?|\/nostar\/[^"'`]+\.js(?:\?[^"'`]*)?)["'`]/g)]
-    .map((match) => match[1]);
 }
 
 function parseCliArgs(argv) {
@@ -135,6 +92,6 @@ function parseCliArgs(argv) {
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   process.exitCode = await runCli(
     () => acceptDeployment(parseCliArgs(process.argv.slice(2))),
-    { onSuccess: (result) => console.log(`deployment accepted: ${result.routes.length} routes, ${result.assets.length} required assets, ${result.nostarAssets.length} NoStar assets`) },
+    { onSuccess: (result) => console.log(`deployment accepted: ${result.routes.length} routes, ${result.assets.length} required assets, ${result.retiredRoutes.length} retired-route checks`) },
   );
 }

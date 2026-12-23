@@ -52,6 +52,6 @@ describe('retired clipping functionality', () => {
     }
     const service = createBackupCenterService({ repo: new MemoryRepository(false), encryptionKey: '1'.repeat(64), adapters: modules });
     const backup = await service.createLocalBackup(1, 'all');
-    expect(Object.keys(JSON.parse(backup.body.toString()).modules)).toEqual(['nono', 'nodesk', 'nostar', 'nomoney']);
+    expect(Object.keys(JSON.parse(backup.body.toString()).modules)).toEqual(['nono', 'nodesk']);
   });
 });

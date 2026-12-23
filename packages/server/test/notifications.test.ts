@@ -93,7 +93,6 @@ describe('notification routes', () => {
       nodeskReader: async () => ({
         calendarEvents: [{ id: 'private', date: '2026-08-29', time: '09:00', title: 'Private review', note: 'Secret note' }],
       }),
-      noMoneyReader: async () => [],
       backupService: { list: async () => [] },
       now: () => new Date('2026-08-29T08:00:00.000Z'),
       timeZone: 'UTC',
@@ -118,7 +117,7 @@ describe('notification routes', () => {
 
     const responses = await Promise.all([
       app.inject({ method: 'POST', url: '/api/admin/notifications/mark-all-read', headers }),
-      app.inject({ method: 'PUT', url: '/api/admin/notifications/nostar%3Aabc/read', headers, payload: { read: true } }),
+      app.inject({ method: 'PUT', url: '/api/admin/notifications/links%3Aabc/read', headers, payload: { read: true } }),
       app.inject({ method: 'DELETE', url: '/api/admin/notifications/links%3Aabc', headers }),
     ]);
 
@@ -144,12 +143,12 @@ describe('notification routes', () => {
   it('passes validated source filters to list and mark-all operations', async () => {
     const list = await app.inject({
       method: 'GET',
-      url: '/api/admin/notifications?limit=100&sources=nodesk%2Cnomoney%2Cnostar',
+      url: '/api/admin/notifications?limit=100&sources=nodesk%2Clinks%2Cbackup',
       headers: { cookie },
     });
     const markAll = await app.inject({
       method: 'POST',
-      url: '/api/admin/notifications/mark-all-read?sources=nodesk%2Cnomoney%2Cnostar',
+      url: '/api/admin/notifications/mark-all-read?sources=nodesk%2Clinks%2Cbackup',
       headers: { cookie },
     });
 
@@ -158,17 +157,17 @@ describe('notification routes', () => {
     expect(notificationService.list).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), {
       limit: 100,
       locale: 'zh',
-      sources: ['nodesk', 'nomoney', 'nostar'],
+      sources: ['nodesk', 'links', 'backup'],
     });
     expect(notificationService.markAllRead).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), {
-      sources: ['nodesk', 'nomoney', 'nostar'],
+      sources: ['nodesk', 'links', 'backup'],
     });
   });
 
   it('marks one or all current notifications as read', async () => {
     const one = await app.inject({
       method: 'PUT',
-      url: '/api/admin/notifications/nostar%3Aabc/read',
+      url: '/api/admin/notifications/links%3Aabc/read',
       headers: { cookie },
       payload: { read: true },
     });
@@ -180,7 +179,7 @@ describe('notification routes', () => {
 
     expect(one.statusCode).toBe(200);
     expect(all.statusCode).toBe(200);
-    expect(notificationService.markRead).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 'nostar:abc', true);
+    expect(notificationService.markRead).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 'links:abc', true);
     expect(notificationService.markAllRead).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
     expect(all.json().data.updated).toBe(2);
   });
