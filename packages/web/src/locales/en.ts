@@ -576,6 +576,9 @@ export const en: Messages = {
     weekday6: 'Saturday',
   },
   tokens: {
+    enableSpaces: 'Enable all spaces',
+    confirmSpaces: 'Allow “{name}” to use its existing permissions in all current and future spaces?',
+    spacesEnabled: 'All spaces enabled. Reopen the extension to switch spaces.',
     copyHeader: 'Copy header',
     copyFailed: 'Copy failed. Select and copy the token manually.',
     lastUsed: 'Last used {date}',

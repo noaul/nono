@@ -812,10 +812,10 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     async touchToken(id) {
       await prisma.apiToken.updateMany({ where: { id }, data: { lastUsedAt: new Date() } });
     },
-    async updateTokenScopes(userId, id, scopes) {
+    async updateTokenAccess(userId, id, input) {
       // updateMany rather than update: it scopes by userId in the same statement, so another user's
       // token id cannot be reached.
-      const updated = await prisma.apiToken.updateMany({ where: { userId, id }, data: { scopes } });
+      const updated = await prisma.apiToken.updateMany({ where: { userId, id }, data: { scopes: input.scopes, allSpaces: input.allSpaces } });
       if (updated.count === 0) return null;
       return (await prisma.apiToken.findFirst({ where: { userId, id } })) as any;
     },

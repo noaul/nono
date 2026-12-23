@@ -17,6 +17,12 @@
             <span data-i18n="quickBookmark">快速收藏</span>
           </div>
         </div>
+        <div id="spaceField" class="space-row hidden">
+          <label for="spaceSelect" data-i18n="space">空间</label>
+          <select id="spaceSelect"></select>
+          <span id="boundSpace" class="hidden"></span>
+          <a id="enableSpaces" class="hidden" target="_blank" rel="noopener noreferrer" data-i18n="enableSpaces">启用所有空间</a>
+        </div>
         <button id="settingsButton" class="icon-button" type="button" data-i18n-title="connectionSettings" data-i18n-aria="connectionSettings" title="连接设置" aria-label="连接设置">
           <svg class="icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>
         </button>
@@ -73,7 +79,6 @@
           <div class="page-copy">
             <p id="pageDomain" class="page-domain" data-i18n="readingPage">读取当前网页...</p>
             <h1 id="pageTitle" data-i18n="readyToSave">准备收藏</h1>
-            <p id="boundSpace" class="page-domain hidden"></p>
           </div>
         </section>
 
@@ -87,7 +92,6 @@
               </div>
             </div>
 
-            <label id="spaceField" class="hidden"><span data-i18n="space">空间</span><select id="spaceSelect"></select></label>
             <div class="destination field-grid">
               <label>NoTab<select id="categorySelect"></select></label>
               <label><span data-i18n="folder">文件夹</span><select id="folderSelect"></select></label>
@@ -133,7 +137,7 @@
           <a href="https://github.com/noaul/nono" target="_blank" rel="noreferrer">GitHub · noaul/nono</a>
         </div>
         <a class="issue-link" href="https://github.com/noaul/nono/issues" target="_blank" rel="noreferrer" data-i18n="feedback">反馈</a>
-        <span id="versionLabel" class="version-label">v0.7.0</span>
+        <span id="versionLabel" class="version-label">v0.7.1</span>
       </footer>
     </main>
     <script type="module" src="popup.js"></script>

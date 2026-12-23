@@ -578,6 +578,9 @@ export const zh = {
     weekday6: '周六',
   },
   tokens: {
+    enableSpaces: '启用所有空间',
+    confirmSpaces: '允许「{name}」按现有权限访问所有空间，包括以后新增的空间？',
+    spacesEnabled: '已启用所有空间，重新打开插件即可切换。',
     copyHeader: '复制请求头',
     copyFailed: '复制失败，请手动复制 Token',
     lastUsed: '最后使用 {date}',

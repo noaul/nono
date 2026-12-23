@@ -74,6 +74,7 @@ const sessions = ref<SessionItem[]>([]);
 const isLoadingSecurity = ref(true);
 const isAddingPasskey = ref(false);
 const tokens = ref<ApiToken[]>([]);
+const linkedTokenId = Number(new URLSearchParams(location.search).get('extensionToken'));
 const tokenForm = reactive({ name: 'Chrome extension', scopeProfile: 'extension' as 'extension' | 'full', expiryDays: '' });
 const isCreatingToken = ref(false);
 const createdToken = ref('');
@@ -98,7 +99,9 @@ function spaceNameById(spaceId: number) {
 
 async function loadTokens() {
   try {
-    tokens.value = await apiRequest<ApiToken[]>('/api/admin/tokens');
+    const items = await apiRequest<ApiToken[]>('/api/admin/tokens');
+    const linked = items.find(item => item.id === linkedTokenId);
+    tokens.value = linked ? [linked, ...items.filter(item => item !== linked)] : items;
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('tokens.loadFailed');
   }
@@ -148,6 +151,22 @@ function closeTokenDialog() {
   tokenDialogOpen.value = false;
   createdToken.value = '';
   tokenCopied.value = '';
+}
+
+async function enableAllSpaces(token: ApiToken) {
+  if (!await confirmApi.confirm({
+    title: t('tokens.enableSpaces'), message: t('tokens.confirmSpaces', { name: token.name }),
+    confirmText: t('tokens.enableSpaces'),
+  })) return;
+  try {
+    const updated = await apiRequest<ApiToken>(`/api/admin/tokens/${token.id}`, {
+      method: 'PATCH', body: jsonBody({ allSpaces: true }),
+    });
+    tokens.value = tokens.value.map(item => item.id === token.id ? updated : item);
+    message.value = t('tokens.spacesEnabled');
+  } catch (event) {
+    error.value = event instanceof Error ? event.message : t('tokens.loadFailed');
+  }
 }
 
 async function removeToken(token: ApiToken) {
@@ -389,13 +408,15 @@ onMounted(() => {
         </form>
         <EmptyState v-if="!tokens.length" :title="t('tokens.emptyTitle')" description="" />
         <div v-else class="token-list">
-          <article v-for="token in tokens" :key="token.id" class="token-row">
+          <article v-for="token in tokens" :key="token.id" class="token-row" :class="{ highlighted: token.id === linkedTokenId }">
             <span class="security-row-icon"><KeyRound :size="17" /></span>
             <div class="security-row-main">
               <strong>{{ token.name }}</strong>
               <small>{{ token.token }}<template v-if="token.allSpaces"> · {{ t('account.allSpaces') }}</template><template v-else-if="token.spaceId"> · {{ spaceNameById(token.spaceId) }}</template> · {{ token.scopes.includes('*') ? t('tokens.scopeFull') : t('tokens.scopeExtension') }} · {{ token.expiresAt ? formatDate(token.expiresAt) : t('tokens.never') }} · <span data-testid="token-last-used">{{ token.lastUsedAt ? t('tokens.lastUsed', { date: formatDate(token.lastUsedAt) }) : t('tokens.neverUsed') }}</span></small>
             </div>
-            <button class="icon-button danger" type="button" :title="t('tokens.revoke')" :aria-label="t('tokens.revoke')" @click="removeToken(token)"><Trash2 :size="16" /></button>
+            <button v-if="!token.allSpaces && token.spaceId" class="button secondary compact enable-spaces"
+              type="button" @click="enableAllSpaces(token)">{{ t('tokens.enableSpaces') }}</button>
+            <button class="icon-button danger revoke-token" type="button" :title="t('tokens.revoke')" :aria-label="t('tokens.revoke')" @click="removeToken(token)"><Trash2 :size="16" /></button>
           </article>
         </div>
       </section>
@@ -571,6 +592,10 @@ onMounted(() => {
   min-height: 58px;
   padding: 9px 11px;
 }
+
+.token-row.highlighted { background: color-mix(in srgb, var(--admin-accent) 9%, var(--admin-surface-elevated)); }
+.token-row .enable-spaces { grid-column: 2; justify-self: start; }
+.token-row .revoke-token { grid-column: 3; grid-row: 1; }
 
 .token-row + .token-row {
   border-top: 1px solid var(--admin-border);

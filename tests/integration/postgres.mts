@@ -392,7 +392,10 @@ try {
       const guestNav = await app.inject({ url: '/api/navigation/owner?space=2', headers: { cookie: guestCookie } });
       assert.equal(guestNav.json().data.folders[0].links[0].id, work.id);
       assert.equal((await select(second.id, { visibility: 'private' })).statusCode, 200);
-      const extension = await app.inject({ method: 'POST', url: '/api/admin/tokens', headers, payload: { name: 'Extension', allSpaces: true } });
+      const extension = await app.inject({ method: 'POST', url: '/api/admin/tokens', headers, payload: { name: 'Extension' } });
+      const enabled = await app.inject({ method: 'PATCH', url: '/api/admin/tokens/' + extension.json().data.id, headers, payload: { allSpaces: true } });
+      assert.equal(enabled.json().data.allSpaces, true);
+      assert.deepEqual(enabled.json().data.scopes, extension.json().data.scopes);
       const multi = { ...scoped, cookie: '', authorization: 'Bearer ' + extension.json().data.token };
       assert.equal((await app.inject({ url: '/api/admin/links', headers: multi })).json().data[0].id, work.id);
       assert.equal((await select(second.id, { makeDefault: true })).statusCode, 200);

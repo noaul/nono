@@ -491,7 +491,7 @@ export interface Repository {
   touchToken(id: number): Promise<void>;
   // Amends scopes in place. The stored secret is untouched, so a token with amended scopes does
   // not have to be reissued and reconfigured in the extension.
-  updateTokenScopes(userId: number, id: number, scopes: string[]): Promise<ApiTokenRecord | null>;
+  updateTokenAccess(userId: number, id: number, input: { scopes?: string[]; allSpaces?: true }): Promise<ApiTokenRecord | null>;
   deleteToken(userId: number, id: number): Promise<void>;
   createSession(userId: number, input: { userAgent?: string | null; ipAddress?: string | null; expiresAt: Date; method?: LoginMethod }): Promise<CreatedAuthSessionRecord>;
   findSession(token: string): Promise<(AuthSessionRecord & { user: UserRecord }) | null>;
@@ -1373,10 +1373,11 @@ export class MemoryRepository implements Repository {
     if (record) record.lastUsedAt = new Date();
   }
 
-  async updateTokenScopes(userId: number, id: number, scopes: string[]) {
+  async updateTokenAccess(userId: number, id: number, input: { scopes?: string[]; allSpaces?: true }) {
     const record = this.tokens.find((token) => token.userId === userId && token.id === id);
     if (!record) return null;
-    record.scopes = scopes;
+    if (input.scopes) record.scopes = input.scopes;
+    if (input.allSpaces) record.allSpaces = true;
     return record;
   }
 

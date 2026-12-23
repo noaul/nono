@@ -26,7 +26,7 @@ describe('popup save', () => {
     };
     const fetch = vi.fn(async (url, init = {}) => {
       if (url.endsWith('/api/auth/session')) return ok({ user: { username: 'me' } });
-      if (url.endsWith('/api/admin/tokens/current')) return ok({ expiresAt: null, spaceId: 7 });
+      if (url.endsWith('/api/admin/tokens/current')) return ok({ id: 37, expiresAt: null, spaceId: 7 });
       if (url.endsWith('/api/admin/folders')) return ok([{ id: 1, name: 'Inbox' }]);
       if (url.endsWith('/api/admin/links') && init.method === 'GET') return ok([]);
       if (url.endsWith('/api/admin/links')) return ok({ id: 9, name: 'NoNo', url: storeTab.url });
@@ -38,6 +38,8 @@ describe('popup save', () => {
     await import('../popup/popup.js');
     await vi.waitFor(() => expect(document.querySelector('#folderSelect').value).toBe('1'));
     expect(document.querySelector('#boundSpace').textContent).toBe('Bound space #7');
+    expect(document.querySelector('#spaceField').classList.contains('hidden')).toBe(false);
+    expect(document.querySelector('#enableSpaces').href).toBe('https://nono.example/dashboard/account?extensionToken=37#extension');
     expect(chrome.scripting.executeScript).toHaveBeenCalled();
 
     document.querySelector('#saveBookmark').click();
@@ -78,6 +80,10 @@ describe('popup save', () => {
     await vi.waitFor(() => expect(document.querySelector('#duplicateMessage').textContent).toContain('Previous'));
     const picker = document.querySelector('#spaceSelect');
     expect(picker.options).toHaveLength(2);
+    document.querySelector('#settingsButton').click();
+    expect(picker.closest('.hidden')).toBeNull();
+    expect(document.querySelector('#enableSpaces').hasAttribute('href')).toBe(false);
+    document.querySelector('#closeSettings').click();
     picker.value = '2';
     picker.dispatchEvent(new Event('change'));
     await vi.waitFor(() => expect(document.querySelector('#folderSelect').value).toBe('inbox'));

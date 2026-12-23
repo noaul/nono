@@ -15,9 +15,10 @@ const tokenSchema = z.object({
   scopes: z.array(z.enum(API_TOKEN_SCOPES)).min(1).max(API_TOKEN_SCOPES.length).optional(),
 });
 
-const scopeUpdateSchema = z.object({
-  scopes: z.array(z.enum(API_TOKEN_SCOPES)).min(1).max(API_TOKEN_SCOPES.length),
-});
+const scopeUpdateSchema = z.strictObject({
+  allSpaces: z.literal(true).optional(),
+  scopes: z.array(z.enum(API_TOKEN_SCOPES)).min(1).max(API_TOKEN_SCOPES.length).optional(),
+}).refine(input => input.scopes !== undefined || input.allSpaces === true);
 
 export async function tokenRoutes(app: FastifyInstance, services: AppServices) {
   app.get('/api/admin/tokens', async (request, reply) => {
@@ -96,14 +97,18 @@ export async function tokenRoutes(app: FastifyInstance, services: AppServices) {
     const id = numericParam(request);
     const input = scopeUpdateSchema.parse(request.body);
     const before = (await services.repo.listTokens(user.id)).find((token) => token.id === id);
-    const updated = await services.repo.updateTokenScopes(user.id, id, input.scopes);
+    const previous = { scopes: before?.scopes || [], allSpaces: Boolean(before?.allSpaces) };
+    const updated = await services.repo.updateTokenAccess(user.id, id, input);
     if (!updated) throw Object.assign(new Error('Token not found'), { statusCode: 404 });
     setAuditContext(request, {
       action: 'update',
       resourceType: 'token',
       resourceId: id,
       resourceLabel: updated.name,
-      details: { before: { scopes: before?.scopes || [] }, after: { scopes: updated.scopes } },
+      details: {
+        before: previous,
+        after: { scopes: updated.scopes, allSpaces: Boolean(updated.allSpaces) },
+      },
     });
     return sendOk(reply, publicToken(updated));
   });

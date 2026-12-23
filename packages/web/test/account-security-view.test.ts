@@ -285,9 +285,34 @@ describe('AccountView security controls', () => {
     window.location.hash = '#llm';
     const plugin = mount(AccountView);
     await settle();
-    expect(plugin.get('#extension [data-testid="llm-base-url"]').exists()).toBe(true);
+    expect(plugin.find('#extension [data-testid="llm-base-url"]').exists()).toBe(true);
     expect(plugin.find('.mcp-tokens').exists()).toBe(false);
     plugin.unmount();
+  });
+
+  it('requires confirmation to enable all spaces on the linked legacy extension token', async () => {
+    const original = location.href;
+    history.replaceState({}, '', '?extensionToken=8#extension');
+    onTestFinished(() => history.replaceState({}, '', original));
+    const legacy = { name: 'Laptop', token: 'prefix...', id: 8, spaceId: 1, scopes: ['bookmarks:read'] };
+    apiRequest.mockImplementation(async url => {
+      if (url === '/api/admin/account/security') return security;
+      if (url === '/api/admin/tokens') return [{ ...legacy, id: 9, name: 'Other' }, legacy];
+      if (url === '/api/admin/tokens/8') return { ...legacy, allSpaces: true };
+      return {};
+    });
+    const wrapper = mount(AccountView);
+    await settle();
+    const row = wrapper.get('.token-row.highlighted');
+    expect(row.text()).toContain('Laptop');
+    await row.get('.enable-spaces').trigger('click');
+    expect(apiRequest).not.toHaveBeenCalledWith('/api/admin/tokens/8', expect.anything());
+    useConfirm().accept();
+    await settle();
+    expect(apiRequest).toHaveBeenCalledWith('/api/admin/tokens/8', { method: 'PATCH', body: JSON.stringify({ allSpaces: true }) });
+    expect(row.find('.enable-spaces').exists()).toBe(false);
+    expect(wrapper.findAll('.enable-spaces')).toHaveLength(1);
+    wrapper.unmount();
   });
 
   it('creates a compact API token and opens a one-time copy dialog', async () => {

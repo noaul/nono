@@ -239,6 +239,25 @@ describe('space isolation', () => {
     expect((await get('/api/navigation/admin', access)).json().data.access.unlocked).toBe(false);
   });
 
+  it('lets only the owner enable all spaces on an existing extension token without changing its scopes', async () => {
+    const work = await makeSpace(ownerCookie, 'Work');
+    const { id, token } = (await app.inject({ method: 'POST', url: '/api/admin/tokens', headers: headers(ownerCookie),
+      payload: { name: 'Legacy', scopes: ['bookmarks:read'] } })).json().data;
+    const authorization = 'Bearer ' + token;
+    const enable = (auth: Record<string, string>) => app.inject({ method: 'PATCH', url: '/api/admin/tokens/' + id,
+      headers: auth, payload: { allSpaces: true } });
+    const read = () => app.inject({ url: '/api/admin/links', headers: { authorization, 'x-space-id': String(work.id) } });
+    expect((await enable({ authorization })).statusCode).toBe(403);
+    expect((await enable(headers(aliceCookie))).statusCode).toBe(404);
+    expect((await read()).statusCode).toBe(404);
+    const updated = await enable(headers(ownerCookie));
+    expect(updated.json().data).toMatchObject({ id, allSpaces: true, scopes: ['bookmarks:read'] });
+    expect(updated.body).not.toContain(token);
+    expect((await read()).statusCode).toBe(200);
+    const current = await app.inject({ url: '/api/admin/tokens/current', headers: { authorization } });
+    expect(current.json().data.spaces).toHaveLength(2);
+  });
+
   it('allows a new extension token to target active spaces of its account only', async () => {
     const work = await makeSpace(ownerCookie, 'Work');
     const initial = (await repo.getSpace(ownerId))!;

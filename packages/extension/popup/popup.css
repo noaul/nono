@@ -148,6 +148,22 @@ button:disabled {
   padding: 12px;
 }
 
+.space-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  margin: 0 10px;
+}
+.space-row label, .space-row a { flex: none; }
+.space-row select { flex: 1; font-weight: 600; text-overflow: ellipsis; }
+.space-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.space-row a { color: var(--link); font-size: 12px; font-weight: 600; }
+.space-row:has(a:not(.hidden)) { flex-direction: column; gap: 0; }
+.space-row:has(a:not(.hidden)) label { display: none; }
+.popup-header:has(.space-row:not(.hidden)) .brand-copy span { display: none; }
+
 .popup-header,
 .section-heading,
 .save-actions,

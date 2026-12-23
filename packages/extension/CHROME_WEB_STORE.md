@@ -136,7 +136,7 @@ Recommended certifications:
 **Package**
 
 ```text
-packages/extension/artifacts/nono-quick-bookmark-chrome-v0.7.0.zip
+packages/extension/artifacts/nono-quick-bookmark-chrome-v0.7.1.zip
 ```
 
 **Store icon**
@@ -166,7 +166,7 @@ packages/extension/store-assets/promo-marquee-1400x560.png
 ## Release Notes
 
 ```text
-Version 0.7.0 adds a destination space picker, per-space duplicate checks and first saves to empty spaces. Existing single-space tokens retain their original access.
+Version 0.7.1 keeps the space picker at the top of the popup and lets users open NoNo to enable all spaces on a single-space token. Access changes only after confirmation on the website.
 
 Version 0.6.0 removes the "Read later" option from the save popup, following the retirement of the NoNo read-later inbox. Bookmark capture, the opt-in saved-page badge, AI assistance, and configured-origin permissions are unchanged. It also fixes the toolbar badge: a save from the popup now marks only that tab instead of every tab, the saved-page check is repeated right after a save, a slow check no longer marks a tab that has already moved to another page, and the saved mark is taken down when the badge setting is turned off or the page can no longer be checked. Pages Chrome does not let extensions read, such as the Chrome Web Store, can now be saved by URL and title.
 ```

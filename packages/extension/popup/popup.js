@@ -44,6 +44,7 @@ const savedBadgeInput = document.querySelector('#savedBadge');
 
 const spaceSelect = document.querySelector('#spaceSelect');
 let spaces = [];
+let activeTokenId = null;
 let config = {};
 let pageInfo = null;
 let pageTabId = null;
@@ -140,6 +141,7 @@ async function init() {
         config = await activateConnection(chrome.storage.local, config, { ...config, spaceId: verified.spaceId }, draft);
       }
       spaces = verified.spaces;
+      activeTokenId = verified.tokenId;
       renderBoundSpace();
       await prepareQuickSave();
       await showLastQuickSave();
@@ -191,6 +193,7 @@ async function saveSettings() {
     const previous = config;
     config = await activateConnection(chrome.storage.local, previous, { ...candidate, spaceId: verified.spaceId });
     spaces = verified.spaces;
+    activeTokenId = verified.tokenId;
     renderBoundSpace();
     if (!sameConnection(previous, config)) clearBookmarkCache();
     if (previousPattern && previousPattern !== nextPattern) {
@@ -233,7 +236,7 @@ async function testConnection(connection = config) {
       (Number.isSafeInteger(token.spaceId) && token.spaceId > 0 ? token.spaceId : null);
     const spaceLabel = options.length ? ' · ' + t('allSpaces') : spaceId ? ` · ${t('boundSpace', { id: spaceId })}` : '';
     setTokenStatus(`${session.user?.displayName || session.user?.username || t('connected')} · ${tokenExpiryText(token)}${spaceLabel}`, 'success');
-    return { spaceId, spaces: options };
+    return { spaceId, spaces: options, tokenId: token.id };
   } catch (error) {
     setTokenStatus(error.message || t('connectFailed'), 'error');
     return null;
@@ -258,7 +261,18 @@ async function changeSpace() {
 }
 
 function renderBoundSpace() {
-  document.querySelector('#spaceField').classList.toggle('hidden', !spaces.length);
+  const legacy = !spaces.length && Boolean(config.spaceId && config.serverUrl && config.token && activeTokenId !== null);
+  const enable = document.querySelector('#enableSpaces');
+  document.querySelector('#spaceField').classList.toggle('hidden', !spaces.length && !legacy);
+  spaceSelect.classList.toggle('hidden', !spaces.length);
+  enable.classList.toggle('hidden', !legacy);
+  enable.removeAttribute('href');
+  if (legacy) {
+    const link = new URL('/dashboard/account', normalizeServerUrl(config.serverUrl));
+    if (Number.isSafeInteger(activeTokenId)) link.searchParams.set('extensionToken', String(activeTokenId));
+    link.hash = 'extension';
+    enable.href = link.href;
+  }
   spaceSelect.replaceChildren(...spaces.map(space => {
     const option = document.createElement('option');
     option.value = String(space.id);
@@ -267,7 +281,7 @@ function renderBoundSpace() {
   }));
   spaceSelect.value = String(config.spaceId);
   boundSpaceEl.textContent = config.spaceId ? t('boundSpace', { id: config.spaceId }) : '';
-  boundSpaceEl.classList.toggle('hidden', !config.spaceId || spaces.length > 0);
+  boundSpaceEl.classList.toggle('hidden', !legacy);
 }
 
 function clearBookmarkCache() {
@@ -316,7 +330,7 @@ async function refreshFolders() {
     if (!sameConnection(connection, config)) return;
     links = linkList;
     folderGroups = buildFolderGroups(folderList);
-    if (!folderList.length && spaces.length) {
+    if (!folderList.length && config.spaceId) {
       const inbox = { id: 'inbox', name: t('inbox') };
       folderGroups = [{ category: inbox, folders: [inbox] }];
     }
