@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import '@/styles/public.css';
+import { dashboardPath } from '@/utils/spaceAddress';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { Activity, ArrowUpRight, Check, ChevronDown, Copy, FolderIcon, Layers3, Link2, LogIn, ServerCog, Settings, Star, Trash2, WalletCards } from '@lucide/vue';
@@ -482,7 +483,10 @@ onUnmounted(() => {
             >
               <Star :size="14" /> {{ t('spaces.makeDefault') }}
             </button>
-            <a v-if="canEditAppearance" class="public-space-action" data-testid="public-space-manage" href="/dashboard/spaces">
+            <a v-if="canEditAppearance" class="public-space-action" data-testid="public-space-content" :href="dashboardPath('/dashboard/links', currentSpace.id)">
+              <FolderIcon :size="14" /> {{ t('admin.navContentManagement') }}
+            </a>
+            <a v-if="canEditAppearance" class="public-space-action" data-testid="public-space-manage" :href="dashboardPath('/dashboard/spaces', currentSpace?.id)">
               <Settings :size="14" /> {{ t('spaces.manageSpaces') }}
             </a>
           </div>
@@ -554,7 +558,7 @@ onUnmounted(() => {
           <div v-if="organizing" class="organize-toolbar" role="status">
             <span>{{ t('nav.organizing') }}</span>
             <div>
-              <a class="organize-icon-button" href="/dashboard/trash" :title="t('nav.openTrash')" :aria-label="t('nav.openTrash')"><Trash2 :size="16" /></a>
+              <a class="organize-icon-button" :href="dashboardPath('/dashboard/trash', currentSpace?.id)" :title="t('nav.openTrash')" :aria-label="t('nav.openTrash')"><Trash2 :size="16" /></a>
               <button class="organize-done-button" type="button" data-testid="finish-organizing" @click="exitOrganizeMode"><Check :size="16" />{{ t('nav.done') }}</button>
             </div>
           </div>
@@ -646,8 +650,8 @@ onUnmounted(() => {
             <p><strong>{{ t('spaces.emptySpaceTitle') }}</strong></p>
             <p>{{ t('spaces.emptySpaceHint') }}</p>
             <div class="public-empty-actions">
-              <a class="button" href="/dashboard/links">{{ t('spaces.openLinks') }}</a>
-              <a class="button secondary" href="/dashboard/import">{{ t('spaces.openImport') }}</a>
+              <a class="button" :href="dashboardPath('/dashboard/links', currentSpace?.id)">{{ t('spaces.openLinks') }}</a>
+              <a class="button secondary" :href="dashboardPath('/dashboard/import', currentSpace?.id)">{{ t('spaces.openImport') }}</a>
             </div>
           </div>
           <div v-if="query.trim() && !foldersWithLinks.length" class="public-empty-state">

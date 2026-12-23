@@ -35,6 +35,8 @@ const formCategoryId = ref(0);
 const error = ref('');
 const message = ref('');
 const isInitialLoading = ref(true);
+const loadFailed = ref(false);
+let disposed = false;
 const isSaving = ref(false);
 const isCreatingLink = ref(false);
 const isSavingSort = ref(false);
@@ -367,6 +369,7 @@ function ensureCategorySelection() {
 
 async function load() {
   isInitialLoading.value = true;
+  loadFailed.value = false;
   try {
     [folders.value, links.value] = await Promise.all([apiRequest<Folder[]>('/api/admin/folders'), apiRequest<Link[]>('/api/admin/links')]);
     ensureCategorySelection();
@@ -374,11 +377,13 @@ async function load() {
     selectedLinkIds.value = new Set();
     if (route?.query.share_url || route?.query.edit) selectedHealth.value = '';
     openSharedBookmark();
+    if (folders.value.length && route?.hash === '#new-bookmark' && !isCreatingLink.value && !route.query.edit) startCreateLink();
     openRequestedLinkEdit();
     if (route?.hash === '#bookmark-tools' && !route.query.edit && !route.query.share_url) {
       void nextTick(() => document.getElementById('bookmark-tools')?.scrollIntoView?.({ block: 'center' }));
     }
   } catch (event) {
+    loadFailed.value = true;
     notifyError(event instanceof Error ? event.message : t('links.loadFailed'));
   } finally {
     isInitialLoading.value = false;
@@ -629,18 +634,21 @@ function startCreateLink() {
   formCategoryId.value = selectedCategoryId.value || categoryFolders.value[0]?.id || 0;
   form.folderId = preferredFolderId(formCategoryId.value);
   isCreatingLink.value = true;
+  void nextTick(() => document.querySelector<HTMLInputElement>('[data-testid="new-link-name"]')?.focus());
   cancelInlineEdit();
   stopSorting();
 }
 
 async function save() {
-  if (!form.name.trim() || !form.url.trim() || !form.folderId || isSaving.value) return;
+  const useInbox = !form.id && !folders.value.length;
+  if (!form.name.trim() || !form.url.trim() || (!useInbox && !form.folderId) || isSaving.value || loadFailed.value) return;
   error.value = '';
   message.value = '';
   isSaving.value = true;
   try {
     const payload = {
-      folderId: form.folderId,
+      // The server creates a private inbox atomically with the first bookmark.
+      ...(useInbox ? {} : { folderId: form.folderId }),
       name: form.name.trim(),
       url: form.url.trim(),
       icon: form.icon,
@@ -649,7 +657,13 @@ async function save() {
     const saved = form.id
       ? await apiRequest<Link>(`/api/admin/links/${form.id}`, { method: 'PUT', body: jsonBody(payload) })
       : await apiRequest<Link>('/api/admin/links', { method: 'POST', body: jsonBody(payload) });
+    if (disposed) return;
     const { existing, ...link } = saved;
+    if (useInbox) {
+      reset();
+      await load();
+      if (disposed || loadFailed.value) return;
+    }
     if (form.id) links.value = links.value.map((item) => (item.id === link.id ? link : item));
     else if (!links.value.some((item) => item.id === link.id)) links.value = [...links.value, link];
     selectedCategoryId.value = categoryIdForFolder(link.folderId);
@@ -860,7 +874,10 @@ watch(formCategoryId, (categoryId) => {
 });
 
 onMounted(load);
-onBeforeUnmount(() => clearTimeout(searchTimer));
+onBeforeUnmount(() => {
+  disposed = true;
+  clearTimeout(searchTimer);
+});
 </script>
 
 <template>
@@ -871,6 +888,27 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
     <AdminStateBanner v-if="error" :message="error" tone="error" />
 
     <LoadingOverlay v-if="isInitialLoading" :label="t('links.loading')" />
+    <button v-else-if="loadFailed" type="button" class="button secondary" @click="load">{{ t('dashboard.retry') }}</button>
+    <section v-else-if="!folders.length" class="admin-card admin-section compact-admin-section" data-testid="empty-space-bookmarks">
+      <div class="admin-section-head">
+        <h2><Bookmark :size="18" /> {{ t('spaces.emptySpaceTitle') }}</h2>
+        <RouterLink class="button secondary compact" to="/dashboard/notabs#new-notab"><Plus :size="15" /> {{ t('notabs.addNotab') }}</RouterLink>
+      </div>
+      <p class="row-subtitle" data-testid="first-link-inbox">{{ t('spaces.firstBookmarkHint') }}</p>
+      <form class="first-bookmark" @submit.prevent="save">
+        <label class="field">
+          <span>{{ t('links.name') }}</span>
+          <input v-model="form.name" data-testid="new-link-name" maxlength="24" required :placeholder="t('links.newName')" />
+        </label>
+        <label class="field">
+          <span>{{ t('links.url') }}</span>
+          <input v-model="form.url" data-testid="new-link-url" inputmode="url" maxlength="4096" required placeholder="https://…" />
+        </label>
+        <button class="button" type="submit" data-testid="save-new-link" :disabled="isSaving || !form.name.trim() || !form.url.trim()">
+          <Save :size="16" /> {{ isSaving ? t('common.saving') : t('links.saveLink') }}
+        </button>
+      </form>
+    </section>
     <template v-else>
       <section class="admin-card admin-section compact-admin-section" data-testid="folder-card">
         <div class="admin-section-head">
@@ -1349,7 +1387,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             </span>
             <span class="link-health-cell status-unchecked" :data-label="t('links.status')"><span class="link-health-value"><i aria-hidden="true"></i>{{ t('links.unchecked') }}</span></span>
             <span class="row-actions" :data-label="t('links.actions')">
-              <button class="icon-button success" data-testid="save-new-link" type="button" :title="t('links.saveLink')" :disabled="isSaving" @click="save"><Save :size="16" /></button>
+              <button class="icon-button success" data-testid="save-new-link" type="button" :title="t('links.saveLink')" :disabled="isSaving || !form.name.trim() || !form.url.trim() || !form.folderId" @click="save"><Save :size="16" /></button>
               <button class="icon-button secondary" type="button" :title="t('common.cancel')" @click="reset"><X :size="16" /></button>
             </span>
           </article>
@@ -1368,6 +1406,17 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 </template>
 
 <style scoped>
+.first-bookmark {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.first-bookmark .field { margin: 0; min-width: 0; }
+@media (max-width: 767px) {
+  .first-bookmark { grid-template-columns: minmax(0, 1fr); }
+}
+
 .tag-filter-bar {
   align-items: center;
   display: grid;

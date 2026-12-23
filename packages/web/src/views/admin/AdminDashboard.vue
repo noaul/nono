@@ -23,12 +23,16 @@ import {
   Upload,
 } from '@lucide/vue';
 import { apiRequest } from '@/api/client';
+import { useSpacesStore } from '@/stores/spaces';
+import { spacePath } from '@/utils/spaceAddress';
 import { useAuthStore } from '@/stores/auth';
 import type { Folder, Link } from '@/api/types';
 import { useI18n } from '@/composables/useI18n';
 
 const { t, locale } = useI18n();
 const auth = useAuthStore();
+const spaces = useSpacesStore();
+const homeLink = computed(() => auth.user && spaces.activeSpace ? spacePath(auth.user.username, spaces.activeSpace) : '/');
 
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 type AttentionTone = 'critical' | 'warning' | 'info' | 'ok' | 'muted';
@@ -459,7 +463,7 @@ onMounted(() => {
           <RefreshCw :size="15" :class="{ 'is-spinning': refreshing }" />
           <span>{{ refreshing ? t('dashboard.refreshing') : t('dashboard.refresh') }}</span>
         </button>
-        <a class="button secondary" href="/" target="_blank" rel="noreferrer"><ExternalLink :size="17" /> {{ t('dashboard.openHome') }}</a>
+        <a class="button secondary" :href="homeLink" target="_blank" rel="noreferrer"><ExternalLink :size="17" /> {{ t('dashboard.openHome') }}</a>
         <RouterLink class="button" to="/dashboard/site"><Settings :size="17" /> {{ t('dashboard.siteSettings') }}</RouterLink>
       </div>
     </header>

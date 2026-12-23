@@ -52,6 +52,7 @@ async function load() {
       apiRequest<Site>('/api/admin/site'),
     ]);
     folders.value = loadedFolders;
+    if (!loadedFolders.length && window.location.hash === '#new-notab') startCreateNotab();
     links.value = loadedLinks;
     site.value = loadedSite;
     Object.assign(portal, getPortalSettings(loadedSite?.settings, '/nodesk'));

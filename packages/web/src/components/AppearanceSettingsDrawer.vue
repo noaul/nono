@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dashboardPath } from '@/utils/spaceAddress';
 import { useMobileBackLayer } from '@/mobile/back-layers';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { ArrowUpRight, Check, Languages, Layers, Loader2, Palette, Plus, Save, Settings, Trash2, X } from '@lucide/vue';
@@ -319,7 +320,7 @@ onBeforeUnmount(() => {
             <a
               class="header-secondary"
               data-testid="appearance-admin-link"
-              href="/dashboard"
+              :href="dashboardPath('/dashboard', props.spaceId)"
               target="_blank"
               rel="noreferrer"
             >

@@ -189,7 +189,13 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
     },
   });
   await app.register(cors, { origin: corsOriginPolicy(), credentials: true });
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  await app.register(rateLimit, {
+    max: 300, timeWindow: '1 minute',
+    // Vite preloads many chunks on dashboard entry. Revalidating them on reload
+    // must not consume the API budget. Match the registered route, never a raw URL.
+    allowList: (request) => (request.method === 'GET' || request.method === 'HEAD')
+      && request.routeOptions.url?.startsWith('/assets/') === true,
+  });
   await responsePlugin(app);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');

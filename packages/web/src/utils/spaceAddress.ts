@@ -10,3 +10,8 @@ export function spacePath(username: string, space?: Address | null) {
 export function spaceLabel(space: Address & { name: string }) {
   return space.isDefault ? space.name : `${space.name} (/${space.slug})`;
 }
+
+/** Carry the owner's selection across a document navigation, including noopener tabs. */
+export function dashboardPath(path: string, spaceId?: number) {
+  return spaceId ? `${path}?spaceId=${spaceId}` : path;
+}

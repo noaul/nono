@@ -175,8 +175,20 @@ function folderName(tempId: string | null) {
   return tempId ? folderByTempId.value.get(tempId)?.name || t('transfer.importedFolder') : t('transfer.importedFolder');
 }
 
-function exportBookmarks() {
-  window.location.href = '/api/admin/bookmarks/export';
+async function exportBookmarks() {
+  error.value = '';
+  try {
+    // A plain link would omit X-Space-Id and export the default space.
+    const html = await apiRequest<string>('/api/admin/bookmarks/export');
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'nono-bookmarks.html';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (event) {
+    error.value = event instanceof Error ? event.message : t('common.loadFailed');
+  }
 }
 
 watch(html, () => {
@@ -198,7 +210,7 @@ watch(html, () => {
         <button class="button" data-testid="confirm-import" type="button" :disabled="!preview || !hasImportSelection || isImporting" @click="importBookmarks">
           <Upload :size="17" /> {{ isImporting ? t('transfer.importing') : t('transfer.confirmImport') }}
         </button>
-        <button class="button secondary" type="button" @click="exportBookmarks"><Download :size="17" /> {{ t('transfer.export') }}</button>
+        <button class="button secondary" type="button" data-testid="export-bookmarks" @click="exportBookmarks"><Download :size="17" /> {{ t('transfer.export') }}</button>
       </div>
     </div>
     <p v-if="message" class="notice">{{ message }}</p>

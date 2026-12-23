@@ -174,7 +174,13 @@ test('redirects regular users from /admin to /dashboard and switches public spac
   await page.getByTestId('public-space-option-work').click();
   await expect(page).toHaveURL(/\/bob\/work$/);
   await expect(page.getByTestId('public-space-trigger')).toContainText('Work');
-  await expect(page.getByTestId('public-space-empty')).toBeVisible();
+  const empty = page.getByTestId('public-space-empty');
+  await expect(empty).toBeVisible();
+  await expect(empty.locator('a').last()).toHaveAttribute('href', '/dashboard/import?spaceId=20');
+  await empty.locator('a').first().click();
+  await expect(page.getByTestId('link-row-2001')).toBeVisible();
+  await expect(page.getByTestId('link-row-1001')).toHaveCount(0);
+  await expect(page.getByTestId('content-space-name')).toHaveText('Work');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -206,4 +212,59 @@ test('uses a compact single-space sidebar and one retry for a temporarily offlin
   await expect(page.getByTestId('dashboard-single-space')).not.toContainText('/1');
   await expect(page.getByTestId('dashboard-space-select')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('adds the first bookmark to the chosen empty space and exports only that space', async ({ page }) => {
+  await installSpaceMocks(page, regularUser);
+  let saved = false;
+  const requests: string[] = [];
+  const folder = { id: 201, userId: 2, name: 'Inbox', parentId: null, isInbox: true, visibility: 'private', sortOrder: 0 };
+  const link = { id: 2002, name: 'First', url: 'https://first.example/', folderId: folder.id, sortOrder: 1 };
+  await page.route(/\/api\/admin\/(folders|links)$/, route => {
+    const req = route.request();
+    const id = req.headers()['x-space-id'];
+    requests.push(id);
+    if (id !== '20') return route.fallback();
+    if (req.method() === 'POST') {
+      expect(req.postDataJSON()).toMatchObject({ name: link.name, url: link.url });
+      expect(req.postDataJSON()).not.toHaveProperty('folderId');
+      saved = true;
+      return route.fulfill({ json: { code: 0, data: link } });
+    }
+    return route.fulfill({ json: { code: 0, data: saved ? [req.url().endsWith('/folders') ? folder : link] : [] } });
+  });
+  await page.route('**/api/admin/bookmarks/export', route => {
+    requests.push(route.request().headers()['x-space-id']);
+    return route.fulfill({ contentType: 'text/html', body: '<a href="https://first.example/">First</a>' });
+  });
+  await page.goto('/dashboard/spaces');
+  await page.getByTestId('manage-content-20').click();
+  await expect(page).toHaveURL(/\/dashboard\/links$/);
+  await expect(page.getByTestId('first-link-inbox')).toBeVisible();
+  await page.getByTestId('new-link-name').fill(link.name);
+  await page.getByTestId('new-link-url').fill(link.url);
+  await page.getByTestId('save-new-link').click();
+  await expect(page.getByTestId('link-row-2002')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('link-row-2002')).toBeVisible();
+  await page.locator('.admin-tabs a[href="/dashboard/import"]').click();
+  const downloading = page.waitForEvent('download');
+  await page.getByTestId('export-bookmarks').click();
+  expect((await downloading).suggestedFilename()).toBe('nono-bookmarks.html');
+  expect([...new Set(requests)]).toEqual(['20']);
+  await page.getByTestId('content-space-select').click();
+  await page.getByTestId('content-space-option-10').click();
+  await page.locator('.admin-tabs a[href="/dashboard/links"]').click();
+  await expect(page.getByTestId('link-row-1001')).toBeVisible();
+  await expect(page.getByTestId('link-row-2002')).toHaveCount(0);
+});
+
+test('a missing destination cannot open or write the default space', async ({ page }) => {
+  await installSpaceMocks(page);
+  const reads: string[] = [];
+  page.on('request', req => { if (/\/api\/admin\/(folders|links)$/.test(req.url())) reads.push(req.url()); });
+  await page.goto('/dashboard/links?spaceId=999');
+  await expect(page.getByTestId('space-stale-banner')).toBeVisible();
+  await expect(page.getByTestId('bookmark-card')).toHaveCount(0);
+  expect(reads).toEqual([]);
 });

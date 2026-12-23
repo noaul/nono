@@ -84,7 +84,7 @@ export const useSpacesStore = defineStore('spaces', {
       writeTabSpace(this.ownerUserId, target.id);
       return true;
     },
-    async load(userId: number | null = null, force = false) {
+    async load(userId: number | null = null, force = false, requestedId?: number) {
       if (this.ownerUserId !== null && this.ownerUserId !== userId) {
         this.reset();
         this.ownerUserId = userId;
@@ -102,7 +102,8 @@ export const useSpacesStore = defineStore('spaces', {
         this.loaded = true;
         this.ownerUserId = userId;
 
-        const stored = this.activeSpaceId ?? readTabSpace(userId);
+        // Validate deep links against this account before any space-scoped view mounts.
+        const stored = requestedId ?? this.activeSpaceId ?? (this.staleNotice ? -1 : readTabSpace(userId));
         if (stored !== null) {
           const match = this.items.find((space) => space.id === stored && !space.archived);
           if (match) {

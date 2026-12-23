@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { spaceLabel } from '@/utils/spaceAddress';
+import { dashboardPath, spaceLabel } from '@/utils/spaceAddress';
 import '@/styles/admin.css';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { BookmarkPlus, CircleCheck, RotateCcw } from '@lucide/vue';
@@ -210,7 +210,7 @@ function saveErrorMessage(event: unknown) {
     <section v-if="!capture" class="mobile-capture-empty" data-testid="capture-empty">
       <p class="mobile-capture-empty-title">{{ t('mobileCapture.emptyTitle') }}</p>
       <p>{{ t('mobileCapture.emptyBody') }}</p>
-      <RouterLink class="button secondary" to="/dashboard/links">{{ t('mobileCapture.openBookmarks') }}</RouterLink>
+      <RouterLink class="button secondary" :to="dashboardPath('/dashboard/links', form.spaceId)">{{ t('mobileCapture.openBookmarks') }}</RouterLink>
     </section>
 
     <section v-else-if="saveState === 'saved' && saved" class="admin-section mobile-capture-result" data-testid="capture-saved">
@@ -225,7 +225,7 @@ function saveErrorMessage(event: unknown) {
         <dd class="mobile-capture-url">{{ saved.url }}</dd>
       </dl>
       <div class="admin-section-actions">
-        <RouterLink class="button secondary" to="/dashboard/links"><CircleCheck :size="16" /> {{ t('mobileCapture.openBookmarks') }}</RouterLink>
+        <RouterLink class="button secondary" :to="dashboardPath('/dashboard/links', form.spaceId)"><CircleCheck :size="16" /> {{ t('mobileCapture.openBookmarks') }}</RouterLink>
       </div>
     </section>
 

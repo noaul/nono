@@ -146,6 +146,9 @@ describe('space switching, X-Space-Id isolation, token binding, and /oauth/conse
     await flushPromises();
 
     expect(wrapper.find('[data-testid="space-row-30"]').exists()).toBe(true);
+    expect(getActiveSpaceId()).toBe(30);
+    expect(window.sessionStorage.getItem('nono:tab-space:1')).toBe('30');
+    expect(wrapper.get('[data-testid="manage-content-20"]').attributes('href')).toBe('/dashboard/links?spaceId=20');
 
     await wrapper.get('[data-testid="make-home-20"]').trigger('click');
     useConfirm().accept();

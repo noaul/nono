@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { spacePath } from '@/utils/spaceAddress';
+import { dashboardPath, spacePath } from '@/utils/spaceAddress';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { Archive, Check, Copy, Eye, Globe, Home, Layers, Lock, Plus, RotateCcw, Save, Star } from '@lucide/vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
@@ -43,7 +43,8 @@ async function createSpace() {
   error.value = '';
   message.value = '';
   try {
-    await spaces.createSpace({ name: createForm.name, slug: createForm.slug.trim() });
+    const created = await spaces.createSpace({ name: createForm.name, slug: createForm.slug.trim() });
+    spaces.selectSpace(created.id);
     createForm.name = '';
     createForm.slug = '';
     message.value = t('spaces.created');
@@ -202,6 +203,9 @@ onMounted(() => {
           </div>
 
           <div class="space-controls">
+            <a class="button secondary compact" :data-testid="`manage-content-${space.id}`" :href="dashboardPath('/dashboard/links', space.id)">
+              <Layers :size="14" /> {{ t('admin.navContentManagement') }}
+            </a>
             <button
               v-if="spaces.activeSpaceId !== space.id"
               class="button secondary compact"

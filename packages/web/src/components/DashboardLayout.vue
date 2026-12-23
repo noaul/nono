@@ -103,9 +103,27 @@ useModalBehavior({
   initialFocus: () => mobileNavCloseRef.value,
 });
 
-function reloadSpaces() {
-  if (auth.user) void spaces.load(auth.user.id, true).catch(() => undefined);
+const requestedSpace = computed(() => route?.query?.spaceId);
+async function reloadSpaces(force = true) {
+  if (!auth.user) return;
+  const raw = requestedSpace.value;
+  const target = raw === undefined ? undefined
+    : typeof raw === 'string' && /^[1-9]\d*$/.test(raw) ? Number(raw) : -1;
+  try {
+    await spaces.load(auth.user.id, force || raw !== undefined, target);
+  } catch {
+    // Keep the explicit destination on failure so Retry cannot switch to the default.
+    return;
+  }
+  if (raw !== undefined && requestedSpace.value === raw && spaces.loaded) {
+    const { spaceId: _spaceId, ...query } = route.query;
+    await router.replace({ query, hash: route.hash });
+  }
 }
+
+watch(requestedSpace, (id) => {
+  if (id !== undefined) void reloadSpaces();
+});
 
 function onDocumentClick(event: MouseEvent) {
   if (!userMenuOpen.value) return;
@@ -135,7 +153,7 @@ onMounted(() => {
   document.addEventListener('click', onDocumentClick);
   document.addEventListener('keydown', onDocumentKeydown);
   window.addEventListener('resize', closeMobileNavigationAtDesktop);
-  if (auth.authenticated) void spaces.load(auth.user?.id ?? null).catch(() => undefined);
+  if (auth.authenticated) void reloadSpaces(false);
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(prefetchDashboardPages, { timeout: 3000 });
   else window.setTimeout(prefetchDashboardPages, 2000);
 });
@@ -143,7 +161,7 @@ onMounted(() => {
 watch(() => auth.user?.id, (nextId, prevId) => {
   if (nextId === prevId) return;
   spaces.reset();
-  if (nextId) void spaces.load(nextId, true).catch(() => undefined);
+  if (nextId) void reloadSpaces();
 });
 
 onBeforeUnmount(() => {
@@ -244,7 +262,8 @@ async function logout() {
             <Menu v-else :size="18" />
           </button>
           <div class="page-title">
-            <p><strong>{{ t(activeNavItem?.sectionLabelKey || 'admin.sectionOperations') }}</strong></p>
+            <SpaceSwitcher v-if="route?.meta?.spaceScoped && spaces.activeSpaces.length > 1 && spaces.activeSpace" compact />
+            <p v-else><strong>{{ t(activeNavItem?.sectionLabelKey || 'admin.sectionOperations') }}</strong></p>
             <h1>{{ pageTitle }}</h1>
           </div>
         </div>
@@ -292,9 +311,9 @@ async function logout() {
       <main class="workbench-stage">
         <AdminStateBanner v-if="spaces.staleNotice" data-testid="space-stale-banner" :message="t('spaces.staleBanner')" tone="error" />
         <AdminStateBanner v-if="spaces.error" :message="spaces.error" tone="error">
-          <button type="button" class="nav-button nav-button-plain" data-testid="retry-spaces" @click="reloadSpaces">{{ t('dashboard.retry') }}</button>
+          <button type="button" class="nav-button nav-button-plain" data-testid="retry-spaces" @click="reloadSpaces()">{{ t('dashboard.retry') }}</button>
         </AdminStateBanner>
-        <slot v-if="!route?.meta?.spaceScoped || (spaces.loaded && spaces.activeSpaceId)"><RouterView :key="stageKey" /></slot>
+        <slot v-if="requestedSpace === undefined && (!route?.meta?.spaceScoped || (spaces.loaded && spaces.activeSpaceId))"><RouterView :key="stageKey" /></slot>
       </main>
     </div>
 

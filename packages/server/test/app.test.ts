@@ -374,6 +374,16 @@ describe('NoNo Fastify app', () => {
     expect((await repo.listUsers()).filter((user) => user.role === 'admin')).toHaveLength(1);
   });
 
+  it('keeps dashboard assets out of the API rate limit bucket', async () => {
+    app.get('/assets/space-test.js', async () => 'export {}');
+    const before = await app.inject({ url: '/api/auth/session' });
+    const asset = await app.inject({ url: '/assets/space-test.js' });
+    expect(asset.statusCode).toBe(200);
+    expect(asset.headers['x-ratelimit-remaining']).toBeUndefined();
+    const after = await app.inject({ url: '/api/auth/session?next=/assets/space-test.js' });
+    expect(Number(after.headers['x-ratelimit-remaining'])).toBe(Number(before.headers['x-ratelimit-remaining']) - 1);
+  });
+
   it('keeps login rate limits isolated by the forwarded client address', async () => {
     await setupAdmin();
     for (let attempt = 0; attempt < 5; attempt += 1) {
