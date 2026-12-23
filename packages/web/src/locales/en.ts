@@ -550,7 +550,7 @@ export const en: Messages = {
   exportSchedule: {
     title: 'Scheduled export to WebDAV',
     enable: 'Export bookmarks on a schedule',
-    enableHint: 'Exports every bookmark as browser-importable HTML to /nono/bookmarks/ on WebDAV and refreshes bookmarks-latest.html.',
+    enableHint: 'Exports bookmarks from all active spaces (excluding archived spaces), grouped by space as browser-importable HTML to /nono/bookmarks/ on WebDAV, and refreshes bookmarks-latest.html.',
     webdavMissing: 'WebDAV is not configured yet. Set the WebDAV URL and account in the NoDesk backup center first.',
     cadence: 'Frequency',
     daily: 'Daily',

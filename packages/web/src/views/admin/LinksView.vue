@@ -76,6 +76,9 @@ const selectedHealth = ref<LinkHealthFilter>(healthFromQuery(route?.query.health
 watch(() => route?.query.health, (value) => {
   selectedHealth.value = healthFromQuery(value);
 });
+watch(() => route?.query.edit, (value) => {
+  if (value && !isInitialLoading.value) openRequestedLinkEdit();
+});
 // Keep a shared link accurate when the recipient changes or clears its filter.
 watch(selectedHealth, (value) => {
   if (!route?.query.health || route.query.health === value || route.query.edit || route.query.share_url) return;

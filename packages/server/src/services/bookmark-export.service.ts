@@ -1,7 +1,8 @@
 import type { BackupCenterService } from './backup-center.service.js';
 import { scheduleWindowKey } from './backup-automation.service.js';
-import { exportBookmarksHtml } from './bookmark.service.js';
+import { exportSpaceBookmarksHtml } from './bookmark.service.js';
 import type { Repository } from './repository.js';
+import { spaceNotFound } from './space.service.js';
 
 const SETTINGS_KEY = 'bookmarkWebdavExport';
 const WEBDAV_FOLDER = 'bookmarks';
@@ -64,7 +65,7 @@ const DEFAULTS: StoredBookmarkExport = {
 };
 
 export function createBookmarkExportService(options: {
-  repo: Pick<Repository, 'getConfig' | 'updateConfig' | 'listFolders' | 'listLinks' | 'findUserById'>;
+  repo: Pick<Repository, 'getConfig' | 'updateConfig' | 'listSpaces' | 'listFolders' | 'listLinks' | 'findUserById'>;
   backupCenter: Pick<BackupCenterService, 'isWebDavConfigured' | 'writeWebDavFile' | 'deleteWebDavFile'>;
   now?: () => Date;
   timeZone?: string;
@@ -107,8 +108,14 @@ export function createBookmarkExportService(options: {
     running = true;
     const startedAt = now();
     try {
-      const [folders, links] = await Promise.all([options.repo.listFolders(userId), options.repo.listLinks(userId)]);
-      const body = Buffer.from(exportBookmarksHtml(folders, links), 'utf8');
+      const activeSpaces = (await options.repo.listSpaces(userId)).filter((space) => !space.archivedAt);
+      if (!activeSpaces.length) throw spaceNotFound();
+      const sections = await Promise.all(activeSpaces.map(async (space) => {
+        const scope = { userId, spaceId: space.id };
+        const [folders, links] = await Promise.all([options.repo.listFolders(scope), options.repo.listLinks(scope)]);
+        return { space, folders, links };
+      }));
+      const body = Buffer.from(exportSpaceBookmarksHtml(sections), 'utf8');
       const filename = `bookmarks-${fileStamp(startedAt, timeZone)}.html`;
       await options.backupCenter.writeWebDavFile(WEBDAV_FOLDER, filename, body, HTML_TYPE);
       await options.backupCenter.writeWebDavFile(WEBDAV_FOLDER, LATEST_FILE, body, HTML_TYPE);
@@ -158,7 +165,7 @@ export function createBookmarkExportService(options: {
       const stored = await read();
       if (!stored.enabled || !stored.userId || running) return { ran: false };
       const owner = await options.repo.findUserById(stored.userId);
-      if (!owner || owner.role !== 'admin') return { ran: false };
+      if (!owner || owner.role !== 'admin' || owner.status === 'disabled') return { ran: false };
       const scheduledFor = scheduleWindowKey(stored, now(), timeZone);
       if (stored.lastScheduledFor === scheduledFor) return { ran: false };
       if (!await options.backupCenter.isWebDavConfigured()) return { ran: false };

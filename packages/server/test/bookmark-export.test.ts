@@ -92,6 +92,58 @@ describe('bookmark export to WebDAV', () => {
     expect(await service.runDue()).toEqual({ ran: false });
     expect(webdav.files.size).toBe(0);
   });
+
+  it('exports all active spaces grouped by space, handles archived initial spaces, same folder names, empty spaces, and preserves previous export on read failure', async () => {
+    const repo = new MemoryRepository(false);
+    const user = await repo.createUser({
+      username: 'owner',
+      email: 'owner@x',
+      displayName: 'Personal',
+      passwordHash: 'x',
+      role: 'admin',
+      membership: 'vip',
+    });
+    const initialSpace = (await repo.getInitialSpace(user.id))!;
+    const workSpace = await repo.createSpace(user.id, { name: 'Work', slug: 'work' });
+    const emptySpace = await repo.createSpace(user.id, { name: 'Scratch', slug: 'scratch' });
+
+    const personalTools = await repo.createFolder({ userId: user.id, spaceId: initialSpace.id, name: 'Tools', sortOrder: 10 });
+    await repo.createLink({ folderId: personalTools.id, name: 'Personal Site', url: 'https://personal.example/', sortOrder: 10 });
+    const workTools = await repo.createFolder({ userId: user.id, spaceId: workSpace.id, name: 'Tools', sortOrder: 10 });
+    await repo.createLink({ folderId: workTools.id, name: 'Work Site', url: 'https://work.example/', sortOrder: 10 });
+
+    await repo.updateSpace({ userId: user.id, spaceId: workSpace.id }, { makeDefault: true });
+
+    const webdav = fakeWebDav();
+    const clock = { now: new Date('2026-10-10T01:00:00Z') };
+    const service = createBookmarkExportService({ repo, backupCenter: webdav, now: () => clock.now, timeZone: 'Asia/Shanghai' });
+    await service.runNow(user.id);
+
+    const bothHtml = webdav.files.get('bookmarks/bookmarks-latest.html')!;
+    expect(bothHtml).toContain('>Personal</H3>');
+    expect(bothHtml).toContain('>Work</H3>');
+    expect(bothHtml).toContain('>Scratch</H3>');
+    expect(bothHtml).toContain('HREF="https://personal.example/"');
+    expect(bothHtml).toContain('HREF="https://work.example/"');
+    expect(bothHtml.match(/>Tools<\/H3>/g)).toHaveLength(2);
+    expect(emptySpace.name).toBe('Scratch');
+
+    // Archiving the original ordinal=1 space must succeed and exclude its bookmarks.
+    await repo.updateSpace({ userId: user.id, spaceId: initialSpace.id }, { archived: true });
+    clock.now = new Date('2026-10-10T02:00:00Z');
+    await service.runNow(user.id);
+    const afterArchiveHtml = webdav.files.get('bookmarks/bookmarks-latest.html')!;
+    expect(afterArchiveHtml).not.toContain('HREF="https://personal.example/"');
+    expect(afterArchiveHtml).toContain('>Work</H3>');
+    expect(afterArchiveHtml).toContain('HREF="https://work.example/"');
+
+    // A failure reading any active space must keep the last successful bookmarks-latest.html intact.
+    vi.spyOn(repo, 'listLinks').mockRejectedValueOnce(new Error('transient read error'));
+    clock.now = new Date('2026-10-10T03:00:00Z');
+    await expect(service.runNow(user.id)).rejects.toThrow('transient read error');
+    expect(webdav.files.get('bookmarks/bookmarks-latest.html')).toBe(afterArchiveHtml);
+    expect((await service.get()).status.lastError).toContain('transient read error');
+  });
 });
 
 describe('bookmark export routes', () => {

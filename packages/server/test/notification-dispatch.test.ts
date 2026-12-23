@@ -264,7 +264,7 @@ describe('notification channel routes', () => {
 
 describe('weekly broken-link digest', () => {
   const broken = [
-    { name: 'Old blog', url: 'https://old.example/', status: '访问异常', statusCode: 404, folderName: 'Reading' },
+    { name: 'Old blog', url: 'https://old.example/', status: '访问异常', statusCode: 404, folderName: 'Reading', spaceName: 'Work' },
     { name: 'Slow API', url: 'https://slow.example/', status: '检测超时', statusCode: null, folderName: null },
   ];
 
@@ -304,6 +304,7 @@ describe('weekly broken-link digest', () => {
     expect(posts[0].url).toBe('https://hooks.test/x');
     expect(posts[0].body.subject).toBe('[NoNo] 失效链接周报：2 个链接无法访问');
     expect(posts[0].body.text).toContain('Old blog（访问异常 · HTTP 404）');
+    expect(posts[0].body.text).toContain('空间：Work · 文件夹：Reading');
     expect(posts[0].body.text).toContain('https://nono.test/admin/links#bookmark-tools');
 
     clock.now = new Date('2026-10-12T01:05:00Z');

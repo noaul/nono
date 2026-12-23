@@ -107,8 +107,10 @@ export const useSpacesStore = defineStore('spaces', {
         if (stored !== null) {
           const match = this.items.find((space) => space.id === stored && !space.archived);
           if (match) {
+            const changed = this.activeSpaceId !== match.id;
             this.activeSpaceId = match.id;
             this.staleNotice = false;
+            if (changed) this.switchEpoch += 1;
             setActiveSpaceId(match.id);
             writeTabSpace(userId, match.id);
           } else {

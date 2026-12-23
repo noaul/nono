@@ -83,4 +83,36 @@ describe('NotificationsView bookmark actions', () => {
     expect(confirm).toHaveBeenCalled();
     expect(wrapper.text()).not.toContain('Broken 访问异常');
   });
+
+  it('targets the source space for cross-space notification navigation and bookmark actions', async () => {
+    const wrapper = await mountView([{
+      ...bookmarkNotification(),
+      spaceId: 20,
+      href: '/admin/links?spaceId=20&edit=31',
+    }] as any);
+
+    const link = wrapper.findComponent(RouterLinkStub);
+    expect(link.props('to')).toBe('/dashboard/links?spaceId=20&edit=31');
+
+    apiRequest.mockResolvedValueOnce({ healthCheckEnabled: false });
+    await wrapper.get('[data-testid="disable-bookmark-health-31"]').trigger('click');
+    await vi.waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/api/admin/links/31', {
+      method: 'PUT',
+      headers: { 'x-space-id': '20' },
+      body: JSON.stringify({ healthCheckEnabled: false }),
+    }));
+
+    const wrapperForDelete = await mountView([{
+      ...bookmarkNotification(),
+      spaceId: 20,
+      href: '/admin/links?edit=31',
+    }] as any);
+    expect(wrapperForDelete.findComponent(RouterLinkStub).props('to')).toBe('/dashboard/links?edit=31&spaceId=20');
+    apiRequest.mockResolvedValueOnce({ ok: true });
+    await wrapperForDelete.get('[data-testid="delete-bookmark-31"]').trigger('click');
+    await vi.waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/api/admin/links/31', {
+      method: 'DELETE',
+      headers: { 'x-space-id': '20' },
+    }));
+  });
 });

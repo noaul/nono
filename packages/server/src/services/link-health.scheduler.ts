@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppServices } from '../types.js';
 import { checkLinksHealth, shouldSkipLinkHealthCheck } from './link-health.service.js';
+import type { SpaceContext } from './space.service.js';
 
 interface SchedulerConfig {
   enabled: boolean;
@@ -48,10 +49,21 @@ export async function runScheduledLinkHealthCheck(
   let checked = 0;
   let failed = 0;
 
-  // One account's failure must not cost every later account its run until the next interval.
+  // One account's or space's failure must not cost every later space or account its run until the next interval.
   for (const user of users) {
+    if (user.status === 'disabled') continue;
     try {
-      checked += await checkUserLinks(services, user, staleBefore);
+      const spaces = (await services.repo.listSpaces(user.id)).filter((space) => !space.archivedAt);
+      let userFailed = false;
+      for (const space of spaces) {
+        try {
+          checked += await checkSpaceLinks(services, user, { userId: user.id, spaceId: space.id }, staleBefore);
+        } catch (error) {
+          userFailed = true;
+          onUserError(user.id, error);
+        }
+      }
+      if (userFailed) failed += 1;
     } catch (error) {
       failed += 1;
       onUserError(user.id, error);
@@ -61,8 +73,13 @@ export async function runScheduledLinkHealthCheck(
   return { checked, failed };
 }
 
-async function checkUserLinks(services: AppServices, user: { id: number; role: string; isOwner?: boolean }, staleBefore: Date) {
-  const links = await services.repo.listLinks(user.id);
+async function checkSpaceLinks(
+  services: AppServices,
+  user: { id: number; role: string; isOwner?: boolean },
+  scope: SpaceContext,
+  staleBefore: Date,
+) {
+  const links = await services.repo.listLinks(scope);
   const due = links.filter((link) => (
     link.healthCheckEnabled !== false
     && !shouldSkipLinkHealthCheck(link.url)
@@ -73,7 +90,7 @@ async function checkUserLinks(services: AppServices, user: { id: number; role: s
     allowPrivateHosts: user.isOwner === true ? services.privateOutboundHosts : [],
     concurrency: 4,
   });
-  await services.repo.updateLinkHealth(user.id, result.results.map((item) => ({
+  await services.repo.updateLinkHealth(scope, result.results.map((item) => ({
     id: item.id,
     url: item.url,
     status: item.status,

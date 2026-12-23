@@ -45,9 +45,27 @@ export function parseBookmarksHtml(html: string) {
   return scopeBookmarksTree(folders, links);
 }
 
+export interface SpaceBookmarkSection {
+  space: { name: string; createdAt: Date; updatedAt: Date };
+  folders: FolderRecord[];
+  links: LinkRecord[];
+}
+
 export function exportBookmarksHtml(folders: FolderRecord[], links: LinkRecord[]) {
   const lines = ['<!DOCTYPE NETSCAPE-Bookmark-file-1>', '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">', '<TITLE>NoNo Bookmarks</TITLE>', '<H1>NoNo Bookmarks</H1>', '<DL><p>'];
   appendFolderLevel(lines, folders, links, null, 1);
+  lines.push('</DL><p>');
+  return `${lines.join('\n')}\n`;
+}
+
+export function exportSpaceBookmarksHtml(sections: SpaceBookmarkSection[]) {
+  const lines = ['<!DOCTYPE NETSCAPE-Bookmark-file-1>', '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">', '<TITLE>NoNo Bookmarks</TITLE>', '<H1>NoNo Bookmarks</H1>', '<DL><p>'];
+  for (const section of sections) {
+    lines.push(`  <DT><H3 ADD_DATE="${toUnixTime(section.space.createdAt)}" LAST_MODIFIED="${toUnixTime(section.space.updatedAt)}">${escapeHtml(section.space.name)}</H3>`);
+    lines.push('  <DL><p>');
+    appendFolderLevel(lines, section.folders, section.links, null, 2);
+    lines.push('  </DL><p>');
+  }
   lines.push('</DL><p>');
   return `${lines.join('\n')}\n`;
 }

@@ -54,7 +54,7 @@ describe('notification service', () => {
       healthReason: 'HTTP 503',
       healthFinalUrl: null,
       healthCheckedAt: now,
-      folder: { name: 'Work' },
+      folder: { name: 'Work', spaceId: 12 },
     };
     const { prisma, queries } = createPrisma({ links: [link] });
     const nodeskReader = vi.fn();
@@ -63,14 +63,15 @@ describe('notification service', () => {
 
     const feed = await service.list({ id: 7, role: 'user' } as any);
 
-    expect(queries.links[0].where).toMatchObject({ folder: { userId: 7 } });
+    expect(queries.links[0].where).toMatchObject({ folder: { userId: 7, space: { archivedAt: null } } });
     expect(queries.links[0].where).toMatchObject({ healthCheckEnabled: true });
     expect(queries.states[0].where.userId).toBe(7);
     expect(feed.items.map((item) => item.source)).toEqual(expect.arrayContaining(['links']));
     expect(feed.items.find((item) => item.source === 'links')).toMatchObject({
       entityId: 31,
+      spaceId: 12,
       targetUrl: 'https://broken.example',
-      href: '/admin/links?edit=31',
+      href: '/admin/links?spaceId=12&edit=31',
     });
     expect(nodeskReader).not.toHaveBeenCalled();
     expect(backupService.list).not.toHaveBeenCalled();

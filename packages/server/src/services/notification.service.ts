@@ -19,6 +19,7 @@ export interface NotificationItem {
   occurredAt: string;
   dueAt: string | null;
   entityId?: number | null;
+  spaceId?: number | null;
   entityType?: 'phone' | 'domain' | 'subscription' | null;
   targetUrl?: string | null;
   /** The bare entity name, so clients never have to parse it back out of `title`. */
@@ -145,7 +146,7 @@ function filterNotificationSources(items: RawNotification[], sources?: Notificat
 async function collectLinkNotifications(prisma: PrismaClient, userId: number, fallbackNow: Date, locale: Locale): Promise<RawNotification[]> {
   const links = await prisma.link.findMany({
     where: {
-      folder: { userId },
+      folder: { userId, space: { archivedAt: null } },
       healthCheckEnabled: true,
       healthStatus: { in: ['broken', 'timeout', 'invalid'] },
     },
@@ -158,7 +159,7 @@ async function collectLinkNotifications(prisma: PrismaClient, userId: number, fa
       healthReason: true,
       healthFinalUrl: true,
       healthCheckedAt: true,
-      folder: { select: { name: true } },
+      folder: { select: { name: true, spaceId: true } },
     },
     orderBy: [{ healthCheckedAt: 'desc' }, { id: 'desc' }],
     take: 100,
@@ -166,13 +167,15 @@ async function collectLinkNotifications(prisma: PrismaClient, userId: number, fa
   return links.filter((link) => link.healthStatus !== 'redirected' && !shouldSkipLinkHealthCheck(link.url)).map((link) => {
     const status = link.healthStatus || 'broken';
     const statusLabel = t(locale, status === 'timeout' ? 'linkTimeout' : status === 'invalid' ? 'linkInvalid' : 'linkBroken');
+    const spaceId = typeof link.folder.spaceId === 'number' && link.folder.spaceId > 0 ? link.folder.spaceId : null;
     return {
       key: stableKey('links', `${link.id}:${status}`),
       source: 'links',
       severity: status === 'timeout' ? 'warning' : 'critical',
       title: t(locale, 'linkNotificationTitle', { name: link.name, status: statusLabel }),
       description: link.healthReason || (link.healthStatusCode ? `HTTP ${link.healthStatusCode}` : `${link.folder.name} · ${link.url}`),
-      href: `/admin/links?edit=${link.id}`,
+      href: spaceId ? `/admin/links?spaceId=${spaceId}&edit=${link.id}` : `/admin/links?edit=${link.id}`,
+      ...(spaceId !== null ? { spaceId } : {}),
       entityId: link.id,
       targetUrl: link.url,
       entityLabel: link.name,

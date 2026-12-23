@@ -11,6 +11,6 @@ const auth = useAuthStore();
   <div class="admin-page-stack import-page">
     <ContentManagementTabs active="import" />
     <BookmarkTransferPanel id="bookmark-import" />
-    <BookmarkExportSchedule v-if="auth.isAdmin" />
+    <BookmarkExportSchedule v-if="auth.isPlatformOwner" />
   </div>
 </template>

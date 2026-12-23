@@ -117,13 +117,19 @@ async function dismiss(item: AdminNotification) {
   }
 }
 
+function spaceHeaders(spaceId?: number | null): Record<string, string> | undefined {
+  return typeof spaceId === 'number' && spaceId > 0 ? { 'x-space-id': String(spaceId) } : undefined;
+}
+
 async function disableBookmarkHealth(item: AdminNotification) {
   if (!item.entityId || isWorking(item, 'disable')) return;
   setWorking(item, 'disable', true);
   error.value = '';
   try {
+    const headers = spaceHeaders(item.spaceId);
     await apiRequest(`/api/admin/links/${item.entityId}`, {
       method: 'PUT',
+      ...(headers ? { headers } : {}),
       body: jsonBody({ healthCheckEnabled: false }),
     });
     removeItem(item);
@@ -150,7 +156,11 @@ async function deleteBookmark(item: AdminNotification) {
   setWorking(item, 'delete', true);
   error.value = '';
   try {
-    await apiRequest(`/api/admin/links/${item.entityId}`, { method: 'DELETE' });
+    const headers = spaceHeaders(item.spaceId);
+    await apiRequest(`/api/admin/links/${item.entityId}`, {
+      method: 'DELETE',
+      ...(headers ? { headers } : {}),
+    });
     removeItem(item);
     notifySuccess(t('notifications.trashed'));
     announceChange();
@@ -192,11 +202,16 @@ function announceChange() {
   window.dispatchEvent(new CustomEvent('nono:notifications-changed'));
 }
 
-function resolveInternalHref(href: string) {
-  if (/^\/admin\/(?:site|notabs|folders|add-bookmark|links|bookmarks|import|automation|trash|notifications|account|llm|tokens)(?:[/?#]|$)/.test(href)) {
-    return `/dashboard${href.slice('/admin'.length)}`;
+function resolveInternalHref(href: string, spaceId?: number | null) {
+  const normalized = /^\/admin\/(?:site|notabs|folders|add-bookmark|links|bookmarks|import|automation|trash|notifications|account|llm|tokens)(?:[/?#]|$)/.test(href)
+    ? `/dashboard${href.slice('/admin'.length)}`
+    : href;
+  if (typeof spaceId === 'number' && spaceId > 0 && /^\/dashboard\/links(?:[/?#]|$)/.test(normalized)) {
+    const url = new URL(normalized, 'http://nono.local');
+    if (!url.searchParams.has('spaceId')) url.searchParams.set('spaceId', String(spaceId));
+    return `${url.pathname}${url.search}${url.hash}`;
   }
-  return href;
+  return normalized;
 }
 
 function isSpaRoute(item: AdminNotification) {
@@ -276,7 +291,7 @@ onMounted(load);
             <component :is="sourceMeta[item.source].icon" :size="18" />
           </span>
           <div class="notification-copy">
-            <RouterLink v-if="isSpaRoute(item)" :to="resolveInternalHref(item.href)" @click="markRead(item)">{{ item.title }}</RouterLink>
+            <RouterLink v-if="isSpaRoute(item)" :to="resolveInternalHref(item.href, item.spaceId)" @click="markRead(item)">{{ item.title }}</RouterLink>
             <a v-else :href="item.href" target="_blank" rel="noreferrer" @click="markRead(item)">{{ item.title }}</a>
             <p>{{ item.description }}</p>
             <small>{{ t(sourceMeta[item.source].labelKey) }} · {{ formatTime(item) }}</small>

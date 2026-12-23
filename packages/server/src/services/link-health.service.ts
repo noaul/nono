@@ -1,4 +1,4 @@
-import type { LinkHealthStatus, LinkRecord, Repository } from './repository.js';
+import type { FolderRecord, LinkHealthStatus, LinkRecord, Repository } from './repository.js';
 import { isIP } from 'node:net';
 import { isPublicAddress, requestSafeResource } from '../utils/safe-fetch.js';
 
@@ -159,18 +159,54 @@ async function mapWithConcurrency<T, R>(items: T[], concurrency: number, action:
 
 const BROKEN_STATUS_LABELS: Record<string, string> = { broken: '访问异常', timeout: '检测超时', invalid: '链接无效' };
 
-/** Links whose last health check failed, for the weekly digest; same filter as the in-app feed. */
+/** Links across all active spaces whose last health check failed, for the weekly digest; same filter as the in-app feed. */
 export async function listBrokenLinks(repo: Repository, userId: number) {
-  const [folders, links] = await Promise.all([repo.listFolders(userId), repo.listLinks(userId)]);
-  const folderNames = new Map(folders.map((folder) => [folder.id, folder.name]));
-  return links
-    .filter((link) => link.healthCheckEnabled !== false && link.healthStatus && link.healthStatus in BROKEN_STATUS_LABELS && !shouldSkipLinkHealthCheck(link.url))
-    .sort((a, b) => (b.healthCheckedAt?.getTime() || 0) - (a.healthCheckedAt?.getTime() || 0) || a.id - b.id)
-    .map((link) => ({
-      name: link.name,
-      url: link.url,
-      status: BROKEN_STATUS_LABELS[link.healthStatus!],
-      statusCode: link.healthStatusCode ?? null,
-      folderName: folderNames.get(link.folderId) || null,
-    }));
+  const user = await repo.findUserById(userId);
+  if (!user || user.status === 'disabled') return [];
+  const spaces = (await repo.listSpaces(userId)).filter((space) => !space.archivedAt);
+  const collected: Array<{
+    id: number;
+    checkedAtMs: number;
+    name: string;
+    url: string;
+    status: string;
+    statusCode: number | null;
+    folderName: string | null;
+    spaceName: string;
+  }> = [];
+  for (const space of spaces) {
+    const scope = { userId, spaceId: space.id };
+    let folders: FolderRecord[];
+    let links: LinkRecord[];
+    try {
+      [folders, links] = await Promise.all([repo.listFolders(scope), repo.listLinks(scope)]);
+    } catch (error) {
+      if ((error as { statusCode?: number })?.statusCode === 404) continue;
+      throw error;
+    }
+    const folderNames = new Map(folders.map((folder) => [folder.id, folder.name]));
+    for (const link of links) {
+      if (
+        link.healthCheckEnabled === false
+        || !link.healthStatus
+        || !(link.healthStatus in BROKEN_STATUS_LABELS)
+        || shouldSkipLinkHealthCheck(link.url)
+      ) {
+        continue;
+      }
+      collected.push({
+        id: link.id,
+        checkedAtMs: link.healthCheckedAt?.getTime() || 0,
+        name: link.name,
+        url: link.url,
+        status: BROKEN_STATUS_LABELS[link.healthStatus],
+        statusCode: link.healthStatusCode ?? null,
+        folderName: folderNames.get(link.folderId) || null,
+        spaceName: space.name,
+      });
+    }
+  }
+  return collected
+    .sort((a, b) => b.checkedAtMs - a.checkedAtMs || a.id - b.id)
+    .map(({ id: _id, checkedAtMs: _checkedAtMs, ...item }) => item);
 }

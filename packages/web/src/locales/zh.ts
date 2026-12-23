@@ -552,7 +552,7 @@ export const zh = {
   exportSchedule: {
     title: '定时导出到 WebDAV',
     enable: '定时导出书签',
-    enableHint: '按计划把全部书签导出为浏览器可导入的 HTML，保存到 WebDAV 的 /nono/bookmarks/，并同步更新 bookmarks-latest.html。',
+    enableHint: '按计划把全部活动空间的书签按空间分组导出为浏览器可导入的 HTML（不含已归档空间），保存到 WebDAV 的 /nono/bookmarks/，并同步更新 bookmarks-latest.html。',
     webdavMissing: '还没有配置 WebDAV。请先在 NoDesk 的备份中心填写 WebDAV 地址和账号。',
     cadence: '频率',
     daily: '每天',

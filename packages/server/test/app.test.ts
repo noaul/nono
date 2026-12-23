@@ -1730,6 +1730,66 @@ describe('NoNo Fastify app', () => {
     expect((await repo.listLinks(second.id))[0]).toMatchObject({ healthStatus: 'ok' });
   });
 
+  it('checks links across all active spaces, skips archived spaces and disabled users, and isolates per-space failures', async () => {
+    const owner = await repo.createUser({
+      username: 'multispace-health',
+      email: 'ms-health@nono.test',
+      displayName: 'MultiSpace',
+      passwordHash: 'unused',
+      role: 'user',
+      membership: 'vip',
+    });
+    const disabled = await repo.createUser({
+      username: 'disabled-health',
+      email: 'disabled-health@nono.test',
+      displayName: 'Disabled',
+      passwordHash: 'unused',
+      role: 'user',
+      status: 'disabled',
+    });
+    const initialSpace = (await repo.getInitialSpace(owner.id))!;
+    const secondSpace = await repo.createSpace(owner.id, { name: 'Work', slug: 'work' });
+    const thirdSpace = await repo.createSpace(owner.id, { name: 'Research', slug: 'research' });
+
+    const folderA = await repo.createFolder({ userId: owner.id, spaceId: initialSpace.id, parentId: null, name: 'A', sortOrder: 10 });
+    const linkA = await repo.createLink({ folderId: folderA.id, name: 'A-link', url: 'https://space-a.example/', sortOrder: 10 });
+    const folderB = await repo.createFolder({ userId: owner.id, spaceId: secondSpace.id, parentId: null, name: 'B', sortOrder: 10 });
+    const linkB = await repo.createLink({ folderId: folderB.id, name: 'B-link', url: 'https://space-b.example/', sortOrder: 10 });
+    const folderC = await repo.createFolder({ userId: owner.id, spaceId: thirdSpace.id, parentId: null, name: 'C', sortOrder: 10 });
+    const linkC = await repo.createLink({ folderId: folderC.id, name: 'C-link', url: 'https://space-c.example/', sortOrder: 10 });
+
+    await repo.updateSpace({ userId: owner.id, spaceId: secondSpace.id }, { makeDefault: true });
+    await repo.updateSpace({ userId: owner.id, spaceId: initialSpace.id }, { archived: true });
+
+    const safeRequester = vi.fn(async (url: string) => ({
+      statusCode: url.includes('space-b') ? 404 : 200,
+      headers: {},
+      body: Buffer.alloc(0),
+      finalUrl: url,
+    }));
+    const errors: number[] = [];
+    const run = await runScheduledLinkHealthCheck(
+      { repo, safeRequester, privateOutboundHosts: [] } as unknown as AppServices,
+      24 * 60 * 60 * 1000,
+      new Date(),
+      (userId) => errors.push(userId),
+    );
+
+    expect(errors).toEqual([]);
+    expect(run.failed).toBe(0);
+    expect(safeRequester).not.toHaveBeenCalledWith('https://space-a.example/', expect.anything());
+    expect((await repo.listLinks({ userId: owner.id, spaceId: secondSpace.id })).find((item) => item.id === linkB.id)).toMatchObject({
+      healthStatus: 'broken',
+      healthStatusCode: 404,
+    });
+    expect((await repo.listLinks({ userId: owner.id, spaceId: thirdSpace.id })).find((item) => item.id === linkC.id)).toMatchObject({
+      healthStatus: 'ok',
+      healthStatusCode: 200,
+    });
+    expect(linkA.healthStatus).toBeUndefined();
+    expect(disabled.status).toBe('disabled');
+  });
+
   it('does not grant regular users the administrator private-host allowlist', async () => {
     await app.close();
     const safeRequester = vi.fn(async (url: string) => ({ statusCode: 200, headers: {}, body: Buffer.alloc(0), finalUrl: url }));
@@ -2033,10 +2093,62 @@ describe('NoNo Fastify app', () => {
     });
 
     expect(updated.statusCode).toBe(200);
-    expect(updated.json().data).toMatchObject({ id: folderId, userId: 1, name: 'Still owned by admin' });
+    expect(updated.json().data).toMatchObject({ id: folderId, userId: 1, name: 'Still owned by admin', locked: false });
     expect(updated.json().data.createdAt).toBe(originalCreatedAt);
-    expect(updated.json().data.passwordHash).toBeNull();
+    expect(updated.json().data).not.toHaveProperty('passwordHash');
+    expect((await repo.getFolder(1, folderId))?.passwordHash ?? null).toBeNull();
     expect((await repo.listFolders(reader.userId)).some((item) => item.id === folderId)).toBe(false);
+  });
+
+  it('never exposes folder passwordHash in list, create or update responses, including API token reads', async () => {
+    const adminCookie = await setupAdmin();
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/admin/folders',
+      headers: { cookie: adminCookie },
+      payload: { name: 'Protected', password: 'SecretPassword2026!', passwordHint: 'Team key' },
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json().data).toMatchObject({ name: 'Protected', locked: true, passwordHint: 'Team key' });
+    expect(created.json().data).not.toHaveProperty('passwordHash');
+    expect(created.body).not.toContain('passwordHash');
+
+    const folderId = created.json().data.id;
+    const storedHash = (await repo.getFolder(1, folderId))?.passwordHash;
+    expect(storedHash).toBeTruthy();
+    expect(created.body).not.toContain(String(storedHash));
+
+    const renamed = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/folders/${folderId}`,
+      headers: { cookie: adminCookie },
+      payload: { name: 'Protected Renamed' },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json().data).toMatchObject({ id: folderId, name: 'Protected Renamed', locked: true });
+    expect(renamed.json().data).not.toHaveProperty('passwordHash');
+
+    const token = (await repo.createToken(1, 'Read token', null, ['bookmarks:read'])).token;
+    const listed = await app.inject({
+      method: 'GET',
+      url: '/api/admin/folders',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(listed.statusCode).toBe(200);
+    const listedProtected = listed.json().data.find((item: { id: number }) => item.id === folderId);
+    expect(listedProtected).toMatchObject({ id: folderId, locked: true, passwordHint: 'Team key' });
+    expect(listedProtected).not.toHaveProperty('passwordHash');
+    expect(listed.body).not.toContain('passwordHash');
+
+    const unlocked = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/folders/${folderId}`,
+      headers: { cookie: adminCookie },
+      payload: { password: '' },
+    });
+    expect(unlocked.statusCode).toBe(200);
+    expect(unlocked.json().data).toMatchObject({ id: folderId, locked: false });
+    expect(unlocked.json().data).not.toHaveProperty('passwordHash');
   });
 
   it('does not allow link updates to change server-owned fields', async () => {

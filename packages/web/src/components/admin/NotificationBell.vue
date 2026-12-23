@@ -44,11 +44,16 @@ function openPanel() {
   if (open.value) void load();
 }
 
-function resolveInternalHref(href: string) {
-  if (/^\/admin\/(?:site|notabs|folders|add-bookmark|links|bookmarks|import|automation|trash|notifications|account|llm|tokens)(?:[/?#]|$)/.test(href)) {
-    return `/dashboard${href.slice('/admin'.length)}`;
+function resolveInternalHref(href: string, spaceId?: number | null) {
+  const normalized = /^\/admin\/(?:site|notabs|folders|add-bookmark|links|bookmarks|import|automation|trash|notifications|account|llm|tokens)(?:[/?#]|$)/.test(href)
+    ? `/dashboard${href.slice('/admin'.length)}`
+    : href;
+  if (typeof spaceId === 'number' && spaceId > 0 && /^\/dashboard\/links(?:[/?#]|$)/.test(normalized)) {
+    const url = new URL(normalized, 'http://nono.local');
+    if (!url.searchParams.has('spaceId')) url.searchParams.set('spaceId', String(spaceId));
+    return `${url.pathname}${url.search}${url.hash}`;
   }
-  return href;
+  return normalized;
 }
 
 function isSpaRoute(item: AdminNotification) {
@@ -104,7 +109,7 @@ onBeforeUnmount(() => {
             v-if="isSpaRoute(item)"
             class="notification-preview-item"
             :class="{ 'is-unread': !item.read }"
-            :to="resolveInternalHref(item.href)"
+            :to="resolveInternalHref(item.href, item.spaceId)"
             @click="markRead(item); open = false"
           >
             <i :class="`severity-${item.severity}`" aria-hidden="true"></i>

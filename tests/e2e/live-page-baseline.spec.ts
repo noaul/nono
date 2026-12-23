@@ -1,17 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { authenticateLiveSession, hasLiveBrowserAuth } from './support/live-auth';
 
-const authToken = process.env.E2E_AUTH_TOKEN || '';
-const liveEnabled = process.env.E2E_LIVE === '1' && Boolean(authToken);
+const liveEnabled = process.env.E2E_LIVE === '1' && hasLiveBrowserAuth();
 const captureDir = process.env.E2E_CAPTURE_DIR || '';
 
 test.describe('live RN page baseline', () => {
-  test.skip(!liveEnabled, 'Set E2E_LIVE and E2E_AUTH_TOKEN to run live page acceptance.');
-  test.use({ extraHTTPHeaders: { authorization: `Bearer ${authToken}` } });
+  test.skip(!liveEnabled, 'Set E2E_LIVE=1 and E2E_USERNAME/E2E_PASSWORD (or E2E_SESSION_COOKIE) to run live page acceptance.');
 
   for (const route of ['/admin/folders', '/admin/links', '/nodesk']) {
     test(`${route} renders without horizontal overflow`, async ({ page }, testInfo) => {
+      if (route !== '/nodesk') {
+        await authenticateLiveSession(page);
+      }
+
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('load');
 
@@ -19,11 +22,17 @@ test.describe('live RN page baseline', () => {
         await expect(page.getByRole('main')).toBeVisible();
         await expect(page.locator('.ambient-brand')).toBeVisible();
       } else if (route === '/admin/folders') {
-        await expect(page.getByTestId('start-folder-sort')).toBeVisible();
-        await expect(page.getByText('正在加载文件夹')).toBeHidden();
-      } else {
+        await expect(page).toHaveURL(/\/dashboard\/links#folder-management$/);
+        await expect(page.getByTestId('folder-management')).toBeVisible();
         await expect(page.locator('.folder-pill').first()).toBeVisible();
         await expect(page.getByText('正在加载书签')).toBeHidden();
+        await expect(page.getByText('A browser session is required')).toHaveCount(0);
+      } else {
+        await expect(page).toHaveURL(/\/dashboard\/links$/);
+        await expect(page.getByTestId('bookmark-card')).toBeVisible();
+        await expect(page.locator('.folder-pill').first()).toBeVisible();
+        await expect(page.getByText('正在加载书签')).toBeHidden();
+        await expect(page.getByText('A browser session is required')).toHaveCount(0);
       }
 
       const metrics = await readPageMetrics(page);

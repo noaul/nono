@@ -28,16 +28,31 @@ describe('ImportView', () => {
     expect(wrapper.find('[data-testid="preview-bookmarks"]').exists()).toBe(true);
   });
 
-  it('shows the WebDAV export schedule to administrators only', async () => {
+  it('shows the WebDAV export schedule to the platform owner only', async () => {
     const member = mount(ImportView);
     await vi.dynamicImportSettled();
     expect(member.find('[data-testid="bookmark-export-schedule"]').exists()).toBe(false);
     expect(apiRequest).not.toHaveBeenCalledWith('/api/admin/bookmark-export');
 
-    useAuthStore().user = { id: 1, username: 'admin', displayName: 'Admin', email: 'a@x', role: 'admin' };
-    const admin = mount(ImportView);
+    useAuthStore().user = {
+      id: 2,
+      username: 'moderator',
+      displayName: 'Moderator',
+      email: 'm@x',
+      role: 'admin',
+      isOwner: false,
+      platformPermissions: ['users:read'],
+    };
+    const delegatedAdmin = mount(ImportView);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    await admin.vm.$nextTick();
-    expect(admin.find('[data-testid="bookmark-export-schedule"]').exists()).toBe(true);
+    await delegatedAdmin.vm.$nextTick();
+    expect(delegatedAdmin.find('[data-testid="bookmark-export-schedule"]').exists()).toBe(false);
+    expect(apiRequest).not.toHaveBeenCalledWith('/api/admin/bookmark-export');
+
+    useAuthStore().user = { id: 1, username: 'admin', displayName: 'Admin', email: 'a@x', role: 'admin', isOwner: true };
+    const owner = mount(ImportView);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await owner.vm.$nextTick();
+    expect(owner.find('[data-testid="bookmark-export-schedule"]').exists()).toBe(true);
   });
 });

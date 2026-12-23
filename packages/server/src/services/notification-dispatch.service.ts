@@ -24,6 +24,7 @@ export interface BrokenLink {
   status: string;
   statusCode?: number | null;
   folderName?: string | null;
+  spaceName?: string | null;
 }
 
 /** The most recent digest slot at or before `now`, as a UTC instant. */
@@ -109,7 +110,8 @@ export function createNotificationDispatcher(options: NotificationDispatcherOpti
   function linkDigest(links: BrokenLink[]): ChannelMessage {
     const lines = links.slice(0, LINK_DIGEST_LINE_LIMIT).map((link) => {
       const status = [link.status, link.statusCode ? `HTTP ${link.statusCode}` : ''].filter(Boolean).join(' · ');
-      return [`• ${link.name}（${status}）`, `  ${link.url}`, link.folderName ? `  文件夹：${link.folderName}` : ''].filter(Boolean).join('\n');
+      const location = [link.spaceName ? `空间：${link.spaceName}` : '', link.folderName ? `文件夹：${link.folderName}` : ''].filter(Boolean).join(' · ');
+      return [`• ${link.name}（${status}）`, `  ${link.url}`, location ? `  ${location}` : ''].filter(Boolean).join('\n');
     });
     if (links.length > LINK_DIGEST_LINE_LIMIT) lines.push(`…以及另外 ${links.length - LINK_DIGEST_LINE_LIMIT} 个。`);
     const manage = absolute('/admin/links#bookmark-tools');

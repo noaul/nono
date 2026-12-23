@@ -28,7 +28,7 @@ export async function folderRoutes(app: FastifyInstance, services: AppServices) 
   app.get('/api/admin/folders', async (request, reply) => {
     const context = await requireBookmarkSpace(request, reply, services);
     if (!context) return;
-    return sendOk(reply, await services.repo.listFolders(context));
+    return sendOk(reply, (await services.repo.listFolders(context)).map(publicAdminFolder));
   });
 
   app.post('/api/admin/folders', async (request, reply) => {
@@ -44,7 +44,7 @@ export async function folderRoutes(app: FastifyInstance, services: AppServices) 
     await assertValidParent(services, context, 0, parentId);
     const created = await services.repo.createFolder({ ...context, parentId, visibility: body.visibility, name: body.name, icon: body.icon || '', description: body.description || '', sortOrder: Number(body.sortOrder || createSortOrder()), passwordHash: body.password ? await hashPassword(body.password) : null, passwordHint: body.passwordHint || '' });
     setAuditContext(request, { resourceId: created.id, resourceLabel: created.name, details: { after: folderAuditSnapshot(created) } });
-    return sendOk(reply, created);
+    return sendOk(reply, publicAdminFolder(created));
   });
 
   app.put('/api/admin/folders/reorder', async (request, reply) => {
@@ -97,7 +97,7 @@ export async function folderRoutes(app: FastifyInstance, services: AppServices) 
       resourceLabel: updated.name,
       details: { before, after: folderAuditSnapshot(updated) },
     });
-    return sendOk(reply, updated);
+    return sendOk(reply, publicAdminFolder(updated));
   });
 
   app.delete('/api/admin/folders/:id', async (request, reply) => {
@@ -155,6 +155,25 @@ function collectFolderTreeIds(folders: Array<{ id: number; parentId?: number | n
     }
   }
   return ids;
+}
+
+function publicAdminFolder(folder: FolderRecord) {
+  return {
+    id: folder.id,
+    userId: folder.userId,
+    ...(folder.spaceId !== undefined ? { spaceId: folder.spaceId } : {}),
+    parentId: folder.parentId ?? null,
+    visibility: folder.visibility ?? 'inherited',
+    isInbox: Boolean(folder.isInbox),
+    name: folder.name,
+    icon: folder.icon ?? null,
+    description: folder.description ?? null,
+    sortOrder: folder.sortOrder,
+    passwordHint: folder.passwordHint ?? null,
+    locked: Boolean(folder.passwordHash),
+    createdAt: folder.createdAt,
+    updatedAt: folder.updatedAt,
+  };
 }
 
 function folderAuditSnapshot(folder: FolderRecord) {
