@@ -21,7 +21,7 @@ NoNo 是可以自托管的多用户书签导航和 NoDesk 工作台。站长在 
 
 新账户的默认空间和每个新增空间都为空白私密空间。公开空间仅展示路径上所有目录都设为公开的书签。已有主页保留原展示规则。普通用户与 VIP 是会员方案，管理员是独立角色。授予 VIP 不会授予平台管理权限。
 
-参阅 [连接 ChatGPT、Gemini、扩展和 Android](docs/deployment/bookmark-mcp.md)、[Cloudflare 部署](docs/deployment/cloudflare-tunnel.md) 和 [独立 Workers 原型](apps/nono-worker/README.md)。
+参阅 [连接 ChatGPT、Gemini、扩展和 Android](docs/deployment/bookmark-mcp.md) · [Cloudflare 接入](docs/deployment/cloudflare-tunnel.md) · [Cloudflare 验证计划](docs/superpowers/plans/2026-12-24-cloudflare-validation.md)。
 
 ## 快速开始
 
@@ -109,6 +109,18 @@ flock -n /var/lock/nono-deploy.lock npm run deploy:rollback -- \
 
 `deploy:rollback` 只切换镜像，不会还原数据库或数据卷，不能单独回退不兼容的数据库迁移。部署、恢复和仅镜像回滚必须使用同一 `flock -n /var/lock/nono-deploy.lock` 锁串行执行；锁被占用时会立即失败。详细步骤见 [Compose 部署与恢复手册](docs/deployment/compose-verified-deploy.md)。
 
+## 使用 Cloudflare
+
+完整站点推荐保留 Docker Compose、PostgreSQL 和 NoDesk 持久卷。当前 `noaul.com` 由 Cloudflare 代理到源站 OpenResty，再转发给应用网关。也可以按[接入手册](docs/deployment/cloudflare-tunnel.md)改用 Tunnel，两种方式都能保留原有数据和登录地址。
+
+| 目标 | 入口与当前状态 |
+| --- | --- |
+| 验收现有站点 | 用公网域名运行 `node scripts/accept-deployment.mjs --base-url https://example.com`，再按手册核对短地址、缓存和 MCP 授权。 |
+| 试验原生书签 API | [Workers + D1 原型](apps/nono-worker/README.md)支持本地 Miniflare 测试。D1 绑定仍是占位值，尚未接入主站前端。 |
+| 试验 NoDesk | [OpenNext 构建](apps/nodesk/README.md)可生成 Worker 包。登录、内容保存、备份和通知仍需同源 NoNo API。 |
+
+复核现网后，计划用独立测试域名和合成数据验证账号隔离、中文搜索、并发写入和费用。详见[验证步骤与回退条件](docs/superpowers/plans/2026-12-24-cloudflare-validation.md)。
+
 ## 备份与恢复
 
 区分两种备份：
@@ -137,14 +149,14 @@ flock -n /var/lock/nono-deploy.lock npm run backup:restore -- \
 
 ## 本地开发与测试
 
-需要 Node.js 24.15+、npm、NoDesk 使用的 pnpm（版本见 `apps/nodesk/package.json`），以及 PostgreSQL。根目录 npm workspaces 只包含 `packages/*`；三个 `apps/*` 项目分别保留锁文件。
+需要 Node.js 24.15+、npm、NoDesk 使用的 pnpm（版本见 `apps/nodesk/package.json`），以及 PostgreSQL。根目录 npm workspaces 只包含 `packages/*`。
 
 ```bash
 npm run install:all
 npm run prisma:generate
 ```
 
-主项目使用 npm 工作区，NoDesk 使用独立的 pnpm 锁文件。
+`install:all` 安装主项目和 NoDesk。可选的 Workers 原型有独立的 npm 锁文件，需按[原型说明](apps/nono-worker/README.md)单独安装、测试和审计。
 
 仅开发 NoNo 可先运行 `npm ci`。为本地数据库填写 `.env` 的 `DATABASE_URL`，保持它与 `POSTGRES_PASSWORD` 一致，然后：
 
@@ -217,6 +229,7 @@ packages/web       NoNo Vue 前端
 packages/extension Chrome 扩展
 apps/android       Android 应用（Kotlin + WebView）
 apps/nodesk        NoDesk Next.js 工作台
+apps/nono-worker   Cloudflare Workers + D1 书签 API 原型
 docker             网关与容器入口
 scripts            部署、验收、备份、恢复与迁移
 tests              E2E、集成与部署契约测试

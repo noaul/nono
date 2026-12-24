@@ -8,7 +8,7 @@ NoNo hosts multi-user bookmark navigation and NoDesk. The platform owner manages
 
 The root page uses the owner's selected home space. Other owner spaces use short paths such as `/work` or `/2` when available. Existing usernames, aliases and system routes take precedence, and links with the owner's username still work. `/alice` opens Alice's default space. `/alice/1`, `/alice/2` and `/alice/work` open specific spaces. Create, switch and archive spaces at `/dashboard/spaces`. New spaces start blank and private. Public spaces show bookmarks only through explicitly public folder paths. Existing sites retain legacy visibility.
 
-Connect a remote client to `https://your-domain/mcp` via OAuth. Choose one space and grant read, save or organize permissions. Revoke connections at `/dashboard/connections`. See the [MCP guide](docs/deployment/bookmark-mcp.md), [Cloudflare guide](docs/deployment/cloudflare-tunnel.md) and [Workers prototype](apps/nono-worker/README.md).
+Connect a remote client to `https://your-domain/mcp` via OAuth. Choose one space and grant read, save or organize permissions. Revoke connections at `/dashboard/connections`. See the [MCP guide](docs/deployment/bookmark-mcp.md), [Cloudflare guide](docs/deployment/cloudflare-tunnel.md) and [Cloudflare validation plan](docs/superpowers/plans/2026-12-24-cloudflare-validation.md).
 
 ## Quick start
 
@@ -96,6 +96,18 @@ flock -n /var/lock/nono-deploy.lock npm run deploy:rollback -- \
 
 `deploy:rollback` only switches images; it does not restore the database or volumes and cannot alone reverse an incompatible migration. Serialize deployment, restore, and image-rollback operations with the same `flock -n /var/lock/nono-deploy.lock`; a busy operation fails immediately. See the [Compose deployment runbook](docs/deployment/compose-verified-deploy.md).
 
+## Using Cloudflare
+
+For the full site, keep Docker Compose, PostgreSQL and the NoDesk volume. Cloudflare currently proxies `noaul.com` to OpenResty at the origin, which forwards requests to the application gateway. [Cloudflare Tunnel](docs/deployment/cloudflare-tunnel.md) is an optional alternative that keeps the same data and sign-in URL.
+
+| Goal | Where to start |
+| --- | --- |
+| Check a live site | Run `node scripts/accept-deployment.mjs --base-url https://example.com` with your public origin. Follow the guide to check short links, caching and MCP authorization separately. |
+| Test the bookmark API | The [Workers + D1 prototype](apps/nono-worker/README.md) runs locally in Miniflare. Its D1 binding is a placeholder and the main web app is not connected. |
+| Test NoDesk | The [OpenNext build](apps/nodesk/README.md) produces a Worker bundle. Sign-in, content editing, backups and notifications still need the same-origin NoNo API. |
+
+The [validation plan](docs/superpowers/plans/2026-12-24-cloudflare-validation.md) covers account isolation, Chinese search, concurrent writes, costs and rollback using a separate test domain and synthetic data.
+
 ## Backup and restore
 
 Two backup scopes are available:
@@ -124,14 +136,14 @@ Full archives are not additionally encrypted and do not contain `.env`, certific
 
 ## Development and verification
 
-Install Node.js 24.15+, npm, PostgreSQL, and the pnpm version declared in `apps/nodesk/package.json`. Root npm workspaces contain only `packages/*`; each `apps/*` project has its own lockfile.
+Install Node.js 24.15+, npm, PostgreSQL, and the pnpm version declared in `apps/nodesk/package.json`. Root npm workspaces contain only `packages/*`.
 
 ```bash
 npm run install:all
 npm run prisma:generate
 ```
 
-The app uses npm workspaces. NoDesk has its own pnpm lockfile.
+`install:all` installs the npm workspaces and NoDesk. The optional Worker has a separate npm lockfile. Follow the [prototype guide](apps/nono-worker/README.md) to install, test and audit it independently.
 
 For NoNo-only development, `npm ci` is sufficient to install its dependencies. Set `.env`'s `DATABASE_URL` to your local database and keep it consistent with `POSTGRES_PASSWORD`:
 
@@ -202,7 +214,8 @@ Gateway variables:
 packages/server    NoNo API, Prisma, authentication, backups, jobs
 packages/web       NoNo Vue frontend
 packages/extension Chrome extension
-apps/nodesk          NoDesk Next.js content site
+apps/nodesk        NoDesk Next.js workspace
+apps/nono-worker   Cloudflare Workers + D1 bookmark API prototype
 docker             Gateway and container entry
 scripts            Deployment, acceptance, backups, restore, migration
 tests              E2E, integration and deployment contracts
