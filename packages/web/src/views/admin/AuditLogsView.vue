@@ -367,8 +367,8 @@ onMounted(() => {
 .audit-filter-bar > select,
 .audit-search-field { height: var(--ui-control-h); min-height: var(--ui-control-h); min-width: 0; }
 
-.audit-filter-bar > input,
-.audit-filter-bar > select { padding: 6px 9px; }
+.audit-filter-bar > input { padding: 6px 10px; }
+.audit-filter-bar > select { padding: 0 30px 0 10px; }
 
 .audit-search-field {
   align-items: center;

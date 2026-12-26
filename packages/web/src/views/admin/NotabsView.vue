@@ -467,15 +467,16 @@ onMounted(load);
 }
 
 .notab-visibility-select {
-  background: var(--ui-surface);
+  background-color: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text);
-  font: inherit;
+  font-family: inherit;
   font-size: 13px;
+  font-weight: 500;
   height: var(--ui-control-h-sm);
   min-height: var(--ui-control-h-sm);
-  padding: 0 8px;
+  padding: 0 28px 0 10px;
   width: 100%;
 }
 

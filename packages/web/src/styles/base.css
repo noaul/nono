@@ -141,7 +141,7 @@ a {
 .field input,
 .field textarea,
 .field select {
-  background: var(--ui-surface);
+  background-color: var(--ui-surface);
   border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text);
@@ -150,6 +150,10 @@ a {
   padding: 9px 12px;
   width: 100%;
   transition: border-color var(--ui-dur-fast) var(--ui-ease), box-shadow var(--ui-dur-fast) var(--ui-ease);
+}
+
+.field select {
+  padding-right: 32px;
 }
 
 .field input:focus,

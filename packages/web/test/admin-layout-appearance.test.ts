@@ -1,5 +1,7 @@
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import { reactive } from 'vue';
+import { routeLocationKey } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardLayout from '../src/components/DashboardLayout.vue';
 import AdminLayout from '../src/components/AdminLayout.vue';
@@ -27,8 +29,8 @@ describe('AdminLayout and DashboardLayout appearance settings', () => {
       global: {
         stubs: { RouterLink: RouterLinkStub },
         plugins: [pinia],
-        mocks: {
-          $route: { path: '/dashboard/links' },
+        provide: {
+          [routeLocationKey as symbol]: reactive({ path: '/dashboard/links', meta: {}, query: {}, hash: '' }),
         },
       },
     });
@@ -39,7 +41,7 @@ describe('AdminLayout and DashboardLayout appearance settings', () => {
     expect(mockedApiRequest).toHaveBeenCalledWith('/api/admin/notifications?limit=5');
     expect(wrapper.get('.admin-shell').attributes('style')).toBeUndefined();
     expect(wrapper.findAllComponents(RouterLinkStub)[0].props('to')).toBe('/');
-    expect(wrapper.get('.admin-nav').text()).toContain('内容管理');
+    expect(wrapper.get('.workbench-sidebar').text()).toContain('内容管理');
     expect(wrapper.get('.admin-nav').text()).toContain('NoTab 管理');
     expect(wrapper.get('.admin-nav').findAll('.nav-button').filter((item) => item.text() === '内容管理')).toHaveLength(0);
     expect(wrapper.get('.admin-nav').text()).not.toContain('新增书签');
@@ -58,8 +60,8 @@ describe('AdminLayout and DashboardLayout appearance settings', () => {
       global: {
         stubs: { RouterLink: RouterLinkStub },
         plugins: [pinia],
-        mocks: {
-          $route: { path: '/admin/users' },
+        provide: {
+          [routeLocationKey as symbol]: reactive({ path: '/admin/users', meta: {}, query: {}, hash: '' }),
         },
       },
     });

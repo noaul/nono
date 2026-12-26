@@ -11,7 +11,7 @@
   background: var(--ui-shell-bg);
   color: var(--ui-text);
   display: flex;
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   font-optical-sizing: auto;
   gap: var(--ui-shell-gap);
   height: 100dvh;
@@ -85,7 +85,7 @@
   flex-direction: column;
   gap: 6px;
   overflow: hidden;
-  padding: 12px 6px 10px;
+  padding: 12px 4px 10px;
   width: var(--ui-rail-w);
 }
 
@@ -134,26 +134,6 @@
   width: 100%;
 }
 
-.admin-shell select {
-  appearance: auto;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
-}
-
-.admin-shell select:disabled {
-  cursor: not-allowed;
-}
-
-.admin-shell option {
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  font-family: inherit;
-  font-size: 13px;
-}
-
 .rail-scroll::-webkit-scrollbar {
   display: none;
 }
@@ -168,13 +148,13 @@
   gap: 3px;
   justify-content: center;
   min-height: 48px;
-  padding: 6px 4px;
+  padding: 6px 2px;
   text-decoration: none;
   transition:
     background-color var(--ui-dur-fast) var(--ui-ease),
     box-shadow var(--ui-dur-fast) var(--ui-ease),
     color var(--ui-dur-fast) var(--ui-ease);
-  width: 54px;
+  width: 58px;
 }
 
 .rail-item svg {
@@ -184,9 +164,9 @@
 }
 
 .rail-item-label {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.2;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -281,13 +261,20 @@
   transition: none;
 }
 
-.admin-shell[data-sider-collapsed='true'] .workbench-sidebar {
+.admin-shell[data-sider-collapsed='true'] .workbench-sidebar,
+.admin-shell[data-has-subnav='false'] .workbench-sidebar {
   border-color: transparent;
   box-shadow: none;
   margin-left: calc(var(--ui-shell-gap) * -1);
   opacity: 0;
   pointer-events: none;
   width: 0;
+}
+
+@media (min-width: 768px) {
+  .admin-shell[data-has-subnav='true'][data-sider-collapsed='false'] .content-management-tabs {
+    display: none;
+  }
 }
 
 .sidebar-inner {
@@ -312,11 +299,29 @@
 .sidebar-brand {
   align-items: center;
   color: var(--ui-nav-text-strong);
-  display: flex;
+  display: none;
   flex: 1 1 auto;
   gap: var(--ui-space-2);
   min-width: 0;
   text-decoration: none;
+}
+
+.sidebar-module-head {
+  align-items: center;
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+.sidebar-module-title {
+  color: var(--ui-nav-text-strong);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .brand-logo {
@@ -662,20 +667,20 @@
 
 .page-title p {
   color: var(--ui-text-subtle);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   letter-spacing: 0;
+  line-height: 1.2;
   margin: 0;
-  text-transform: uppercase;
 }
 
 /* The topbar carries the only visible h1 on the page. */
 .page-title h1 {
   color: var(--ui-text);
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: 0;
-  line-height: 1.25;
+  line-height: 1.28;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -694,6 +699,15 @@
   --color-mode-shadow: none;
   --color-mode-surface: var(--ui-surface);
   --color-mode-text: var(--ui-text-muted);
+}
+
+.workbench-topbar .color-mode-trigger:hover,
+.workbench-topbar .color-mode-trigger:focus-visible,
+.workbench-topbar .language-trigger:hover,
+.workbench-topbar .language-trigger:focus-visible {
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text);
+  transform: none;
 }
 
 .topbar-actions {
@@ -1288,19 +1302,54 @@
 .admin-search-input,
 .inline-link-input,
 .inline-link-select {
-  background: var(--admin-control-bg);
+  background-color: var(--admin-control-bg);
   border: 1px solid var(--ui-border);
   border-radius: var(--admin-control-radius);
   color: var(--ui-text);
-  font: inherit;
+  font-family: inherit;
   font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
   min-height: var(--admin-control-height);
   min-width: 0;
   padding: 0 var(--ui-space-3);
   transition:
+    background-color var(--ui-dur-fast) var(--ui-ease),
     border-color var(--ui-dur-fast) var(--ui-ease),
     box-shadow var(--ui-dur-fast) var(--ui-ease);
   width: 100%;
+}
+
+.admin-shell select,
+.admin-shell .inline-link-select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: var(--ui-select-chevron);
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+  background-size: 14px 14px;
+  cursor: pointer;
+  font-weight: 500;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+}
+
+.admin-shell select:hover:not(:disabled) {
+  background-color: var(--ui-surface-sunken);
+  border-color: var(--ui-border-strong);
+}
+
+.admin-shell select:disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+
+.admin-shell option {
+  background-color: var(--ui-surface-raised);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .admin-shell textarea {
@@ -2607,7 +2656,8 @@
   }
 
   .workbench-sidebar,
-  .admin-shell[data-sider-collapsed='true'] .workbench-sidebar {
+  .admin-shell[data-sider-collapsed='true'] .workbench-sidebar,
+  .admin-shell[data-has-subnav='false'] .workbench-sidebar {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--ui-surface);
@@ -2632,13 +2682,22 @@
   }
 
   .workbench-sidebar.is-mobile-open,
-  .admin-shell[data-sider-collapsed='true'] .workbench-sidebar.is-mobile-open {
+  .admin-shell[data-sider-collapsed='true'] .workbench-sidebar.is-mobile-open,
+  .admin-shell[data-has-subnav='false'] .workbench-sidebar.is-mobile-open {
     transform: translateX(0);
     visibility: visible;
   }
 
   .sidebar-inner {
     width: 100%;
+  }
+
+  .sidebar-brand {
+    display: flex;
+  }
+
+  .sidebar-module-head {
+    display: none;
   }
 
   .brand-logo {

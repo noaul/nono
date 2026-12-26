@@ -61,6 +61,7 @@ const mobileNavCloseRef = ref<HTMLButtonElement | null>(null);
 type NavItem = {
   to: string;
   labelKey: MessageKey;
+  railLabelKey?: MessageKey;
   titleKey: MessageKey;
   icon: Component;
   permission?: PlatformPermission;
@@ -72,10 +73,17 @@ type NavItem = {
 type NavSection = { labelKey: MessageKey; items: NavItem[] };
 
 const railPrimaryItems: NavItem[] = [
-  { to: '/admin', labelKey: 'platform.navOverview', titleKey: 'platform.titleOverview', icon: LayoutDashboard },
+  {
+    to: '/admin',
+    labelKey: 'platform.navOverview',
+    railLabelKey: 'platform.railOverview',
+    titleKey: 'platform.titleOverview',
+    icon: LayoutDashboard,
+  },
   {
     to: '/admin/users',
-    labelKey: 'platform.navUsers',
+    labelKey: 'platform.sectionDirectory',
+    railLabelKey: 'platform.railDirectory',
     titleKey: 'platform.titleUsers',
     icon: Users,
     permission: 'users:read',
@@ -89,20 +97,14 @@ const railPrimaryItems: NavItem[] = [
   },
   {
     to: '/admin/permissions',
-    labelKey: 'platform.navPermissions',
+    labelKey: 'platform.sectionGovernance',
+    railLabelKey: 'platform.railGovernance',
     titleKey: 'platform.titlePermissions',
     icon: ShieldCheck,
     permission: 'users:read',
-    children: [{ to: '/admin/permissions', labelKey: 'platform.navPermissions', titleKey: 'platform.titlePermissions', icon: ShieldCheck, permission: 'users:read' }],
-  },
-  {
-    to: '/admin/registration',
-    labelKey: 'platform.sectionGovernance',
-    titleKey: 'platform.titleRegistration',
-    icon: SlidersHorizontal,
-    ownerOnly: true,
-    matches: ['/admin/registration', '/admin/login'],
+    matches: ['/admin/permissions', '/admin/registration', '/admin/login'],
     children: [
+      { to: '/admin/permissions', labelKey: 'platform.navPermissions', titleKey: 'platform.titlePermissions', icon: ShieldCheck, permission: 'users:read' },
       { to: '/admin/registration', labelKey: 'platform.navRegistration', titleKey: 'platform.titleRegistration', icon: UserPlus, ownerOnly: true },
       { to: '/admin/login', labelKey: 'platform.navLoginPolicy', titleKey: 'platform.titleLoginPolicy', icon: KeyRound, ownerOnly: true },
     ],
@@ -110,10 +112,10 @@ const railPrimaryItems: NavItem[] = [
   {
     to: '/admin/audit',
     labelKey: 'admin.navAudit',
+    railLabelKey: 'platform.railAudit',
     titleKey: 'admin.titleAudit',
     icon: ScrollText,
     permission: 'audit:read',
-    children: [{ to: '/admin/audit', labelKey: 'admin.navAudit', titleKey: 'admin.titleAudit', icon: ScrollText, permission: 'audit:read' }],
   },
 ];
 
@@ -127,17 +129,39 @@ const visibleRailItems = computed(() => railPrimaryItems.filter(isVisibleItem));
 const activeRailItem = computed(() => {
   const path = route?.path;
   return (path && visibleRailItems.value.find((item) => item.to === path || item.matches?.includes(path)))
-    || visibleRailItems.value.find((item) => item.children?.length)
     || visibleRailItems.value[0];
 });
-const visibleNavSections = computed<NavSection[]>(() => {
-  const children = activeRailItem.value?.children?.filter(isVisibleItem) || [];
-  return children.length ? [{ labelKey: activeRailItem.value.labelKey, items: children }] : [];
+const activeSubnavItems = computed(() => activeRailItem.value?.children?.filter(isVisibleItem) || []);
+const hasSubnav = computed(() => activeSubnavItems.value.length > 1);
+const visibleNavSections = computed<NavSection[]>(() => (
+  hasSubnav.value && activeRailItem.value
+    ? [{ labelKey: activeRailItem.value.labelKey, items: activeSubnavItems.value }]
+    : []
+));
+const mobileNavSections = computed<NavSection[]>(() => {
+  const directItems: NavItem[] = [];
+  const groupedSections: NavSection[] = [];
+  for (const item of visibleRailItems.value) {
+    const children = item.children?.filter(isVisibleItem) || [];
+    if (children.length > 1) {
+      groupedSections.push({ labelKey: item.labelKey, items: children });
+    } else {
+      directItems.push(children[0] || item);
+    }
+  }
+  const sections: NavSection[] = [];
+  if (directItems.length) sections.push({ labelKey: 'platform.brandSubtitle', items: directItems });
+  sections.push(...groupedSections);
+  return sections;
 });
 const flatNavItems = computed(() => visibleNavSections.value.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
 const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'platform.titleOverview');
 const pageTitle = computed(() => props.title || t(routeTitleKey.value));
 const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.titleKey === routeTitleKey.value) || activeRailItem.value || flatNavItems.value[0]);
+const eyebrowLabel = computed(() => {
+  if (hasSubnav.value && activeRailItem.value) return t(activeRailItem.value.labelKey);
+  return t('platform.brandSubtitle');
+});
 const operatorName = computed(() => auth.user?.displayName || auth.user?.username || 'NoNo Admin');
 const operatorRole = computed(() => t(auth.isOwner ? 'admin.roleOwner' : 'admin.roleAdmin'));
 const operatorInitial = computed(() => operatorName.value.trim().charAt(0).toUpperCase() || 'N');
@@ -267,6 +291,7 @@ async function logout() {
   <div
     class="admin-shell"
     data-testid="admin-shell"
+    :data-has-subnav="String(hasSubnav)"
     :data-sider-collapsed="String(prefs.siderCollapsed)"
     :data-resizing="resizingSider ? 'true' : undefined"
   >
@@ -294,18 +319,19 @@ async function logout() {
           :title="t(item.labelKey)"
         >
           <component :is="item.icon" :size="18" />
-          <span class="rail-item-label">{{ t(item.labelKey) }}</span>
+          <span class="rail-item-label">{{ t(item.railLabelKey || item.labelKey) }}</span>
         </RouterLink>
 
         <span class="rail-sep" aria-hidden="true"></span>
 
         <RouterLink
           class="rail-item"
+          data-testid="switch-to-personal"
           to="/dashboard"
           :title="t('admin.switchToPersonal')"
         >
           <ArrowLeftRight :size="18" />
-          <span class="rail-item-label">{{ t('admin.switchToPersonal') }}</span>
+          <span class="rail-item-label">{{ t('admin.railPersonal') }}</span>
         </RouterLink>
 
         <RouterLink
@@ -314,11 +340,11 @@ async function logout() {
           :title="t('admin.viewHome')"
         >
           <Compass :size="18" />
-          <span class="rail-item-label">{{ t('admin.viewHome') }}</span>
+          <span class="rail-item-label">{{ t('admin.railHome') }}</span>
         </RouterLink>
       </nav>
 
-      <div class="rail-footer">
+      <div v-if="hasSubnav" class="rail-footer">
         <button
           class="rail-collapse-btn"
           type="button"
@@ -351,23 +377,22 @@ async function logout() {
             <span class="brand-name">NoNo</span>
             <span class="brand-badge">{{ t('platform.brandSubtitle') }}</span>
           </RouterLink>
-          <button
-            class="sidebar-collapse-btn"
-            type="button"
-            :title="t('admin.collapseSidebar')"
-            :aria-label="t('admin.collapseSidebar')"
-            @click="update({ siderCollapsed: true })"
-          >
-            <PanelLeftClose :size="16" />
-          </button>
+          <div v-if="hasSubnav && activeRailItem" class="sidebar-module-head">
+            <span class="sidebar-module-title">{{ t(activeRailItem.labelKey) }}</span>
+            <span class="brand-badge">{{ t('platform.brandSubtitle') }}</span>
+          </div>
           <button ref="mobileNavCloseRef" class="sidebar-mobile-close" type="button" :aria-label="t('admin.closeNav')" @click="mobileNavOpen = false">
             <X :size="18" />
           </button>
         </div>
 
         <nav class="admin-nav workbench-nav" :aria-label="t('admin.nav')">
-          <section v-for="section in visibleNavSections" :key="section.labelKey" class="nav-section">
-            <p>{{ t(section.labelKey) }}</p>
+          <section
+            v-for="section in (mobileNavOpen ? mobileNavSections : visibleNavSections)"
+            :key="section.labelKey"
+            class="nav-section"
+          >
+            <p v-if="mobileNavOpen">{{ t(section.labelKey) }}</p>
             <RouterLink
               v-for="item in section.items"
               :key="item.to"
@@ -383,7 +408,7 @@ async function logout() {
           </section>
         </nav>
 
-        <RouterLink class="console-switch-link" data-testid="switch-to-personal" to="/dashboard">
+        <RouterLink v-if="mobileNavOpen" class="console-switch-link" to="/dashboard">
           <ArrowLeftRight :size="15" />
           <span>{{ t('admin.switchToPersonal') }}</span>
         </RouterLink>
@@ -396,7 +421,7 @@ async function logout() {
       </div>
 
       <div
-        v-if="!prefs.siderCollapsed && !mobileNavOpen"
+        v-if="hasSubnav && !prefs.siderCollapsed && !mobileNavOpen"
         class="sider-resize-handle"
         role="separator"
         aria-orientation="vertical"
@@ -427,7 +452,7 @@ async function logout() {
             <Menu v-else :size="18" />
           </button>
           <button
-            v-if="prefs.siderCollapsed"
+            v-if="hasSubnav && prefs.siderCollapsed"
             class="desktop-sider-expand"
             type="button"
             :title="t('admin.expandSidebar')"
@@ -437,7 +462,7 @@ async function logout() {
             <PanelLeftOpen :size="17" />
           </button>
           <div class="page-title">
-            <p><strong>{{ t(activeNavItem?.sectionLabelKey || 'platform.sectionDirectory') }}</strong></p>
+            <p><strong>{{ eyebrowLabel }}</strong></p>
             <h1>{{ pageTitle }}</h1>
           </div>
         </div>

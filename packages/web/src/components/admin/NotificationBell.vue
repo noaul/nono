@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       @click="openPanel"
     >
-      <Bell :size="18" />
+      <Bell :size="16" />
       <span v-if="feed.unreadCount" class="notification-badge">{{ badgeLabel }}</span>
     </button>
 
@@ -144,21 +144,20 @@ onBeforeUnmount(() => {
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
-  box-shadow: var(--ui-shadow-sm);
-  color: var(--ui-text);
+  color: var(--ui-text-muted);
   cursor: pointer;
   display: inline-flex;
   height: var(--ui-icon-btn);
   justify-content: center;
   padding: 0;
   position: relative;
-  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease);
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease);
   width: var(--ui-icon-btn);
 }
 
 .notification-bell-button:hover,
 .notification-bell-button:focus-visible {
-  background: var(--ui-surface-sunken);
+  background: var(--ui-nav-hover);
   border-color: var(--ui-border-strong);
   color: var(--ui-text);
   outline: none;

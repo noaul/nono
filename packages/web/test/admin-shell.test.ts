@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
+import { reactive } from 'vue';
+import { routeLocationKey } from 'vue-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useAuthStore } from '../src/stores/auth';
 import AdminLayout from '../src/components/AdminLayout.vue';
@@ -23,24 +25,24 @@ const read = (relative: string) => fs.readFileSync(path.resolve(process.cwd(), r
 const readAdminCss = () => read('src/styles/admin.css');
 const readLayout = () => read('src/components/AdminLayout.vue');
 
-function mountShell() {
+function mountShell(routePath = '/admin') {
   setActivePinia(createPinia());
   useAuthStore().user = { id: 1, username: 'nono', email: 'nono@example.test', displayName: 'NoNo', role: 'admin', isOwner: true };
   return mount(AdminLayout, {
     global: {
       stubs: { RouterLink: RouterLinkStub, RouterView: true, ToastHost: true, ConfirmDialog: true, NotificationBell: true },
-      mocks: { $route: { path: '/admin' } },
+      provide: { [routeLocationKey as symbol]: reactive({ path: routePath, meta: {}, query: {}, hash: '' }) },
     },
   });
 }
 
-function mountPersonalShell() {
+function mountPersonalShell(routePath = '/dashboard') {
   setActivePinia(createPinia());
   useAuthStore().user = { id: 2, username: 'alice', email: 'alice@example.test', displayName: 'Alice', role: 'user' };
   return mount(DashboardLayout, {
     global: {
       stubs: { RouterLink: RouterLinkStub, RouterView: true, ToastHost: true, ConfirmDialog: true, NotificationBell: true },
-      mocks: { $route: { path: '/dashboard' } },
+      provide: { [routeLocationKey as symbol]: reactive({ path: routePath, meta: {}, query: {}, hash: '' }) },
     },
   });
 }
@@ -139,26 +141,37 @@ describe('admin shell', () => {
     expect(layout).toContain('window.innerWidth >= 768');
   });
 
-  it('gives the mobile drawer dialog semantics and closes on navigation', async () => {
-    const wrapper = mountShell();
+  it('gives the mobile drawer dialog semantics, full navigation, and closes on navigation', async () => {
+    const wrapper = mountShell('/admin');
     const sidebar = () => wrapper.get('.workbench-sidebar');
 
+    expect(wrapper.get('.admin-shell').attributes('data-has-subnav')).toBe('false');
     expect(sidebar().attributes('role')).toBeUndefined();
     await wrapper.get('.mobile-nav-toggle').trigger('click');
 
     expect(sidebar().attributes('role')).toBe('dialog');
     expect(sidebar().attributes('aria-modal')).toBe('true');
     expect(sidebar().classes()).toContain('is-mobile-open');
+    expect(sidebar().text()).toContain('平台概览');
+    expect(sidebar().text()).toContain('用户管理');
+    expect(sidebar().text()).toContain('权限与开关');
+    expect(sidebar().text()).toContain('审计日志');
     expect(wrapper.find('.mobile-nav-backdrop').exists()).toBe(true);
 
     await wrapper.get('.mobile-nav-backdrop').trigger('click');
     expect(sidebar().classes()).not.toContain('is-mobile-open');
   });
 
-  it('supports collapsing and keyboard-resizing the secondary sidebar like DaMail', async () => {
-    const wrapper = mountShell();
+  it('auto-hides empty secondary sidebar on leaf routes and supports collapsing/resizing on subnav routes', async () => {
+    const overview = mountPersonalShell('/dashboard');
+    expect(overview.get('.admin-shell').attributes('data-has-subnav')).toBe('false');
+    expect(overview.find('[data-testid="toggle-sidebar"]').exists()).toBe(false);
+    expect(overview.find('[data-testid="sider-resize-handle"]').exists()).toBe(false);
+
+    const wrapper = mountShell('/admin/users');
     const shell = () => wrapper.get('.admin-shell');
 
+    expect(shell().attributes('data-has-subnav')).toBe('true');
     expect(shell().attributes('data-sider-collapsed')).toBe('false');
     await wrapper.get('[data-testid="toggle-sidebar"]').trigger('click');
     expect(shell().attributes('data-sider-collapsed')).toBe('true');

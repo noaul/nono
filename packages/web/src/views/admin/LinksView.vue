@@ -1628,15 +1628,21 @@ onBeforeUnmount(() => {
 .folder-editor-field input,
 .folder-editor-field select,
 .folder-editor-field textarea {
-  background: var(--ui-surface);
+  background-color: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text);
-  font: inherit;
+  font-family: inherit;
+  font-size: 13px;
   min-height: var(--ui-control-h);
   min-width: 0;
   padding: 8px 12px;
   width: 100%;
+}
+
+.folder-editor-field select {
+  font-weight: 500;
+  padding: 0 32px 0 11px;
 }
 
 .folder-editor-field input:focus,
@@ -1895,8 +1901,8 @@ onBeforeUnmount(() => {
 .health-filter-select {
   height: 34px;
   min-height: 34px;
-  min-width: 128px;
-  padding: 0 28px 0 10px;
+  min-width: 132px;
+  padding: 0 30px 0 11px;
   width: auto;
 }
 
@@ -2313,15 +2319,21 @@ onBeforeUnmount(() => {
 
 .inline-link-input,
 .inline-link-select {
-  background: var(--ui-surface);
+  background-color: var(--ui-surface);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text);
-  font: inherit;
+  font-family: inherit;
+  font-size: 13px;
   min-height: var(--ui-icon-btn);
   min-width: 0;
   padding: 6px 9px;
   width: 100%;
+}
+
+.inline-link-select {
+  font-weight: 500;
+  padding: 0 28px 0 9px;
 }
 
 .inline-link-input:focus,

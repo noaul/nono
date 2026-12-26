@@ -6,7 +6,7 @@ import { useAuthStore } from '@/stores/auth';
 import { spacePath } from '@/utils/spaceAddress';
 import { useI18n } from '@/composables/useI18n';
 
-const props = defineProps<{ compact?: boolean }>();
+const props = defineProps<{ compact?: boolean; inline?: boolean }>();
 const prefix = computed(() => props.compact ? 'content-space' : 'dashboard-space');
 const { t } = useI18n();
 const spaces = useSpacesStore();
@@ -38,15 +38,15 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
 </script>
 
 <template>
-  <div v-if="spaces.activeSpaces.length" ref="root" class="space-picker" :class="{ compact }" :data-testid="`${prefix}-selector`"
+  <div v-if="spaces.activeSpaces.length" ref="root" class="space-picker" :class="{ compact, inline }" :data-testid="`${prefix}-selector`"
     @keydown.esc="dismiss" @focusout="focusLeft">
     <component :is="canSwitch ? 'button' : 'div'" ref="trigger" class="space-trigger"
       :type="canSwitch ? 'button' : undefined" :aria-expanded="canSwitch ? open : undefined"
       :aria-label="canSwitch ? t('spaces.selectSpace') : undefined" :data-testid="canSwitch ? `${prefix}-select` : 'dashboard-single-space'"
       @click="canSwitch && (open = !open)">
-      <span v-if="!compact" class="space-icon"><Layers :size="16" /></span>
+      <span v-if="!compact" class="space-icon"><Layers :size="inline ? 14 : 16" /></span>
       <span class="space-caption">
-        <small v-if="!compact">{{ t('spaces.currentSpace') }}</small>
+        <small v-if="!compact && !inline">{{ t('spaces.currentSpace') }}</small>
         <strong :data-testid="compact ? 'content-space-name' : undefined">{{ spaces.activeSpace?.name || t('spaces.selectSpace') }}</strong>
       </span>
       <ChevronsUpDown v-if="canSwitch" :size="14" />
@@ -240,5 +240,43 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
 
 .compact .space-panel {
   width: min(240px, calc(100vw - 88px));
+}
+
+.space-picker.inline {
+  margin: 0;
+  max-width: min(36vw, 220px);
+}
+
+.inline .space-trigger {
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  box-shadow: none;
+  gap: 7px;
+  height: var(--ui-icon-btn);
+  padding: 0 9px;
+}
+
+.inline .space-trigger:hover {
+  background: var(--ui-nav-hover);
+  border-color: var(--ui-border-strong);
+}
+
+.inline .space-icon {
+  background: transparent;
+  border: 0;
+  height: auto;
+  width: auto;
+}
+
+.inline .space-caption strong {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.inline .space-panel {
+  inset: calc(100% + 6px) auto auto 0;
+  width: min(248px, calc(100vw - 32px));
 }
 </style>
