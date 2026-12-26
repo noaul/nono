@@ -20,9 +20,9 @@ export async function backupCenterRoutes(app: FastifyInstance, services: AppServ
     return requireAdminSession(request, reply, services);
   }
 
-  function submit(request: Parameters<typeof requireAdminSession>[0], reply: Parameters<typeof requireAdminSession>[1], userId: number, kind: string, input: unknown, work: () => Promise<unknown>) {
+  async function submit(request: Parameters<typeof requireAdminSession>[0], reply: Parameters<typeof requireAdminSession>[1], userId: number, kind: string, input: unknown, work: () => Promise<unknown>) {
     const requestId = z.string().min(1).max(128).parse(request.headers['idempotency-key']);
-    const job = services.backupJobService.submit({ userId, requestId, kind, fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex') }, work);
+    const job = await services.backupJobService.submit({ userId, requestId, kind, fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex') }, work);
     setAuditContext(request, { action: kind.includes('restore') ? 'restore' : 'create', resourceType: 'backup', resourceId: job.id, resourceLabel: '备份任务已接受', details: { jobId: job.id, status: job.status } });
     reply.status(202).header('location', `/api/admin/backup-center/jobs/${job.id}`);
     return sendOk(reply, job);
@@ -31,21 +31,21 @@ export async function backupCenterRoutes(app: FastifyInstance, services: AppServ
   app.get('/api/admin/backup-center/jobs', async (request, reply) => {
     const user = await admin(request, reply);
     if (!user) return;
-    return sendOk(reply, { jobs: services.backupJobService.list(user.id) });
+    return sendOk(reply, { jobs: await services.backupJobService.list(user.id) });
   });
   app.get('/api/admin/backup-center/jobs/:id', async (request, reply) => {
     const user = await admin(request, reply);
     if (!user) return;
-    return sendOk(reply, services.backupJobService.get((request.params as { id: string }).id, user.id));
+    return sendOk(reply, await services.backupJobService.get((request.params as { id: string }).id, user.id));
   });
   app.get('/api/admin/backup-center/jobs/:id/download', async (request, reply) => {
     const user = await admin(request, reply);
     if (!user) return;
-    const download = services.backupJobService.download((request.params as { id: string }).id, user.id);
+    const download = await services.backupJobService.download((request.params as { id: string }).id, user.id);
     reply.header('content-disposition', `attachment; filename="${download.filename}"`);
     reply.header('content-length', String(download.size));
     reply.type(download.contentType);
-    return reply.send(createReadStream(download.path));
+    return reply.send('body' in download && download.body ? download.body : createReadStream(download.path));
   });
 
   app.get('/api/admin/backup-center/webdav/config', async (request, reply) => {

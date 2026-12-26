@@ -16,3 +16,5 @@ apps/nomoney/.env
 apps/nomoney/node_modules/
 packages/extension/artifacts/
 packages/server/src/generated/
+/cf-migration-bundle/
+/cloudflare-migration-out/

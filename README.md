@@ -111,15 +111,12 @@ flock -n /var/lock/nono-deploy.lock npm run deploy:rollback -- \
 
 ## 使用 Cloudflare
 
-完整站点推荐保留 Docker Compose、PostgreSQL 和 NoDesk 持久卷。当前 `noaul.com` 由 Cloudflare 代理到源站 OpenResty，再转发给应用网关。也可以按[接入手册](docs/deployment/cloudflare-tunnel.md)改用 Tunnel，两种方式都能保留原有数据和登录地址。
+NoNo 同时支持 **Docker 自托管（经 Cloudflare 代理/Tunnel 接入）** 与 **Cloudflare 全栈无服务器（零 VPS）** 两种完整部署方式，互不冲突：
 
-| 目标 | 入口与当前状态 |
+| 方案 | 入口与说明 |
 | --- | --- |
-| 验收现有站点 | 用公网域名运行 `node scripts/accept-deployment.mjs --base-url https://example.com`，再按手册核对短地址、缓存和 MCP 授权。 |
-| 试验原生书签 API | [Workers + D1 原型](apps/nono-worker/README.md)支持本地 Miniflare 测试。D1 绑定仍是占位值，尚未接入主站前端。 |
-| 试验 NoDesk | [OpenNext 构建](apps/nodesk/README.md)可生成 Worker 包。登录、内容保存、备份和通知仍需同源 NoNo API。 |
-
-复核现网后，计划用独立测试域名和合成数据验证账号隔离、中文搜索、并发写入和费用。详见[验证步骤与回退条件](docs/superpowers/plans/2026-12-24-cloudflare-validation.md)。
+| Docker + Cloudflare 代理 / Tunnel（完整保留） | 保留 PostgreSQL 18 与本地持久卷，按[接入手册](docs/deployment/cloudflare-tunnel.md)配置代理或 Tunnel，并用 `node scripts/accept-deployment.mjs --base-url https://example.com` 验收。 |
+| Cloudflare 全栈无服务器（Workers + D1 + R2 + OpenNext） | 零 VPS 部署，含完整 Vue 前端、全部主站 API、Passkey、OAuth 2.1 + 12 个 MCP 工具、NoDesk R2 持久化、R2/WebDAV 备份中心与 Cron 定时任务，并附 PostgreSQL → D1/R2 迁移与对账工具。详见[无服务器部署与迁移手册](docs/deployment/cloudflare-serverless.md)与 [Worker 说明](apps/nono-worker/README.md)。 |
 
 ## 备份与恢复
 

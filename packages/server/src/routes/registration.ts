@@ -1,6 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { requireAdminSession } from '../plugins/auth.js';
 import { setAuditContext } from '../plugins/audit.js';
@@ -60,6 +59,7 @@ async function sendCode(services: AppServices, policy: RegistrationPolicy, to: s
   const text = '你的 NoNo 注册验证码为 ' + code + '，10 分钟内有效。请勿转发。若非本人操作，请忽略此邮件。';
   if (policy.smtp) {
     const smtp = JSON.parse(decryptSecret(policy.smtp, services.encryptionKey));
+    const { default: nodemailer } = await import('nodemailer');
     const client = nodemailer.createTransport({
       host: smtp.host, port: smtp.port, secure: smtp.port === 465, requireTLS: true,
       auth: { user: smtp.user, pass: smtp.password }, connectionTimeout: 7000, greetingTimeout: 7000,

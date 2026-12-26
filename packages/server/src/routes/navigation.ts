@@ -153,7 +153,7 @@ export async function navigationRoutes(app: FastifyInstance, services: AppServic
         path: '/',
         httpOnly: true,
         sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
+        secure: process.env.NODE_ENV === 'production' || request.protocol === 'https',
       },
     );
     return sendOk(reply, { unlocked: true });

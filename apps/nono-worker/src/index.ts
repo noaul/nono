@@ -1,1542 +1,737 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { FastifyCookieOptions as _FastifyCookieAugmentation } from '@fastify/cookie';
+import { authRoutes } from '../../../packages/server/src/routes/auth.js';
+import { passkeyRoutes } from '../../../packages/server/src/routes/passkeys.js';
+import { navigationRoutes } from '../../../packages/server/src/routes/navigation.js';
+import { faviconRoutes } from '../../../packages/server/src/routes/favicon.js';
+import { siteRoutes } from '../../../packages/server/src/routes/admin/site.js';
+import { folderRoutes } from '../../../packages/server/src/routes/admin/folders.js';
+import { linkRoutes } from '../../../packages/server/src/routes/admin/links.js';
+import { trashRoutes } from '../../../packages/server/src/routes/admin/trash.js';
+import { bookmarkRoutes } from '../../../packages/server/src/routes/admin/bookmarks.js';
+import { tokenRoutes } from '../../../packages/server/src/routes/admin/tokens.js';
+import { shareRoutes } from '../../../packages/server/src/routes/admin/shares.js';
+import { bookmarkExportRoutes } from '../../../packages/server/src/routes/admin/bookmark-export.js';
+import { userRoutes } from '../../../packages/server/src/routes/admin/users.js';
+import { accountRoutes } from '../../../packages/server/src/routes/admin/account.js';
+import { backupRoutes } from '../../../packages/server/src/routes/admin/backups.js';
+import { backupCenterRoutes } from '../../../packages/server/src/routes/admin/backup-center.js';
+import { notificationRoutes } from '../../../packages/server/src/routes/admin/notifications.js';
+import { notificationChannelRoutes } from '../../../packages/server/src/routes/admin/notification-channels.js';
+import { overviewRoutes } from '../../../packages/server/src/routes/admin/overview.js';
+import { auditRoutes } from '../../../packages/server/src/routes/admin/audit.js';
+import { metaRoutes } from '../../../packages/server/src/routes/admin/meta.js';
+import { aiRoutes } from '../../../packages/server/src/routes/ai.js';
+import { nodeskRoutes } from '../../../packages/server/src/routes/nodesk.js';
+import { mcpRoutes } from '../../../packages/server/src/routes/mcp.js';
+import { mobileBookmarkRoutes } from '../../../packages/server/src/routes/mobile/bookmarks.js';
+import { mobileDeviceRoutes } from '../../../packages/server/src/routes/mobile/devices.js';
+import { mobileNotificationRoutes } from '../../../packages/server/src/routes/mobile/notifications.js';
+import { mobileAppLinkRoutes } from '../../../packages/server/src/routes/mobile/app-links.js';
+import { responsePlugin, sendError, sendOk } from '../../../packages/server/src/plugins/responses.js';
+import { registerAuditHooks } from '../../../packages/server/src/plugins/audit.js';
+import { defaultWebAuthnService } from '../../../packages/server/src/services/webauthn.service.js';
+import { createAuditLogService } from '../../../packages/server/src/services/audit.service.js';
+import { createBackupCenterService } from '../../../packages/server/src/services/backup-center.service.js';
+import { createBackupAutomationService } from '../../../packages/server/src/services/backup-automation.service.js';
+import { createBookmarkExportService } from '../../../packages/server/src/services/bookmark-export.service.js';
+import { BackupOperationGate, gateBackupService } from '../../../packages/server/src/services/backup-jobs.service.js';
+import { createNotificationService } from '../../../packages/server/src/services/notification.service.js';
+import { createNotificationDispatcher } from '../../../packages/server/src/services/notification-dispatch.service.js';
+import { createMobileDeviceService } from '../../../packages/server/src/services/mobile-devices.service.js';
+import { createMobilePushOutbox } from '../../../packages/server/src/services/mobile-push-outbox.service.js';
+import { checkLinksHealth, listBrokenLinks } from '../../../packages/server/src/services/link-health.service.js';
+import { BookmarkToolError } from '../../../packages/server/src/services/mcp/bookmark-access.js';
+import type { AppServices, ReadinessChecks } from '../../../packages/server/src/types.js';
+import { WebRouter } from './runtime/web-router.js';
 import {
-  assertAdminSurvives,
-  assertUserManagement,
-  computeAccess,
-  CUSTOM_SPACE_SLUG_PATTERN,
-  defaultAccessPolicy,
-  effectivePlatformPermissions,
-  validateUsername,
-  type AccessPolicy,
-  type BusinessPermission,
-  type GroupMembership,
-  type Membership,
-  type PlatformPermission,
-  type PolicyUser,
-  type Quotas,
-  type Rules,
-} from './access-policy.js';
-import { hashPassword, randomToken, sha256Hex, verifyPassword } from './crypto.js';
-import { buildFtsMatchQuery, buildSearchText, escapeSqlLike, tokenizeForCjkFts } from './search.js';
+  workerFetchPublicResource,
+  workerRequestSafeResource,
+  workerResolvePublicAddress,
+  WorkerLlmClient,
+} from './runtime/fetch-safe-requester.js';
+import { createD1Repository } from './storage/d1-repository.js';
+import { createD1PrismaCompat } from './storage/d1-prisma-compat.js';
+import { createD1MobileStore } from './storage/d1-mobile-store.js';
+import {
+  isAllowedNodeskFile,
+  nodeskContentTypeFor,
+  normalizeNodeskLogicalPath,
+  R2NodeskContentStore,
+} from './storage/r2-nodesk-store.js';
+import {
+  createCloudflareBackupModuleAdapters,
+  createCloudflareBackupService,
+  createR2BackupJobService,
+} from './storage/r2-backup-center.js';
 
 export interface Env {
   DB: D1Database;
+  NODESK_BUCKET: R2Bucket;
+  BACKUP_BUCKET?: R2Bucket;
+  ASSETS?: Fetcher;
+  NODESK?: Fetcher;
+  SESSION_SECRET?: string;
+  BOOTSTRAP_TOKEN?: string;
+  ENCRYPTION_KEY?: string;
+  NONO_PUBLIC_URL?: string;
+  WEBAUTHN_RP_ID?: string;
+  WEBAUTHN_RP_NAME?: string;
+  WEBAUTHN_ORIGIN?: string;
+  PRIVATE_OUTBOUND_HOSTS?: string;
+  CORS_ORIGIN?: string;
+  NONO_BUILD_COMMIT?: string;
+  MCP_GOOGLE_CLIENT_ID?: string;
+  MCP_GOOGLE_CLIENT_SECRET?: string;
+  MCP_GOOGLE_REDIRECT_URI?: string;
+  ANDROID_RELEASE_SHA256_FINGERPRINTS?: string;
+  REGISTRATION_RELAY_URL?: string;
+  REGISTRATION_RELAY_TOKEN?: string;
+  REGISTRATION_FROM?: string;
+  RETIRED_NOMONEY_REDIRECT_URL?: string;
+  RETIRED_NOSTAR_REDIRECT_URL?: string;
+  TZ?: string;
 }
 
-interface UserDbRow {
-  id: number;
-  username: string;
-  email: string;
-  display_name: string;
-  password_hash: string;
-  role: 'user' | 'admin';
-  is_owner: number;
-  status: 'active' | 'disabled';
-  membership: Membership;
-  vip_expires_at: string | null;
-  platform_permissions_json: string;
-  group_memberships_json: string;
-  business_rules_json: string;
-  quota_overrides_json: string;
-  created_at: string;
-  updated_at: string;
+interface RequestContext {
+  env: Env;
+  requestOrigin: string;
 }
 
-interface SpaceDbRow {
-  id: number;
-  user_id: number;
-  ordinal: number;
-  slug: string;
-  legacy_slug: string | null;
-  name: string;
-  visibility: 'legacy' | 'private' | 'public';
-  listed: number;
-  is_default: number;
-  is_home: number;
-  archived_at: string | null;
-  created_at: string;
-  updated_at: string;
+function validSecrets(env: Env): boolean {
+  return (env.SESSION_SECRET?.trim().length ?? 0) >= 32
+    && /^[0-9a-fA-F]{64}$/.test(env.ENCRYPTION_KEY ?? '')
+    && (env.BOOTSTRAP_TOKEN?.trim().length ?? 0) >= 24;
 }
 
-interface FolderDbRow {
-  id: number;
-  user_id: number;
-  space_id: number;
-  parent_id: number | null;
-  name: string;
-  description: string | null;
-  sort_order: number;
-  visibility: 'inherited' | 'private' | 'public';
-  is_inbox: number;
-  password_hash: string | null;
-  created_at: string;
-  updated_at: string;
+const envStorage = new AsyncLocalStorage<RequestContext>();
+
+function currentCtx(): RequestContext {
+  const ctx = envStorage.getStore();
+  if (!ctx) throw new Error('Cloudflare Worker request context is missing');
+  return ctx;
 }
 
-interface LinkDbRow {
-  id: number;
-  user_id: number;
-  space_id: number;
-  folder_id: number;
-  name: string;
-  url: string;
-  url_normalized: string;
-  description: string | null;
-  tags_json: string;
-  search_text: string;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
+function currentEnv(): Env {
+  return currentCtx().env;
 }
 
-interface SpaceTokenDbRow {
-  id: number;
-  user_id: number;
-  space_id: number;
-  token_prefix: string;
-  name: string;
-  scopes_json: string;
-  revoked_at: string | null;
-  expires_at: string | null;
-  created_at: string;
+function parseHostList(value: string | undefined): string[] {
+  return (value || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
 }
 
-interface AuthContext {
-  kind: 'session' | 'token';
-  user: PolicyUser;
-  sessionId?: string;
-  tokenSpaceId?: number;
-  tokenScopes?: string[];
-}
-
-const SESSION_COOKIE = 'nono_worker_session';
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const ALLOWED_TOKEN_SCOPES = new Set(['bookmarks:read', 'bookmarks:write', 'bookmarks:organize']);
-
-function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store, no-cache, must-revalidate',
-      ...extraHeaders,
-    },
-  });
-}
-
-function errorJson(status: number, error: string, code?: string): Response {
-  return json({ error, ...(code ? { code } : {}) }, status);
-}
-
-async function readBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const parsed = await request.json();
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    return parsed as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-function parseJson<T>(raw: string | null | undefined, fallback: T): T {
-  if (!raw) return fallback;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function rowToPolicyUser(row: UserDbRow): PolicyUser {
-  return {
-    id: row.id,
-    username: row.username,
-    email: row.email,
-    displayName: row.display_name,
-    role: row.role,
-    isOwner: Boolean(row.is_owner),
-    status: row.status,
-    membership: row.membership,
-    vipExpiresAt: row.vip_expires_at,
-    platformPermissions: parseJson<PlatformPermission[]>(row.platform_permissions_json, []),
-    groupMemberships: parseJson<GroupMembership[]>(row.group_memberships_json, []),
-    businessRules: parseJson<Rules>(row.business_rules_json, {}),
-    quotaOverrides: parseJson<Quotas>(row.quota_overrides_json, {}),
-  };
-}
-
-function formatSpace(row: SpaceDbRow) {
-  return {
-    id: row.id,
-    ordinal: row.ordinal,
-    slug: row.slug,
-    legacySlug: row.legacy_slug,
-    name: row.name,
-    visibility: row.visibility,
-    listed: Boolean(row.listed),
-    isDefault: Boolean(row.is_default),
-    isHome: Boolean(row.is_home),
-    archivedAt: row.archived_at,
-  };
-}
-
-function formatFolder(row: FolderDbRow) {
-  return {
-    id: row.id,
-    spaceId: row.space_id,
-    parentId: row.parent_id,
-    name: row.name,
-    description: row.description,
-    sortOrder: row.sort_order,
-    visibility: row.visibility,
-    isInbox: Boolean(row.is_inbox),
-    hasPassword: Boolean(row.password_hash),
-  };
-}
-
-function formatLink(row: LinkDbRow) {
-  return {
-    id: row.id,
-    spaceId: row.space_id,
-    folderId: row.folder_id,
-    name: row.name,
-    url: row.url,
-    description: row.description,
-    tags: parseJson<string[]>(row.tags_json, []),
-    sortOrder: row.sort_order,
-    createdAt: row.created_at,
-  };
-}
-
-function normalizeUrl(raw: string): string | null {
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    return u.toString();
-  } catch {
-    return null;
-  }
-}
-
-function normalizeTags(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.map((t) => String(t).trim()).filter(Boolean).slice(0, 20))];
-}
-
-function extractCookie(request: Request, name: string): string | null {
-  const header = request.headers.get('cookie');
-  if (!header) return null;
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx < 0) continue;
-    if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
-  }
-  return null;
-}
-
-async function ensureAppConfig(db: D1Database): Promise<{
-  allowRegistration: boolean;
-  initializedAt: string | null;
-  accessPolicy: AccessPolicy;
-}> {
-  let row = await db
-    .prepare('SELECT allow_registration, initialized_at, access_policy_json FROM app_config WHERE id = 1')
-    .first<{ allow_registration: number; initialized_at: string | null; access_policy_json: string }>();
-
-  if (!row) {
-    const policy = defaultAccessPolicy();
-    await db
-      .prepare('INSERT OR IGNORE INTO app_config (id, allow_registration, initialized_at, access_policy_json) VALUES (1, 0, NULL, ?)')
-      .bind(JSON.stringify(policy))
-      .run();
-    row = { allow_registration: 0, initialized_at: null, access_policy_json: JSON.stringify(policy) };
-  }
-
-  return {
-    allowRegistration: Boolean(row.allow_registration),
-    initializedAt: row.initialized_at,
-    accessPolicy: parseJson<AccessPolicy>(row.access_policy_json, defaultAccessPolicy()),
-  };
-}
-
-async function recordAudit(
-  db: D1Database,
-  actor: { id: number | null; username: string },
-  action: string,
-  resourceType: string,
-  resourceId: string | null,
-  result: 'success' | 'denied',
-  statusCode: number,
-) {
-  await db
-    .prepare(
-      'INSERT INTO audit_logs (actor_user_id, actor_username, action, resource_type, resource_id, result, status_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    )
-    .bind(actor.id, actor.username, action, resourceType, resourceId, result, statusCode, new Date().toISOString())
-    .run();
-}
-
-async function authenticateRequest(request: Request, db: D1Database): Promise<AuthContext | null> {
-  const authHeader = request.headers.get('authorization');
-  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
-    const rawToken = authHeader.slice(7).trim();
-    if (!rawToken) return null;
-    const tokenHash = await sha256Hex(rawToken);
-    const nowIso = new Date().toISOString();
-    const row = await db
-      .prepare(
-        `SELECT t.space_id, t.scopes_json, t.revoked_at, t.expires_at,
-                u.*
-           FROM space_tokens t
-           JOIN users u ON u.id = t.user_id
-          WHERE t.token_hash = ?`,
-      )
-      .bind(tokenHash)
-      .first<UserDbRow & { space_id: number; scopes_json: string; revoked_at: string | null; expires_at: string | null }>();
-    if (!row) return null;
-    if (row.revoked_at || (row.expires_at && row.expires_at <= nowIso)) return null;
-    if (row.status !== 'active') return null;
-    return {
-      kind: 'token',
-      user: rowToPolicyUser(row),
-      tokenSpaceId: row.space_id,
-      tokenScopes: parseJson<string[]>(row.scopes_json, []),
-    };
-  }
-
-  const cookieToken = extractCookie(request, SESSION_COOKIE);
-  if (!cookieToken) return null;
-  const tokenHash = await sha256Hex(cookieToken);
-  const nowIso = new Date().toISOString();
-  const row = await db
-    .prepare(
-      `SELECT s.id AS session_id, s.expires_at, u.*
-         FROM sessions s
-         JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = ?`,
-    )
-    .bind(tokenHash)
-    .first<UserDbRow & { session_id: string; expires_at: string }>();
-  if (!row || row.expires_at <= nowIso || row.status !== 'active') return null;
-  return {
-    kind: 'session',
-    user: rowToPolicyUser(row),
-    sessionId: row.session_id,
-  };
-}
-
-function requireBrowserSession(auth: AuthContext | null): Response | null {
-  if (!auth) return errorJson(401, 'Authentication required', 'UNAUTHORIZED');
-  if (auth.kind !== 'session') return errorJson(403, 'Browser session required', 'FORBIDDEN');
-  return null;
-}
-
-function requirePlatformPermission(auth: AuthContext | null, permission?: PlatformPermission): Response | null {
-  const sessionErr = requireBrowserSession(auth);
-  if (sessionErr) return sessionErr;
-  const perms = effectivePlatformPermissions(auth!.user);
-  if (!perms.length || (permission && !perms.includes(permission))) {
-    return errorJson(403, 'Platform administrator permission required', 'FORBIDDEN');
-  }
-  return null;
-}
-
-async function requireActiveSpace(
-  db: D1Database,
-  userId: number,
-  spaceId: number,
-  { allowArchived = false } = {},
-): Promise<SpaceDbRow | null> {
-  const space = await db
-    .prepare('SELECT * FROM spaces WHERE id = ? AND user_id = ?')
-    .bind(spaceId, userId)
-    .first<SpaceDbRow>();
-  if (!space) return null;
-  if (!allowArchived && space.archived_at !== null) return null;
-  return space;
-}
-
-async function ensureInboxFolder(db: D1Database, userId: number, spaceId: number): Promise<FolderDbRow> {
-  const existing = await db
-    .prepare('SELECT * FROM folders WHERE user_id = ? AND space_id = ? AND is_inbox = 1')
-    .bind(userId, spaceId)
-    .first<FolderDbRow>();
-  if (existing) return existing;
-
-  const now = new Date().toISOString();
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO folders (user_id, space_id, parent_id, name, description, sort_order, visibility, is_inbox, created_at, updated_at)
-       VALUES (?, ?, NULL, '收件箱', NULL, 0, 'private', 1, ?, ?)`,
-    )
-    .bind(userId, spaceId, now, now)
-    .run();
-  const created = await db
-    .prepare('SELECT * FROM folders WHERE user_id = ? AND space_id = ? AND is_inbox = 1')
-    .bind(userId, spaceId)
-    .first<FolderDbRow>();
-  if (!created) throw new Error('Failed to create inbox folder');
-  return created;
-}
-
-async function createBookmarkAtomic(
-  db: D1Database,
-  user: PolicyUser,
-  policy: AccessPolicy,
-  spaceId: number,
-  input: { folderId?: number; name: string; url: string; description?: string | null; tags?: string[] },
-): Promise<
-  | { ok: true; outcome: 'created' | 'existing'; bookmark: ReturnType<typeof formatLink>; d1Meta: Record<string, unknown> }
-  | { ok: false; status: number; error: string; code: string }
-> {
-  const access = computeAccess(user, policy);
-  if (!access.permissions['bookmarks:write'].allowed) {
-    return { ok: false, status: 403, error: 'Bookmark write permission denied', code: 'FORBIDDEN' };
-  }
-  const space = await requireActiveSpace(db, user.id, spaceId);
-  if (!space) {
-    return { ok: false, status: 404, error: 'Active space not found', code: 'SPACE_NOT_FOUND' };
-  }
-
-  const normalizedUrl = normalizeUrl(input.url);
-  if (!normalizedUrl) {
-    return { ok: false, status: 400, error: 'A valid http(s) URL is required', code: 'INVALID_URL' };
-  }
-  const urlKey = normalizedUrl.toLowerCase();
-
-  // Check for existing duplicate URL within this space first (idempotent, never consumes quota).
-  const existing = await db
-    .prepare('SELECT * FROM links WHERE user_id = ? AND space_id = ? AND url_normalized = ?')
-    .bind(user.id, spaceId, urlKey)
-    .first<LinkDbRow>();
-  if (existing) {
-    return { ok: true, outcome: 'existing', bookmark: formatLink(existing), d1Meta: { deduplicated: true } };
-  }
-
-  let folderId: number;
-  if (input.folderId !== undefined && input.folderId !== null) {
-    const folder = await db
-      .prepare('SELECT id FROM folders WHERE id = ? AND user_id = ? AND space_id = ?')
-      .bind(input.folderId, user.id, spaceId)
-      .first<{ id: number }>();
-    if (!folder) {
-      return { ok: false, status: 404, error: 'Folder not found in target space', code: 'FOLDER_NOT_FOUND' };
+function resolveOrigin(env: Env, fallback: string): string {
+  const raw = env.WEBAUTHN_ORIGIN || env.NONO_PUBLIC_URL;
+  if (raw) {
+    try {
+      return new URL(raw).origin;
+    } catch {
+      // Fall back to request origin when invalid.
     }
-    folderId = folder.id;
-  } else {
-    const inbox = await ensureInboxFolder(db, user.id, spaceId);
-    folderId = inbox.id;
   }
-
-  const name = input.name.trim() || normalizedUrl;
-  const description = input.description ? String(input.description).trim() : null;
-  const tags = normalizeTags(input.tags);
-  const searchText = buildSearchText({ name, url: normalizedUrl, description, tags });
-  const now = new Date().toISOString();
-  const limit = access.quotas.bookmarks.limit;
-
-  // Atomic conditional insert: enforces per-space bookmark quota AND per-space URL uniqueness in one statement!
-  let insertResult: D1Result<unknown>;
-  try {
-    insertResult = await db
-      .prepare(
-        `INSERT OR IGNORE INTO links (
-           user_id, space_id, folder_id, name, url, url_normalized,
-           description, tags_json, search_text, sort_order, created_at, updated_at
-         )
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?
-         WHERE (SELECT COUNT(*) FROM links WHERE user_id = ? AND space_id = ?) < ?`,
-      )
-      .bind(
-        user.id,
-        spaceId,
-        folderId,
-        name,
-        normalizedUrl,
-        urlKey,
-        description,
-        JSON.stringify(tags),
-        searchText,
-        now,
-        now,
-        user.id,
-        spaceId,
-        limit,
-      )
-      .run();
-  } catch (err) {
-    return { ok: false, status: 500, error: (err as Error).message, code: 'DB_ERROR' };
-  }
-
-  if (!insertResult.meta.changes) {
-    // Distinguish race-condition duplicate from quota exhaustion.
-    const raced = await db
-      .prepare('SELECT * FROM links WHERE user_id = ? AND space_id = ? AND url_normalized = ?')
-      .bind(user.id, spaceId, urlKey)
-      .first<LinkDbRow>();
-    if (raced) {
-      return { ok: true, outcome: 'existing', bookmark: formatLink(raced), d1Meta: { deduplicated: true } };
-    }
-    return { ok: false, status: 409, error: `Quota exceeded: bookmarks (${limit})`, code: 'QUOTA_EXCEEDED' };
-  }
-
-  const created = await db
-    .prepare('SELECT * FROM links WHERE user_id = ? AND space_id = ? AND url_normalized = ?')
-    .bind(user.id, spaceId, urlKey)
-    .first<LinkDbRow>();
-  if (!created) {
-    return { ok: false, status: 500, error: 'Created bookmark could not be reloaded', code: 'DB_ERROR' };
-  }
-
-  const ftsTokens = tokenizeForCjkFts(searchText);
-  await db
-    .prepare('INSERT INTO links_fts (link_id, user_id, space_id, tokens) VALUES (?, ?, ?, ?)')
-    .bind(created.id, user.id, spaceId, ftsTokens)
-    .run();
-
-  return {
-    ok: true,
-    outcome: 'created',
-    bookmark: formatLink(created),
-    d1Meta: {
-      rowsRead: insertResult.meta.rows_read ?? null,
-      rowsWritten: insertResult.meta.rows_written ?? null,
-      durationMs: insertResult.meta.duration ?? null,
-    },
-  };
+  return fallback;
 }
 
-async function searchBookmarksInSpace(
-  db: D1Database,
-  userId: number,
-  spaceId: number,
-  rawQuery: string,
-  limit = 50,
-) {
-  const { ftsQuery, terms } = buildFtsMatchQuery(rawQuery);
-  if (!terms.length) return { items: [], d1Meta: { engine: 'empty' } };
-
-  const safeLimit = Math.min(100, Math.max(1, limit));
-  const likeClauses = terms.map(() => `l.search_text LIKE ? ESCAPE '\\'`).join(' AND ');
-  const likeParams = terms.map((term) => `%${escapeSqlLike(term)}%`);
-
-  if (ftsQuery) {
-    const res = await db
-      .prepare(
-        `SELECT l.*
-           FROM links_fts f
-           JOIN links l ON l.id = f.link_id
-          WHERE f.tokens MATCH ?
-            AND f.user_id = ?
-            AND f.space_id = ?
-            AND l.user_id = ?
-            AND l.space_id = ?
-            AND ${likeClauses}
-          ORDER BY l.sort_order DESC, l.id ASC
-          LIMIT ?`,
-      )
-      .bind(ftsQuery, userId, spaceId, userId, spaceId, ...likeParams, safeLimit)
-      .all<LinkDbRow>();
-    return {
-      items: (res.results ?? []).map(formatLink),
-      d1Meta: {
-        engine: 'fts5-cjk-bigram',
-        rowsRead: res.meta.rows_read ?? null,
-        durationMs: res.meta.duration ?? null,
-      },
-    };
+function resolveEncryptionKey(env: Env): string {
+  const value = env.ENCRYPTION_KEY || '';
+  if (!/^[0-9a-fA-F]{64}$/.test(value)) {
+    throw new Error('ENCRYPTION_KEY must be 64 hexadecimal characters');
   }
-
-  const res = await db
-    .prepare(
-      `SELECT l.*
-         FROM links l
-        WHERE l.user_id = ?
-          AND l.space_id = ?
-          AND ${likeClauses}
-        ORDER BY l.sort_order DESC, l.id ASC
-        LIMIT ?`,
-    )
-    .bind(userId, spaceId, ...likeParams, safeLimit)
-    .all<LinkDbRow>();
-  return {
-    items: (res.results ?? []).map(formatLink),
-    d1Meta: {
-      engine: 'like-fallback',
-      rowsRead: res.meta.rows_read ?? null,
-      durationMs: res.meta.duration ?? null,
-    },
-  };
+  return value;
 }
 
-function visiblePublicFolders(folders: FolderDbRow[], spaceVisibility: SpaceDbRow['visibility']): FolderDbRow[] {
-  const byId = new Map(folders.map((f) => [f.id, f]));
-  const allowed = (folder: FolderDbRow) =>
-    !folder.is_inbox &&
-    !folder.password_hash &&
-    folder.visibility !== 'private' &&
-    (spaceVisibility === 'legacy' || folder.visibility === 'public');
-
-  return folders.filter((folder) => {
-    const seen = new Set<number>();
-    for (let current: FolderDbRow | undefined = folder; current; ) {
-      if (!allowed(current) || seen.has(current.id)) return false;
-      if (current.parent_id == null) return true;
-      seen.add(current.id);
-      current = byId.get(current.parent_id);
-    }
-    return false;
-  });
+function syncProcessEnv(env: Env) {
+  // Disable local disk cache in favicon route on Cloudflare Workers.
+  process.env.NONO_FAVICON_CACHE_DIR = '';
+  const forwardKeys = [
+    'MCP_GOOGLE_CLIENT_ID',
+    'MCP_GOOGLE_CLIENT_SECRET',
+    'MCP_GOOGLE_REDIRECT_URI',
+    'ANDROID_RELEASE_SHA256_FINGERPRINTS',
+    'REGISTRATION_RELAY_URL',
+    'REGISTRATION_RELAY_TOKEN',
+    'REGISTRATION_FROM',
+    'NONO_PUBLIC_URL',
+    'TZ',
+  ] as const;
+  for (const key of forwardKeys) {
+    const val = env[key];
+    if (val !== undefined) process.env[key] = val;
+    else delete process.env[key];
+  }
 }
 
-async function handlePublicNavigation(
-  db: D1Database,
-  viewer: PolicyUser | null,
-  space: SpaceDbRow | null,
-  ownerUsername: string,
-): Promise<Response> {
-  if (!space || space.archived_at !== null) {
-    return errorJson(404, 'Not found', 'NOT_FOUND');
-  }
-  const isOwnerViewer = viewer?.id === space.user_id;
-  if (!isOwnerViewer && space.visibility === 'private') {
-    // Uniform 404: never leak space name, existence, or bookmark counts.
-    return errorJson(404, 'Not found', 'NOT_FOUND');
-  }
+interface WorkerAppInstance {
+  router: WebRouter;
+  services: AppServices;
+}
 
-  const [allFolders, allLinks, userSpaces] = await Promise.all([
-    db
-      .prepare('SELECT * FROM folders WHERE user_id = ? AND space_id = ? ORDER BY sort_order DESC, id ASC')
-      .bind(space.user_id, space.id)
-      .all<FolderDbRow>(),
-    db
-      .prepare('SELECT * FROM links WHERE user_id = ? AND space_id = ? ORDER BY sort_order DESC, id ASC')
-      .bind(space.user_id, space.id)
-      .all<LinkDbRow>(),
-    db
-      .prepare('SELECT * FROM spaces WHERE user_id = ? AND archived_at IS NULL ORDER BY ordinal ASC')
-      .bind(space.user_id)
-      .all<SpaceDbRow>(),
+let cachedApp: WorkerAppInstance | null = null;
+let cachedAppKey = '';
+
+function workerAppCacheKey(env: Env, effectiveOrigin: string): string {
+  return JSON.stringify([
+    effectiveOrigin,
+    env.ENCRYPTION_KEY || '',
+    env.PRIVATE_OUTBOUND_HOSTS || '',
+    env.NONO_BUILD_COMMIT || '',
+    env.ANDROID_RELEASE_SHA256_FINGERPRINTS || '',
+    env.MCP_GOOGLE_CLIENT_ID || '',
+    env.MCP_GOOGLE_CLIENT_SECRET || '',
+    env.MCP_GOOGLE_REDIRECT_URI || '',
+    env.TZ || 'Asia/Shanghai',
   ]);
+}
 
-  const folders = isOwnerViewer
-    ? (allFolders.results ?? [])
-    : visiblePublicFolders(allFolders.results ?? [], space.visibility);
-  const visibleFolderIds = new Set(folders.map((f) => f.id));
-  const links = (allLinks.results ?? []).filter((l) => visibleFolderIds.has(l.folder_id));
-  const listedSpaces = (userSpaces.results ?? []).filter(
-    (s) => isOwnerViewer || (s.visibility !== 'private' && Boolean(s.listed)),
+async function getWorkerApp(env: Env, requestOrigin: string): Promise<WorkerAppInstance> {
+  const effectiveOrigin = resolveOrigin(env, requestOrigin);
+  const appKey = workerAppCacheKey(env, effectiveOrigin);
+  if (cachedApp && cachedAppKey === appKey) {
+    return cachedApp;
+  }
+
+  const getDb = () => currentEnv().DB;
+  const getNodeskBucket = () => currentEnv().NODESK_BUCKET;
+  const getBackupBucket = () => currentEnv().BACKUP_BUCKET ?? currentEnv().NODESK_BUCKET;
+
+  const repo = createD1Repository(getDb);
+  const prisma = createD1PrismaCompat(getDb);
+  const nodeskStore = new R2NodeskContentStore(getNodeskBucket);
+  const mobileStore = createD1MobileStore(getDb);
+
+  const backupOperationGate = new BackupOperationGate();
+  const backupJobService = createR2BackupJobService({ getDb, getBucket: getBackupBucket });
+  const encryptionKey = resolveEncryptionKey(env);
+  const privateOutboundHosts = parseHostList(env.PRIVATE_OUTBOUND_HOSTS);
+
+  const backupCenterService = gateBackupService(
+    createBackupCenterService({
+      repo,
+      encryptionKey,
+      sourceCommit: env.NONO_BUILD_COMMIT || 'cloudflare-worker',
+      adapters: createCloudflareBackupModuleAdapters({ getDb, nodeskStore }),
+      request: workerRequestSafeResource,
+      allowPrivateHosts: privateOutboundHosts,
+    }),
+    backupOperationGate,
+    ['backupToWebDav', 'restoreWebDavBatch', 'createLocalBackup', 'restoreLocalBackup', 'removeWebDavBatch', 'saveWebDavConfig', 'testWebDavConnection'],
   );
 
-  return json({
-    owner: ownerUsername,
-    space: formatSpace(space),
-    spaces: listedSpaces.map(formatSpace),
-    folders: folders.map(formatFolder),
-    links: links.map(formatLink),
+  const backupService = gateBackupService(
+    createCloudflareBackupService({
+      getDb,
+      getBucket: getBackupBucket,
+      backupCenter: backupCenterService,
+      sourceCommit: env.NONO_BUILD_COMMIT || 'cloudflare-worker',
+    }),
+    backupOperationGate,
+    ['create', 'restore', 'remove', 'verify'],
+  );
+
+  const backupAutomationService = gateBackupService(
+    createBackupAutomationService({ repo, backupService }),
+    backupOperationGate,
+    ['runNow', 'runDue', 'update'],
+  );
+
+  const bookmarkExportService = gateBackupService(
+    createBookmarkExportService({ repo, backupCenter: backupCenterService }),
+    backupOperationGate,
+    ['runNow', 'runDue', 'update'],
+  );
+
+  const auditLogService = createAuditLogService(repo);
+  const notificationService = createNotificationService({
+    prisma,
+    nodeskReader: async (user) => {
+      const [content, site] = await Promise.all([
+        nodeskStore.readPublicJson('site').catch(() => null),
+        repo.getSite(user.id).catch(() => null),
+      ]);
+      const legacy = (content as { calendarEvents?: unknown } | null)?.calendarEvents;
+      const planner = (site?.settings.nodeskPlanner as { events?: unknown } | undefined)?.events;
+      return { calendarEvents: [...(Array.isArray(planner) ? planner : []), ...(Array.isArray(legacy) ? legacy : [])] };
+    },
+    backupService,
+    backupAutomationService,
+    timeZone: env.TZ || 'Asia/Shanghai',
   });
+
+  const notificationDispatcher = createNotificationDispatcher({
+    prisma,
+    notificationService,
+    delivery: {
+      encryptionKey,
+      safeRequester: workerRequestSafeResource,
+      publicAddressResolver: workerResolvePublicAddress,
+      privateOutboundHosts,
+    },
+    publicUrl: effectiveOrigin,
+    listBrokenLinks: (userId) => listBrokenLinks(repo, userId),
+  });
+
+  const mobileDevices = createMobileDeviceService({ store: mobileStore, encryptionKey });
+  const mobilePushOutbox = createMobilePushOutbox({ store: mobileStore, devices: mobileDevices });
+
+  const readinessCheck = async (): Promise<ReadinessChecks> => {
+    const [d1, nodesk] = await Promise.allSettled([
+      getDb().prepare('SELECT 1 AS ok').first(),
+      nodeskStore.readPublicJson('site'),
+    ]);
+    return {
+      postgres: d1.status === 'fulfilled',
+      nodesk: nodesk.status === 'fulfilled',
+    };
+  };
+
+  const services: AppServices = {
+    prisma,
+    repo,
+    get sessionSecret() {
+      return currentEnv().SESSION_SECRET!;
+    },
+    get bootstrapToken() {
+      return currentEnv().BOOTSTRAP_TOKEN || '';
+    },
+    get encryptionKey() {
+      return resolveEncryptionKey(currentEnv());
+    },
+    nodeskContentDir: '',
+    nodeskStore,
+    async runInSpaceLock(context, work) {
+      const space = await repo.getSpace(context);
+      if (!space || space.archivedAt) {
+        throw new BookmarkToolError('SPACE_NOT_FOUND', 'The authorized space is unavailable.');
+      }
+      return work(repo, space);
+    },
+    llmClient: new WorkerLlmClient(workerRequestSafeResource),
+    publicFetcher: workerFetchPublicResource,
+    publicAddressResolver: workerResolvePublicAddress,
+    safeRequester: workerRequestSafeResource,
+    get privateOutboundHosts() {
+      return parseHostList(currentEnv().PRIVATE_OUTBOUND_HOSTS);
+    },
+    webAuthn: defaultWebAuthnService,
+    get webAuthnRpName() {
+      return currentEnv().WEBAUTHN_RP_NAME || 'NoNo';
+    },
+    get webAuthnRpId() {
+      return currentEnv().WEBAUTHN_RP_ID || null;
+    },
+    get webAuthnOrigin() {
+      return resolveOrigin(currentEnv(), currentCtx().requestOrigin);
+    },
+    backupService,
+    backupAutomationService,
+    backupCenterService,
+    bookmarkExportService,
+    backupJobService,
+    backupOperationGate,
+    auditLogService,
+    notificationService,
+    notificationDispatcher,
+    mobileStore,
+    mobileDevices,
+    mobilePushOutbox,
+    readinessCheck,
+  };
+
+  const router = new WebRouter();
+  const app = router.asFastify();
+
+  await responsePlugin(app);
+
+  // Security headers, CORS, and CSRF/Origin protection mirroring `packages/server/src/app.ts`.
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+
+    const reqOrigin = request.headers.origin;
+    if (reqOrigin) {
+      const allowedOrigins = new Set(
+        (currentEnv().CORS_ORIGIN || '')
+          .split(',')
+          .map((o) => o.trim())
+          .filter(Boolean),
+      );
+      const isExtension = /^chrome-extension:\/\/[a-p]{32}$/.test(reqOrigin);
+      const isSameOrigin = reqOrigin === resolveOrigin(currentEnv(), currentCtx().requestOrigin);
+      if (isSameOrigin || isExtension || allowedOrigins.has(reqOrigin)) {
+        reply.header('Access-Control-Allow-Origin', reqOrigin);
+        reply.header('Access-Control-Allow-Credentials', 'true');
+        reply.header('Vary', 'Origin');
+      }
+      if (request.method === 'OPTIONS') {
+        reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Space-Id, X-NoNo-Locale, Idempotency-Key');
+        return reply.status(204).send();
+      }
+    }
+
+    if (!request.url.startsWith('/api/')) return;
+    const unsafeMethod = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method);
+    const bearerRequest = /^Bearer\s+/i.test(request.headers.authorization || '');
+    const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}$/.test(request.headers.origin || '');
+    if (extensionOrigin && !bearerRequest && request.cookies.nono_session) {
+      return sendError(reply, 403, 'Browser sessions are not accepted from extension origins');
+    }
+    if (unsafeMethod && !bearerRequest && request.cookies.nono_session) {
+      const env = currentEnv();
+      const explicitOrigin = Boolean(env.WEBAUTHN_ORIGIN || env.NONO_PUBLIC_URL);
+      const expectedOrigin = resolveOrigin(env, currentCtx().requestOrigin);
+      if (explicitOrigin ? request.headers.origin !== expectedOrigin : Boolean(request.headers.origin && request.headers.origin !== expectedOrigin)) {
+        return sendError(reply, 403, 'Request origin is not allowed');
+      }
+      if (request.headers['sec-fetch-site'] === 'cross-site') {
+        return sendError(reply, 403, 'Cross-site request blocked');
+      }
+    }
+  });
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) {
+      reply.header('Cache-Control', 'no-store');
+    }
+    return payload;
+  });
+
+  registerAuditHooks(app, services);
+
+  // Health & readiness probes (compatible with `scripts/accept-deployment.mjs`).
+  const sendLive = async (_request: unknown, reply: Parameters<typeof sendOk>[0]) => sendOk(reply, { ok: true, runtime: 'cloudflare-workers-d1' });
+  app.get('/livez', sendLive);
+  app.get('/healthz', sendLive);
+  app.get('/api/health', async (_request, reply) => {
+    const checks = await readinessCheck();
+    const ok = Object.values(checks).every(Boolean);
+    if (!ok) reply.status(503);
+    return reply.send({ code: ok ? 0 : 503, status: ok ? 'ok' : 'degraded', runtime: 'cloudflare-workers-d1', data: { ok, checks }, message: ok ? '' : 'Service is not ready' });
+  });
+  app.get('/readyz', async (_request, reply) => {
+    const checks = await readinessCheck();
+    const ok = Object.values(checks).every(Boolean);
+    if (!ok) reply.status(503);
+    return reply.send({ code: ok ? 0 : 503, data: { ok, checks }, message: ok ? '' : 'Service is not ready' });
+  });
+
+  // Register ALL main-site NoNo routes with 100% contract parity.
+  await app.register(async (child) => mcpRoutes(child, services));
+  await authRoutes(app, services);
+  await passkeyRoutes(app, services);
+  await navigationRoutes(app, services);
+  await faviconRoutes(app, services);
+  await siteRoutes(app, services);
+  await folderRoutes(app, services);
+  await linkRoutes(app, services);
+  await trashRoutes(app, services);
+  await mobileBookmarkRoutes(app, services);
+  await bookmarkRoutes(app, services);
+  await tokenRoutes(app, services);
+  await shareRoutes(app, services);
+  await bookmarkExportRoutes(app, services);
+  await userRoutes(app, services);
+  await accountRoutes(app, services);
+  await backupRoutes(app, services);
+  await backupCenterRoutes(app, services);
+  await notificationRoutes(app, services);
+  await notificationChannelRoutes(app, services);
+  await mobileDeviceRoutes(app, services);
+  await mobileNotificationRoutes(app, services);
+  await mobileAppLinkRoutes(app);
+  await overviewRoutes(app, services);
+  await auditRoutes(app, services);
+  await metaRoutes(app, services);
+  await aiRoutes(app, services);
+  await nodeskRoutes(app, services);
+
+  cachedApp = { router, services };
+  cachedAppKey = appKey;
+  return cachedApp;
 }
 
-async function handleMcp(request: Request, db: D1Database): Promise<Response> {
-  if (request.method !== 'POST') {
-    return errorJson(405, 'Method not allowed', 'METHOD_NOT_ALLOWED');
-  }
-  const auth = await authenticateRequest(request, db);
-  if (!auth || auth.kind !== 'token' || !auth.tokenSpaceId) {
-    return errorJson(401, 'Valid space-scoped Bearer token required', 'UNAUTHORIZED');
-  }
+const RETIRED_PRODUCT_RE = /^\/(?:clipper|nostar|nomoney|yumi)(?:\/|$)/i;
+const RETIRED_API_RE = /^\/api\/(?:internal|nostar|nomoney|yumi)(?:\/|$)/i;
+const RETIRED_NODESK_RE = /^\/(?:blogs?|nodesk\/(?:blogs?|write|rss\.xml))(?:\/|$)/i;
+const BACKEND_PATH_RE = /^\/(?:livez|healthz|readyz|api|mcp|oauth|\.well-known)(?:\/|$)/i;
+const AVATAR_IMAGE_RE = /^\/images\/avatar-[a-f0-9]{64}\.webp$/i;
+const NODESK_PUBLIC_PREFIXES = ['/images/', '/live2d/', '/music/'] as const;
+const NODESK_PUBLIC_FILES = new Set(['/favicon.png', '/manifest.json']);
+const STATIC_EXT_RE = /\.[a-z0-9]{1,8}$/i;
 
-  const config = await ensureAppConfig(db);
-  const access = computeAccess(auth.user, config.accessPolicy);
-  if (!access.permissions['mcp:access'].allowed) {
-    return errorJson(403, 'MCP access is disabled for this account', 'MCP_FORBIDDEN');
+const RETIRED_REDIRECT_SITES = new Map<string, { envKey: 'RETIRED_NOMONEY_REDIRECT_URL' | 'RETIRED_NOSTAR_REDIRECT_URL'; home: string }>([
+  ['nomoney', { envKey: 'RETIRED_NOMONEY_REDIRECT_URL', home: 'https://money.noaul.com/' }],
+  ['yumi', { envKey: 'RETIRED_NOMONEY_REDIRECT_URL', home: 'https://money.noaul.com/' }],
+  ['nostar', { envKey: 'RETIRED_NOSTAR_REDIRECT_URL', home: 'https://stars.noaul.com/' }],
+]);
+
+function checkRetiredResponse(request: Request, pathname: string, env: Env): Response | null {
+  const lower = pathname.toLowerCase();
+  if (RETIRED_API_RE.test(lower) || RETIRED_NODESK_RE.test(lower)) {
+    return Response.json({ code: 404, data: null, message: 'Not found' }, { status: 404 });
   }
+  if (!RETIRED_PRODUCT_RE.test(lower)) return null;
 
-  const space = await requireActiveSpace(db, auth.user.id, auth.tokenSpaceId);
-  if (!space) {
-    return errorJson(403, 'Authorized space is archived or unavailable', 'SPACE_UNAVAILABLE');
-  }
-
-  const scopes = new Set(auth.tokenScopes ?? []);
-  const body = await readBody(request);
-  const rpcId = body.id ?? null;
-  const method = String(body.method ?? '');
-
-  if (method === 'initialize') {
-    return json({
-      jsonrpc: '2.0',
-      id: rpcId,
-      result: {
-        protocolVersion: '2025-03-26',
-        serverInfo: { name: 'nono-worker-mcp', version: '0.1.0' },
-        capabilities: { tools: {} },
-        space: { id: space.id, slug: space.slug, name: space.name },
-      },
+  const [root, section, ...rest] = lower.split(/[\\/]+/).filter(Boolean);
+  const site = RETIRED_REDIRECT_SITES.get(root);
+  if (site) {
+    const acceptsHtml = (request.headers.get('accept') || '').split(',').some((range) => {
+      const [type, ...parameters] = range.trim().toLowerCase().split(';');
+      return type.trim() === 'text/html' && !parameters.some((param) => /^q\s*=\s*0(?:\.0*)?$/.test(param.trim()));
     });
-  }
-
-  const allTools = [
-    { name: 'nono_get_quota', scope: 'bookmarks:read', description: 'Get bookmark/folder quota for the authorized space' },
-    { name: 'nono_list_folders', scope: 'bookmarks:read', description: 'List folders in the authorized space' },
-    { name: 'nono_list_bookmarks', scope: 'bookmarks:read', description: 'List bookmarks in the authorized space' },
-    { name: 'nono_search_bookmarks', scope: 'bookmarks:read', description: 'Search bookmarks (CJK & English) in the authorized space' },
-    { name: 'nono_find_duplicates', scope: 'bookmarks:read', description: 'Find duplicate URL groups in the authorized space' },
-    { name: 'nono_create_bookmark', scope: 'bookmarks:write', description: 'Create a bookmark in the authorized space' },
-    { name: 'nono_move_bookmarks', scope: 'bookmarks:organize', description: 'Move bookmarks to another folder inside the authorized space' },
-  ];
-
-  if (method === 'tools/list') {
-    return json({
-      jsonrpc: '2.0',
-      id: rpcId,
-      result: {
-        tools: allTools
-          .filter((tool) => scopes.has(tool.scope))
-          .map(({ name, description }) => ({ name, description })),
-      },
-    });
-  }
-
-  if (method === 'tools/call') {
-    const params = (body.params && typeof body.params === 'object' ? body.params : {}) as Record<string, unknown>;
-    const toolName = String(params.name ?? '');
-    const args = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>;
-
-    // Identity and space MUST NEVER come from tool arguments.
-    if ('userId' in args || 'spaceId' in args || 'role' in args) {
-      return json(
-        { jsonrpc: '2.0', id: rpcId, error: { code: -32602, message: 'Identity and space parameters are forbidden in MCP tool arguments' } },
-        400,
-      );
-    }
-
-    const tool = allTools.find((t) => t.name === toolName);
-    if (!tool) {
-      return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32601, message: `Unknown tool: ${toolName}` } }, 404);
-    }
-    if (!scopes.has(tool.scope)) {
-      return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32003, message: `Missing required scope: ${tool.scope}` } }, 403);
-    }
-
-    if (toolName === 'nono_get_quota') {
-      const [bookmarksCount, foldersCount] = await Promise.all([
-        db.prepare('SELECT COUNT(*) AS c FROM links WHERE user_id = ? AND space_id = ?').bind(auth.user.id, space.id).first<{ c: number }>(),
-        db.prepare('SELECT COUNT(*) AS c FROM folders WHERE user_id = ? AND space_id = ?').bind(auth.user.id, space.id).first<{ c: number }>(),
-      ]);
-      return json({
-        jsonrpc: '2.0',
-        id: rpcId,
-        result: {
-          spaceId: space.id,
-          bookmarks: { used: bookmarksCount?.c ?? 0, limit: access.quotas.bookmarks.limit },
-          folders: { used: foldersCount?.c ?? 0, limit: access.quotas.folders.limit },
+    const destination = request.headers.get('sec-fetch-dest');
+    if (
+      (request.method === 'GET' || request.method === 'HEAD')
+      && acceptsHtml
+      && (!destination || destination === 'document' || destination === 'iframe')
+      && !['api', 'internal', 'assets', 'static', 'fonts', 'images', '_next'].includes(section || '')
+      && ![section, ...rest].some((segment) => segment?.includes('.'))
+      && env[site.envKey] === site.home
+    ) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: site.home,
+          'cache-control': 'no-store',
+          'referrer-policy': 'no-referrer',
         },
       });
     }
-
-    if (toolName === 'nono_list_folders') {
-      const folders = await db
-        .prepare('SELECT * FROM folders WHERE user_id = ? AND space_id = ? AND password_hash IS NULL ORDER BY sort_order DESC, id ASC')
-        .bind(auth.user.id, space.id)
-        .all<FolderDbRow>();
-      return json({
-        jsonrpc: '2.0',
-        id: rpcId,
-        result: { spaceId: space.id, folders: (folders.results ?? []).map(formatFolder) },
-      });
-    }
-
-    if (toolName === 'nono_list_bookmarks') {
-      const links = await db
-        .prepare(
-          `SELECT l.* FROM links l JOIN folders f ON f.id = l.folder_id
-            WHERE l.user_id = ? AND l.space_id = ? AND f.password_hash IS NULL
-            ORDER BY l.sort_order DESC, l.id ASC LIMIT 100`,
-        )
-        .bind(auth.user.id, space.id)
-        .all<LinkDbRow>();
-      return json({
-        jsonrpc: '2.0',
-        id: rpcId,
-        result: { spaceId: space.id, bookmarks: (links.results ?? []).map(formatLink) },
-      });
-    }
-
-    if (toolName === 'nono_search_bookmarks') {
-      const q = String(args.query ?? '');
-      const found = await searchBookmarksInSpace(db, auth.user.id, space.id, q, 50);
-      return json({
-        jsonrpc: '2.0',
-        id: rpcId,
-        result: { spaceId: space.id, bookmarks: found.items, d1Meta: found.d1Meta },
-      });
-    }
-
-    if (toolName === 'nono_find_duplicates') {
-      const rows = await db
-        .prepare('SELECT url_normalized, COUNT(*) AS c FROM links WHERE user_id = ? AND space_id = ? GROUP BY url_normalized HAVING COUNT(*) > 1')
-        .bind(auth.user.id, space.id)
-        .all<{ url_normalized: string; c: number }>();
-      return json({
-        jsonrpc: '2.0',
-        id: rpcId,
-        result: { spaceId: space.id, duplicateGroups: rows.results ?? [] },
-      });
-    }
-
-    if (toolName === 'nono_create_bookmark') {
-      const folderId = args.folderId !== undefined && args.folderId !== null ? Number(args.folderId) : undefined;
-      if (folderId !== undefined) {
-        // First edition forbids MCP from writing into public folders directly.
-        const folder = await db
-          .prepare('SELECT visibility FROM folders WHERE id = ? AND user_id = ? AND space_id = ?')
-          .bind(folderId, auth.user.id, space.id)
-          .first<{ visibility: string }>();
-        if (!folder) return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32004, message: 'Folder not found in authorized space' } }, 404);
-        if (folder.visibility === 'public') {
-          return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32003, message: 'MCP cannot write directly into public folders' } }, 403);
-        }
-      }
-      const created = await createBookmarkAtomic(db, auth.user, config.accessPolicy, space.id, {
-        folderId,
-        name: String(args.name ?? ''),
-        url: String(args.url ?? ''),
-        description: args.description ? String(args.description) : null,
-        tags: Array.isArray(args.tags) ? args.tags.map(String) : [],
-      });
-      if (!created.ok) {
-        return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32000, message: created.error } }, created.status);
-      }
-      return json({
-        jsonrpc: '2.0',
-        id: rpcId,
-        result: { spaceId: space.id, outcome: created.outcome, bookmark: created.bookmark },
-      });
-    }
-
-    if (toolName === 'nono_move_bookmarks') {
-      const ids = Array.isArray(args.bookmarkIds) ? args.bookmarkIds.map(Number).filter(Number.isSafeInteger) : [];
-      const targetFolderId = Number(args.targetFolderId);
-      if (!ids.length || !Number.isSafeInteger(targetFolderId)) {
-        return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32602, message: 'bookmarkIds and targetFolderId are required' } }, 400);
-      }
-      const targetFolder = await db
-        .prepare('SELECT id, visibility FROM folders WHERE id = ? AND user_id = ? AND space_id = ?')
-        .bind(targetFolderId, auth.user.id, space.id)
-        .first<{ id: number; visibility: string }>();
-      if (!targetFolder) {
-        return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32004, message: 'Target folder not found in authorized space' } }, 404);
-      }
-      if (targetFolder.visibility === 'public') {
-        return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32003, message: 'MCP cannot move bookmarks into public folders' } }, 403);
-      }
-      const placeholders = ids.map(() => '?').join(', ');
-      const owned = await db
-        .prepare(`SELECT id FROM links WHERE user_id = ? AND space_id = ? AND id IN (${placeholders})`)
-        .bind(auth.user.id, space.id, ...ids)
-        .all<{ id: number }>();
-      if ((owned.results?.length ?? 0) !== new Set(ids).size) {
-        return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32004, message: 'One or more bookmarks do not belong to the authorized space' } }, 404);
-      }
-      await db
-        .prepare(`UPDATE links SET folder_id = ?, updated_at = ? WHERE user_id = ? AND space_id = ? AND id IN (${placeholders})`)
-        .bind(targetFolder.id, new Date().toISOString(), auth.user.id, space.id, ...ids)
-        .run();
-      return json({ jsonrpc: '2.0', id: rpcId, result: { spaceId: space.id, moved: new Set(ids).size } });
-    }
   }
+  return Response.json({ code: 404, data: null, message: 'Not found' }, { status: 404 });
+}
 
-  return json({ jsonrpc: '2.0', id: rpcId, error: { code: -32601, message: 'Unsupported MCP method' } }, 400);
+function loginRedirectLocation(request: Request, pathname: string, url: URL): string | null {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+  if (!(request.headers.get('accept') || '').includes('text/html')) return null;
+  if (pathname !== '/admin' && !pathname.startsWith('/admin/')) return null;
+  if (pathname.startsWith('/admin/api/') || pathname.startsWith('/admin/assets/')) return null;
+  if (/(?:^|;\s*)nono_session=[^;]+/.test(request.headers.get('cookie') || '')) return null;
+  return `/login?next=${encodeURIComponent(url.pathname + url.search)}`;
+}
+
+async function tryServeNodeskR2PublicAsset(request: Request, pathname: string, env: Env): Promise<Response | null> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null;
+  const relPath = pathname.startsWith('/nodesk/') ? pathname.slice('/nodesk'.length) : pathname;
+  if (!relPath.startsWith('/images/') && relPath !== '/favicon.png') return null;
+  let normalized: string;
+  try {
+    normalized = normalizeNodeskLogicalPath(`public${relPath}`);
+  } catch {
+    return null;
+  }
+  if (!isAllowedNodeskFile(normalized)) return null;
+
+  const obj = await env.NODESK_BUCKET.get(`nodesk/${normalized}`);
+  if (!obj) return null;
+
+  const contentType = obj.httpMetadata?.contentType || nodeskContentTypeFor(normalized);
+  const headers = new Headers({
+    'content-type': contentType,
+    'x-content-type-options': 'nosniff',
+    'cache-control': AVATAR_IMAGE_RE.test(relPath) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600',
+  });
+  if (contentType.toLowerCase().includes('svg')) {
+    headers.set('content-security-policy', "default-src 'none'; sandbox");
+  }
+  if (obj.etag) headers.set('etag', obj.etag);
+  return new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers });
+}
+
+function applySpaSecurityHeaders(response: Response, isHtml: boolean): Response {
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  if (isHtml) {
+    headers.set('Cache-Control', 'no-store');
+    headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self' https: data:; form-action 'self'; frame-ancestors 'none'; img-src 'self' https: http: data: blob:; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:",
+    );
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+async function runScheduledMaintenance(env: Env) {
+  const origin = resolveOrigin(env, 'https://localhost');
+  syncProcessEnv(env);
+  await envStorage.run({ env, requestOrigin: origin }, async () => {
+    const { services } = await getWorkerApp(env, origin);
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    // 1. Clean up expired sessions, challenges, OAuth grants, registration codes, backup jobs (including R2 artifacts), and mobile push records.
+    const backupJobCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const expiredArtifacts = await env.DB
+      .prepare('SELECT artifact_key FROM backup_jobs WHERE created_at < ? AND artifact_key IS NOT NULL')
+      .bind(backupJobCutoff)
+      .all<{ artifact_key: string }>();
+    const backupBucket = env.BACKUP_BUCKET ?? env.NODESK_BUCKET;
+    for (const row of expiredArtifacts.results ?? []) {
+      await backupBucket.delete(row.artifact_key).catch(() => undefined);
+    }
+
+    const mobileReqCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').bind(nowIso),
+      env.DB.prepare('DELETE FROM webauthn_challenges WHERE expires_at <= ?').bind(nowIso),
+      env.DB.prepare('DELETE FROM mcp_grants WHERE expires_at <= ?').bind(nowIso),
+      env.DB.prepare('DELETE FROM registration_codes WHERE expires_at <= ?').bind(nowIso),
+      env.DB.prepare('DELETE FROM backup_jobs WHERE created_at < ?').bind(backupJobCutoff),
+      env.DB.prepare('DELETE FROM mobile_bookmark_requests WHERE created_at < ?').bind(mobileReqCutoff),
+    ]);
+    await services.mobileStore.expireAttempts(now).catch(() => undefined);
+    await services.mobileStore.purgeEvents(new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)).catch(() => undefined);
+
+    // 2. Purge trash older than 30 days & old audit logs.
+    await services.repo.purgeTrashBefore(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+    const auditConfig = await services.repo.getAuditConfig();
+    await services.repo.deleteAuditLogsBefore(new Date(now.getTime() - auditConfig.retentionDays * 24 * 60 * 60 * 1000));
+
+    // 3. Batched link health checks (up to 15 stalest links per Cron tick to respect Worker subrequest limits).
+    const staleCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const staleRows = await env.DB
+      .prepare(
+        `SELECT l.id, l.user_id, l.space_id, l.folder_id, l.name, l.url, l.sort_order, l.health_check_enabled, l.created_at, l.updated_at
+           FROM links l
+           JOIN spaces s ON s.id = l.space_id AND s.user_id = l.user_id
+          WHERE l.health_check_enabled = 1 AND s.archived_at IS NULL
+            AND (l.health_checked_at IS NULL OR l.health_checked_at < ?)
+          ORDER BY COALESCE(l.health_checked_at, '') ASC, l.id ASC
+          LIMIT 15`,
+      )
+      .bind(staleCutoff)
+      .all<Record<string, unknown>>();
+
+    const bySpace = new Map<string, { userId: number; spaceId: number; links: Array<Parameters<typeof checkLinksHealth>[0][number]> }>();
+    for (const row of staleRows.results ?? []) {
+      const key = `${row.user_id}:${row.space_id}`;
+      const bucket = bySpace.get(key) ?? { userId: Number(row.user_id), spaceId: Number(row.space_id), links: [] };
+      bucket.links.push({
+        id: Number(row.id),
+        folderId: Number(row.folder_id),
+        name: String(row.name),
+        url: String(row.url),
+        sortOrder: Number(row.sort_order),
+        healthCheckEnabled: true,
+        createdAt: new Date(String(row.created_at)),
+        updatedAt: new Date(String(row.updated_at)),
+      });
+      bySpace.set(key, bucket);
+    }
+    for (const batch of bySpace.values()) {
+      const checked = await checkLinksHealth(batch.links, workerRequestSafeResource, { concurrency: 3 });
+      await services.repo.updateLinkHealth(
+        { userId: batch.userId, spaceId: batch.spaceId },
+        checked.results.map((item) => ({
+          id: item.id,
+          url: item.url,
+          status: item.status,
+          statusCode: item.statusCode,
+          reason: item.reason,
+          finalUrl: item.finalUrl,
+          checkedAt: new Date(item.checkedAt),
+        })),
+      );
+    }
+
+    // 4. Scheduled backups, scheduled bookmark exports, and notification dispatch.
+    await services.backupAutomationService.runDue().catch(() => undefined);
+    await services.bookmarkExportService.runDue().catch(() => undefined);
+    await services.notificationDispatcher.runDue().catch(() => undefined);
+    await services.notificationDispatcher.runLinkDigests().catch(() => undefined);
+  });
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (!validSecrets(env)) {
+      return Response.json({ code: 503, data: null, message: 'Worker secrets are missing or invalid' }, { status: 503 });
+    }
     const url = new URL(request.url);
-    const pathname = url.pathname;
-    const method = request.method.toUpperCase();
-    const db = env.DB;
-
-    // 1. Health check
-    if (method === 'GET' && pathname === '/api/health') {
-      const ping = await db.prepare('SELECT 1 AS ok').first<{ ok: number }>();
-      return json({ status: ping?.ok === 1 ? 'ok' : 'degraded', runtime: 'cloudflare-workers-d1' });
+    let pathname = url.pathname;
+    try {
+      pathname = decodeURIComponent(pathname);
+    } catch {
+      return Response.json({ code: 400, data: null, message: 'Invalid path' }, { status: 400 });
     }
 
-    // 2. MCP endpoint (independent Bearer token auth, never falls back to HTML)
-    if (pathname === '/mcp') {
-      return handleMcp(request, db);
-    }
+    // 1. Block retired product, internal API, and retired NoDesk routes before static assets or SPA fallback.
+    const retiredRes = checkRetiredResponse(request, pathname, env);
+    if (retiredRes) return retiredRes;
 
-    // 3. Auth endpoints
-    if (method === 'POST' && pathname === '/api/auth/setup') {
-      const config = await ensureAppConfig(db);
-      if (config.initializedAt) {
-        return errorJson(409, 'Already initialized', 'ALREADY_INITIALIZED');
-      }
-      const body = await readBody(request);
-      const username = validateUsername(String(body.username ?? ''));
-      const email = String(body.email ?? '').trim().toLowerCase();
-      const password = String(body.password ?? '');
-      const displayName = String(body.displayName ?? username ?? '').trim();
-      if (!username || !email.includes('@') || password.length < 8) {
-        return errorJson(400, 'Valid username, email, and password (min 8 chars) required', 'INVALID_INPUT');
-      }
-      const now = new Date().toISOString();
-      // Atomic claim of initialization
-      const claimed = await db
-        .prepare('UPDATE app_config SET initialized_at = ? WHERE id = 1 AND initialized_at IS NULL')
-        .bind(now)
-        .run();
-      if (!claimed.meta.changes) {
-        return errorJson(409, 'Already initialized', 'ALREADY_INITIALIZED');
-      }
-      const passwordHash = await hashPassword(password);
-      const userRes = await db
-        .prepare(
-          `INSERT INTO users (username, email, display_name, password_hash, role, is_owner, status, membership, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'admin', 1, 'active', 'vip', ?, ?)`,
-        )
-        .bind(username, email, displayName || username, passwordHash, now, now)
-        .run();
-      const userId = Number(userRes.meta.last_row_id);
-      await db
-        .prepare(
-          `INSERT INTO spaces (user_id, ordinal, slug, name, visibility, listed, is_default, is_home, created_at, updated_at)
-           VALUES (?, 1, '1', ?, 'legacy', 1, 1, 1, ?, ?)`,
-        )
-        .bind(userId, displayName || username, now, now)
-        .run();
-
-      const rawSession = randomToken(32);
-      const tokenHash = await sha256Hex(rawSession);
-      const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-      await db
-        .prepare('INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(randomToken(16), userId, tokenHash, expiresAt, now)
-        .run();
-
-      await recordAudit(db, { id: userId, username }, 'auth.setup', 'user', String(userId), 'success', 201);
-      return json(
-        { user: { id: userId, username, email, displayName: displayName || username, role: 'admin', isOwner: true } },
-        201,
-        { 'set-cookie': `${SESSION_COOKIE}=${rawSession}; HttpOnly; SameSite=Lax; Path=/` },
-      );
-    }
-
-    if (method === 'POST' && pathname === '/api/auth/register') {
-      const config = await ensureAppConfig(db);
-      if (!config.initializedAt || !config.allowRegistration) {
-        return errorJson(403, 'Registration is closed', 'REGISTRATION_CLOSED');
-      }
-      const body = await readBody(request);
-      const username = validateUsername(String(body.username ?? ''));
-      const email = String(body.email ?? '').trim().toLowerCase();
-      const password = String(body.password ?? '');
-      const displayName = String(body.displayName ?? username ?? '').trim();
-      if (!username) {
-        return errorJson(400, 'Invalid or reserved username', 'INVALID_USERNAME');
-      }
-      if (!email.includes('@') || password.length < 8) {
-        return errorJson(400, 'Valid email and password (min 8 chars) required', 'INVALID_INPUT');
-      }
-      const legacyConflict = await db
-        .prepare('SELECT id FROM spaces WHERE legacy_slug = ? COLLATE NOCASE')
-        .bind(username)
-        .first<{ id: number }>();
-      if (legacyConflict) {
-        return errorJson(409, 'Username conflicts with an existing space address', 'CONFLICT');
-      }
-      const now = new Date().toISOString();
-      const passwordHash = await hashPassword(password);
-      let userId: number;
-      try {
-        const res = await db
-          .prepare(
-            `INSERT INTO users (username, email, display_name, password_hash, role, is_owner, status, membership, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 'user', 0, 'active', 'standard', ?, ?)`,
-          )
-          .bind(username, email, displayName || username, passwordHash, now, now)
-          .run();
-        userId = Number(res.meta.last_row_id);
-      } catch {
-        return errorJson(409, 'Username or email already exists', 'CONFLICT');
-      }
-
-      // Blank private default space (no pre-seeded folders or bookmarks).
-      await db
-        .prepare(
-          `INSERT INTO spaces (user_id, ordinal, slug, name, visibility, listed, is_default, is_home, created_at, updated_at)
-           VALUES (?, 1, '1', ?, 'private', 0, 1, 0, ?, ?)`,
-        )
-        .bind(userId, displayName || username, now, now)
-        .run();
-
-      await recordAudit(db, { id: userId, username }, 'auth.register', 'user', String(userId), 'success', 201);
-      return json({ user: { id: userId, username, email, displayName: displayName || username, role: 'user' } }, 201);
-    }
-
-    if (method === 'POST' && pathname === '/api/auth/login') {
-      const body = await readBody(request);
-      const identifier = String(body.username ?? '').trim().toLowerCase();
-      const password = String(body.password ?? '');
-      if (!identifier || !password) return errorJson(400, 'Username and password required', 'INVALID_INPUT');
-      const row = await db
-        .prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE')
-        .bind(identifier, identifier)
-        .first<UserDbRow>();
-      if (!row || row.status !== 'active' || !(await verifyPassword(password, row.password_hash))) {
-        return errorJson(401, 'Invalid credentials', 'UNAUTHORIZED');
-      }
-      const rawSession = randomToken(32);
-      const tokenHash = await sha256Hex(rawSession);
-      const now = new Date().toISOString();
-      const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-      await db
-        .prepare('INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(randomToken(16), row.id, tokenHash, expiresAt, now)
-        .run();
-      return json(
-        { user: { id: row.id, username: row.username, displayName: row.display_name, role: row.role, isOwner: Boolean(row.is_owner) } },
-        200,
-        { 'set-cookie': `${SESSION_COOKIE}=${rawSession}; HttpOnly; SameSite=Lax; Path=/` },
-      );
-    }
-
-    if (method === 'POST' && pathname === '/api/auth/logout') {
-      const auth = await authenticateRequest(request, db);
-      if (auth?.kind === 'session' && auth.sessionId) {
-        await db.prepare('DELETE FROM sessions WHERE id = ?').bind(auth.sessionId).run();
-      }
-      return json({ ok: true }, 200, { 'set-cookie': `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0` });
-    }
-
-    if (method === 'GET' && pathname === '/api/auth/me') {
-      const config = await ensureAppConfig(db);
-      const auth = await authenticateRequest(request, db);
-      if (!auth) {
-        return json({ authenticated: false, registrationOpen: Boolean(config.initializedAt && config.allowRegistration) });
-      }
-      const access = computeAccess(auth.user, config.accessPolicy);
-      return json({
-        authenticated: true,
-        registrationOpen: Boolean(config.initializedAt && config.allowRegistration),
-        user: {
-          id: auth.user.id,
-          username: auth.user.username,
-          email: auth.user.email,
-          displayName: auth.user.displayName,
-          role: auth.user.role,
-          isOwner: auth.user.isOwner,
-          status: auth.user.status,
-          membership: access.membership,
-          platformPermissions: access.platformPermissions,
-        },
-        access,
+    // 2. Mirror Docker gateway fast-path login redirect for unauthenticated `/admin` page loads.
+    const loginRedirect = loginRedirectLocation(request, pathname, url);
+    if (loginRedirect) {
+      return new Response(null, {
+        status: 302,
+        headers: { location: loginRedirect, 'cache-control': 'no-store' },
       });
     }
 
-    // 4. Platform Admin Console (`/api/admin/*`) — browser session + explicit platform permission ONLY
-    if (pathname.startsWith('/api/admin/')) {
-      const auth = await authenticateRequest(request, db);
+    // 3. Route backend API, MCP, OAuth, health probes, and versioned avatar images to NoNo backend.
+    const isOAuthConsentPage = pathname === '/oauth/consent' && (request.method === 'GET' || request.method === 'HEAD');
+    const isBackendRoute = !isOAuthConsentPage && (BACKEND_PATH_RE.test(pathname) || AVATAR_IMAGE_RE.test(pathname));
 
-      if (method === 'GET' && pathname === '/api/admin/overview') {
-        const denied = requirePlatformPermission(auth, 'users:read');
-        if (denied) return denied;
-        const [usersCount, spacesCount, linksCount] = await Promise.all([
-          db.prepare('SELECT COUNT(*) AS c FROM users').first<{ c: number }>(),
-          db.prepare('SELECT COUNT(*) AS c FROM spaces WHERE archived_at IS NULL').first<{ c: number }>(),
-          db.prepare('SELECT COUNT(*) AS c FROM links').first<{ c: number }>(),
-        ]);
-        return json({ users: usersCount?.c ?? 0, activeSpaces: spacesCount?.c ?? 0, bookmarks: linksCount?.c ?? 0 });
-      }
-
-      if (method === 'GET' && pathname === '/api/admin/users') {
-        const denied = requirePlatformPermission(auth, 'users:read');
-        if (denied) return denied;
-        const rows = await db.prepare('SELECT * FROM users ORDER BY id ASC').all<UserDbRow>();
-        return json({
-          users: (rows.results ?? []).map((row) => {
-            const u = rowToPolicyUser(row);
-            return {
-              id: u.id,
-              username: u.username,
-              email: u.email,
-              displayName: u.displayName,
-              role: u.role,
-              isOwner: u.isOwner,
-              status: u.status,
-              membership: u.membership,
-              platformPermissions: effectivePlatformPermissions(u),
-            };
-          }),
-        });
-      }
-
-      const adminUserMatch = pathname.match(/^\/api\/admin\/users\/(\d+)$/);
-      if (method === 'PATCH' && adminUserMatch) {
-        const denied = requirePlatformPermission(auth, 'users:manage');
-        if (denied) return denied;
-        const targetId = Number(adminUserMatch[1]);
-        const targetRow = await db.prepare('SELECT * FROM users WHERE id = ?').bind(targetId).first<UserDbRow>();
-        if (!targetRow) return errorJson(404, 'User not found', 'NOT_FOUND');
-        const target = rowToPolicyUser(targetRow);
-        const body = await readBody(request);
-        const patchKeys = Object.keys(body);
-
-        const permError = assertUserManagement(auth!.user, target, patchKeys);
-        if (permError) {
-          await recordAudit(db, { id: auth!.user.id, username: auth!.user.username }, 'admin.user.update', 'user', String(targetId), 'denied', 403);
-          return errorJson(403, permError, 'FORBIDDEN');
-        }
-
-        const nextRole = (body.role === 'admin' || body.role === 'user' ? body.role : target.role) as 'user' | 'admin';
-        const nextStatus = (body.status === 'active' || body.status === 'disabled' ? body.status : target.status) as 'active' | 'disabled';
-        const activeAdmins = await db
-          .prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND status = 'active'`)
-          .first<{ c: number }>();
-        const surviveError = assertAdminSurvives(target, nextRole, nextStatus, activeAdmins?.c ?? 0);
-        if (surviveError) return errorJson(409, surviveError, 'CONFLICT');
-
-        const nextDisplayName = typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim() : target.displayName;
-        const nextMembership: Membership = body.membership === 'vip' || body.membership === 'standard' ? body.membership : target.membership;
-        const nextPlatformPerms = Array.isArray(body.platformPermissions) ? body.platformPermissions : target.platformPermissions;
-        const nextGroups = Array.isArray(body.groupMemberships) ? body.groupMemberships : target.groupMemberships;
-        const nextRules = body.businessRules && typeof body.businessRules === 'object' ? body.businessRules : target.businessRules;
-        const nextQuotas = body.quotaOverrides && typeof body.quotaOverrides === 'object' ? body.quotaOverrides : target.quotaOverrides;
-        const now = new Date().toISOString();
-
-        await db
-          .prepare(
-            `UPDATE users
-                SET display_name = ?, role = ?, status = ?, membership = ?,
-                    platform_permissions_json = ?, group_memberships_json = ?,
-                    business_rules_json = ?, quota_overrides_json = ?, updated_at = ?
-              WHERE id = ?`,
-          )
-          .bind(
-            nextDisplayName,
-            nextRole,
-            nextStatus,
-            nextMembership,
-            JSON.stringify(nextPlatformPerms),
-            JSON.stringify(nextGroups),
-            JSON.stringify(nextRules),
-            JSON.stringify(nextQuotas),
-            now,
-            targetId,
-          )
-          .run();
-
-        // Disabling a user immediately revokes all active browser sessions and space tokens.
-        if (nextStatus === 'disabled') {
-          await db.batch([
-            db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(targetId),
-            db.prepare('UPDATE space_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(now, targetId),
-          ]);
-        }
-
-        await recordAudit(db, { id: auth!.user.id, username: auth!.user.username }, 'admin.user.update', 'user', String(targetId), 'success', 200);
-        return json({ updated: true, id: targetId, role: nextRole, status: nextStatus, membership: nextMembership });
-      }
-
-      if (method === 'PUT' && pathname === '/api/admin/registration') {
-        const sessionErr = requireBrowserSession(auth);
-        if (sessionErr) return sessionErr;
-        if (!auth!.user.isOwner) return errorJson(403, 'Owner access required', 'FORBIDDEN');
-        const body = await readBody(request);
-        const allow = body.allowRegistration ? 1 : 0;
-        await ensureAppConfig(db);
-        await db.prepare('UPDATE app_config SET allow_registration = ? WHERE id = 1').bind(allow).run();
-        await recordAudit(db, { id: auth!.user.id, username: auth!.user.username }, 'admin.registration.update', 'config', '1', 'success', 200);
-        return json({ allowRegistration: Boolean(allow) });
-      }
-
-      if (method === 'PUT' && pathname === '/api/admin/access-policy') {
-        const sessionErr = requireBrowserSession(auth);
-        if (sessionErr) return sessionErr;
-        if (!auth!.user.isOwner) return errorJson(403, 'Owner access required', 'FORBIDDEN');
-        const body = await readBody(request);
-        const current = (await ensureAppConfig(db)).accessPolicy;
-        const nextPolicy: AccessPolicy = {
-          groups: Array.isArray(body.groups) ? (body.groups as AccessPolicy['groups']) : current.groups,
-          plans: body.plans && typeof body.plans === 'object' ? (body.plans as AccessPolicy['plans']) : current.plans,
-          disabledBusinessPermissions: Array.isArray(body.disabledBusinessPermissions)
-            ? (body.disabledBusinessPermissions as BusinessPermission[])
-            : current.disabledBusinessPermissions,
-        };
-        await db.prepare('UPDATE app_config SET access_policy_json = ? WHERE id = 1').bind(JSON.stringify(nextPolicy)).run();
-        return json({ accessPolicy: nextPolicy });
-      }
-
-      if (method === 'GET' && pathname === '/api/admin/audit') {
-        const denied = requirePlatformPermission(auth, 'audit:read');
-        if (denied) return denied;
-        const rows = await db.prepare('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 100').all();
-        return json({ items: rows.results ?? [] });
-      }
-
-      return errorJson(404, 'Admin route not found', 'NOT_FOUND');
+    if (isBackendRoute) {
+      syncProcessEnv(env);
+      return envStorage.run({ env, requestOrigin: url.origin }, async () => {
+        const { router } = await getWorkerApp(env, url.origin);
+        return router.handle(request);
+      });
     }
 
-    // 5. Personal Dashboard (`/api/dashboard/*`) — browser session scoped to authenticated owner
-    if (pathname.startsWith('/api/dashboard/')) {
-      const auth = await authenticateRequest(request, db);
-      const sessionErr = requireBrowserSession(auth);
-      if (sessionErr) return sessionErr;
-      const user = auth!.user;
-      const config = await ensureAppConfig(db);
-      const access = computeAccess(user, config.accessPolicy);
-
-      if (method === 'GET' && pathname === '/api/dashboard/spaces') {
-        const rows = await db.prepare('SELECT * FROM spaces WHERE user_id = ? ORDER BY ordinal ASC').bind(user.id).all<SpaceDbRow>();
-        return json({ spaces: (rows.results ?? []).map(formatSpace) });
+    // 4. Serve R2-persisted NoDesk images/favicon first (both `/images/*` and `/nodesk/images/*`),
+    //    then forward `/nodesk/*` and root NoDesk public assets (`/images/*`, `/live2d/*`, `/music/*`,
+    //    `/favicon.png`, `/manifest.json`) to companion NoDesk OpenNext Worker via Service Binding.
+    const isNodeskPath = pathname === '/nodesk' || pathname.startsWith('/nodesk/');
+    const isRootNodeskPublic = NODESK_PUBLIC_FILES.has(pathname) || NODESK_PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+    if (isNodeskPath || isRootNodeskPublic) {
+      const r2Asset = await tryServeNodeskR2PublicAsset(request, pathname, env);
+      if (r2Asset) return r2Asset;
+      if (env.NODESK) {
+        if (isRootNodeskPublic) {
+          const rewritten = new URL(url.toString());
+          rewritten.pathname = `/nodesk${url.pathname}`;
+          return env.NODESK.fetch(new Request(rewritten.toString(), request));
+        }
+        return env.NODESK.fetch(request);
       }
-
-      if (method === 'POST' && pathname === '/api/dashboard/spaces') {
-        const body = await readBody(request);
-        const name = String(body.name ?? '').trim();
-        if (!name) return errorJson(400, 'Space name is required', 'INVALID_INPUT');
-        const customSlug = body.slug !== undefined && body.slug !== null && String(body.slug).trim() !== ''
-          ? String(body.slug).trim().toLowerCase()
-          : null;
-        if (customSlug && !CUSTOM_SPACE_SLUG_PATTERN.test(customSlug)) {
-          return errorJson(400, 'Invalid space slug (must start with a-z)', 'INVALID_SLUG');
-        }
-        const last = await db
-          .prepare('SELECT COALESCE(MAX(ordinal), 0) AS max_ord FROM spaces WHERE user_id = ?')
-          .bind(user.id)
-          .first<{ max_ord: number }>();
-        const ordinal = (last?.max_ord ?? 0) + 1;
-        const slug = customSlug ?? String(ordinal);
-        const now = new Date().toISOString();
-        const limit = access.quotas.spaces.limit;
-
-        try {
-          const res = await db
-            .prepare(
-              `INSERT INTO spaces (user_id, ordinal, slug, name, visibility, listed, is_default, is_home, created_at, updated_at)
-               SELECT ?, ?, ?, ?, 'private', 0, 0, 0, ?, ?
-               WHERE (SELECT COUNT(*) FROM spaces WHERE user_id = ? AND archived_at IS NULL) < ?`,
-            )
-            .bind(user.id, ordinal, slug, name, now, now, user.id, limit)
-            .run();
-          if (!res.meta.changes) {
-            return errorJson(409, `Quota exceeded: spaces (${limit})`, 'QUOTA_EXCEEDED');
-          }
-          const created = await db
-            .prepare('SELECT * FROM spaces WHERE id = ?')
-            .bind(Number(res.meta.last_row_id))
-            .first<SpaceDbRow>();
-          return json({ space: formatSpace(created!) }, 201);
-        } catch {
-          return errorJson(409, 'Space address is already in use', 'CONFLICT');
-        }
+      if (isNodeskPath) {
+        return Response.json(
+          { code: 503, data: null, message: 'NoDesk Worker service binding (NODESK) is not configured' },
+          { status: 503 },
+        );
       }
-
-      const spaceMatch = pathname.match(/^\/api\/dashboard\/spaces\/(\d+)$/);
-      if (method === 'PATCH' && spaceMatch) {
-        const spaceId = Number(spaceMatch[1]);
-        const space = await requireActiveSpace(db, user.id, spaceId, { allowArchived: true });
-        if (!space) return errorJson(404, 'Space not found', 'NOT_FOUND');
-        const body = await readBody(request);
-        if (body.makeHome && !user.isOwner) {
-          return errorJson(403, 'Only the site owner can set the homepage', 'FORBIDDEN');
-        }
-        if (body.archived === true && (space.is_default || space.is_home || body.makeDefault || body.makeHome)) {
-          return errorJson(409, 'Change default or homepage before archiving this space', 'CONFLICT');
-        }
-        const now = new Date().toISOString();
-        if (body.makeDefault && !space.is_default) {
-          await db.prepare('UPDATE spaces SET is_default = 0 WHERE user_id = ? AND is_default = 1').bind(user.id).run();
-        }
-        if (body.makeHome && !space.is_home) {
-          await db.prepare('UPDATE spaces SET is_home = 0 WHERE is_home = 1').run();
-        }
-        const nextVisibility =
-          body.visibility === 'public' || body.visibility === 'private' ? body.visibility : space.visibility;
-        const nextListed = nextVisibility !== 'private' && (body.listed !== undefined ? Boolean(body.listed) : Boolean(space.listed));
-        const nextArchived = body.archived === true ? now : body.archived === false ? null : space.archived_at;
-        await db
-          .prepare(
-            `UPDATE spaces
-                SET name = ?, visibility = ?, listed = ?, is_default = ?, is_home = ?, archived_at = ?, updated_at = ?
-              WHERE id = ? AND user_id = ?`,
-          )
-          .bind(
-            typeof body.name === 'string' && body.name.trim() ? body.name.trim() : space.name,
-            nextVisibility,
-            nextListed ? 1 : 0,
-            body.makeDefault ? 1 : space.is_default,
-            body.makeHome ? 1 : space.is_home,
-            nextArchived,
-            now,
-            space.id,
-            user.id,
-          )
-          .run();
-        const updated = await db.prepare('SELECT * FROM spaces WHERE id = ?').bind(space.id).first<SpaceDbRow>();
-        return json({ space: formatSpace(updated!) });
-      }
-
-      const foldersMatch = pathname.match(/^\/api\/dashboard\/spaces\/(\d+)\/folders$/);
-      if (foldersMatch) {
-        const spaceId = Number(foldersMatch[1]);
-        const space = await requireActiveSpace(db, user.id, spaceId);
-        if (!space) return errorJson(404, 'Space not found', 'NOT_FOUND');
-
-        if (method === 'GET') {
-          const rows = await db
-            .prepare('SELECT * FROM folders WHERE user_id = ? AND space_id = ? ORDER BY sort_order DESC, id ASC')
-            .bind(user.id, spaceId)
-            .all<FolderDbRow>();
-          return json({ folders: (rows.results ?? []).map(formatFolder) });
-        }
-        if (method === 'POST') {
-          const body = await readBody(request);
-          const name = String(body.name ?? '').trim();
-          if (!name) return errorJson(400, 'Folder name is required', 'INVALID_INPUT');
-          const parentId = body.parentId != null ? Number(body.parentId) : null;
-          if (parentId !== null) {
-            const parent = await db
-              .prepare('SELECT id FROM folders WHERE id = ? AND user_id = ? AND space_id = ?')
-              .bind(parentId, user.id, spaceId)
-              .first<{ id: number }>();
-            if (!parent) return errorJson(404, 'Parent folder not found in target space', 'NOT_FOUND');
-          }
-          const visibility =
-            body.visibility === 'public' || body.visibility === 'private' || body.visibility === 'inherited'
-              ? body.visibility
-              : 'inherited';
-          const now = new Date().toISOString();
-          const limit = access.quotas.folders.limit;
-          const res = await db
-            .prepare(
-              `INSERT INTO folders (user_id, space_id, parent_id, name, description, sort_order, visibility, is_inbox, created_at, updated_at)
-               SELECT ?, ?, ?, ?, ?, 0, ?, 0, ?, ?
-               WHERE (SELECT COUNT(*) FROM folders WHERE user_id = ? AND space_id = ?) < ?`,
-            )
-            .bind(user.id, spaceId, parentId, name, body.description ? String(body.description) : null, visibility, now, now, user.id, spaceId, limit)
-            .run();
-          if (!res.meta.changes) return errorJson(409, `Quota exceeded: folders (${limit})`, 'QUOTA_EXCEEDED');
-          const created = await db.prepare('SELECT * FROM folders WHERE id = ?').bind(Number(res.meta.last_row_id)).first<FolderDbRow>();
-          return json({ folder: formatFolder(created!) }, 201);
-        }
-      }
-
-      const bookmarksMatch = pathname.match(/^\/api\/dashboard\/spaces\/(\d+)\/bookmarks$/);
-      if (bookmarksMatch) {
-        const spaceId = Number(bookmarksMatch[1]);
-        const space = await requireActiveSpace(db, user.id, spaceId);
-        if (!space) return errorJson(404, 'Space not found', 'NOT_FOUND');
-
-        if (method === 'GET') {
-          const rows = await db
-            .prepare('SELECT * FROM links WHERE user_id = ? AND space_id = ? ORDER BY sort_order DESC, id ASC')
-            .bind(user.id, spaceId)
-            .all<LinkDbRow>();
-          return json({ bookmarks: (rows.results ?? []).map(formatLink) });
-        }
-        if (method === 'POST') {
-          const body = await readBody(request);
-          const created = await createBookmarkAtomic(db, user, config.accessPolicy, spaceId, {
-            folderId: body.folderId != null ? Number(body.folderId) : undefined,
-            name: String(body.name ?? ''),
-            url: String(body.url ?? ''),
-            description: body.description ? String(body.description) : null,
-            tags: Array.isArray(body.tags) ? body.tags.map(String) : [],
-          });
-          if (!created.ok) return errorJson(created.status, created.error, created.code);
-          return json({ outcome: created.outcome, bookmark: created.bookmark, d1Meta: created.d1Meta }, created.outcome === 'created' ? 201 : 200);
-        }
-      }
-
-      const moveMatch = pathname.match(/^\/api\/dashboard\/spaces\/(\d+)\/bookmarks\/move$/);
-      if (method === 'POST' && moveMatch) {
-        const spaceId = Number(moveMatch[1]);
-        const space = await requireActiveSpace(db, user.id, spaceId);
-        if (!space) return errorJson(404, 'Space not found', 'NOT_FOUND');
-        const body = await readBody(request);
-        const ids = Array.isArray(body.bookmarkIds) ? body.bookmarkIds.map(Number).filter(Number.isSafeInteger) : [];
-        const targetFolderId = Number(body.targetFolderId);
-        if (!ids.length || !Number.isSafeInteger(targetFolderId)) {
-          return errorJson(400, 'bookmarkIds and targetFolderId are required', 'INVALID_INPUT');
-        }
-        const targetFolder = await db
-          .prepare('SELECT id FROM folders WHERE id = ? AND user_id = ? AND space_id = ?')
-          .bind(targetFolderId, user.id, spaceId)
-          .first<{ id: number }>();
-        if (!targetFolder) return errorJson(404, 'Target folder not found in space', 'NOT_FOUND');
-        const uniqueIds = [...new Set(ids)];
-        const placeholders = uniqueIds.map(() => '?').join(', ');
-        const owned = await db
-          .prepare(`SELECT id FROM links WHERE user_id = ? AND space_id = ? AND id IN (${placeholders})`)
-          .bind(user.id, spaceId, ...uniqueIds)
-          .all<{ id: number }>();
-        // Reject mixed-space batches atomically with zero partial mutation.
-        if ((owned.results?.length ?? 0) !== uniqueIds.length) {
-          return errorJson(404, 'One or more bookmarks do not belong to this space', 'NOT_FOUND');
-        }
-        await db
-          .prepare(`UPDATE links SET folder_id = ?, updated_at = ? WHERE user_id = ? AND space_id = ? AND id IN (${placeholders})`)
-          .bind(targetFolderId, new Date().toISOString(), user.id, spaceId, ...uniqueIds)
-          .run();
-        return json({ moved: uniqueIds.length });
-      }
-
-      const searchMatch = pathname.match(/^\/api\/dashboard\/spaces\/(\d+)\/search$/);
-      if (method === 'GET' && searchMatch) {
-        const spaceId = Number(searchMatch[1]);
-        const space = await requireActiveSpace(db, user.id, spaceId);
-        if (!space) return errorJson(404, 'Space not found', 'NOT_FOUND');
-        const q = url.searchParams.get('q') ?? '';
-        const found = await searchBookmarksInSpace(db, user.id, spaceId, q, Number(url.searchParams.get('limit') ?? 50));
-        return json({ spaceId, query: q, bookmarks: found.items, d1Meta: found.d1Meta });
-      }
-
-      const exportMatch = pathname.match(/^\/api\/dashboard\/spaces\/(\d+)\/export$/);
-      if (method === 'GET' && exportMatch) {
-        const spaceId = Number(exportMatch[1]);
-        const space = await requireActiveSpace(db, user.id, spaceId, { allowArchived: true });
-        if (!space) return errorJson(404, 'Space not found', 'NOT_FOUND');
-        const [folders, links] = await Promise.all([
-          db.prepare('SELECT * FROM folders WHERE user_id = ? AND space_id = ? ORDER BY sort_order DESC, id ASC').bind(user.id, spaceId).all<FolderDbRow>(),
-          db.prepare('SELECT * FROM links WHERE user_id = ? AND space_id = ? ORDER BY sort_order DESC, id ASC').bind(user.id, spaceId).all<LinkDbRow>(),
-        ]);
-        return json({
-          kind: 'nono.worker-space-export',
-          version: 1,
-          exportedAt: new Date().toISOString(),
-          space: formatSpace(space),
-          folders: (folders.results ?? []).map(formatFolder),
-          bookmarks: (links.results ?? []).map(formatLink),
-        });
-      }
-
-      const tokensMatch = pathname.match(/^\/api\/dashboard\/spaces\/(\d+)\/tokens$/);
-      if (tokensMatch) {
-        const spaceId = Number(tokensMatch[1]);
-        const space = await requireActiveSpace(db, user.id, spaceId);
-        if (!space) return errorJson(404, 'Space not found', 'NOT_FOUND');
-
-        if (method === 'GET') {
-          const rows = await db
-            .prepare('SELECT id, user_id, space_id, token_prefix, name, scopes_json, revoked_at, expires_at, created_at FROM space_tokens WHERE user_id = ? AND space_id = ? ORDER BY id DESC')
-            .bind(user.id, spaceId)
-            .all<SpaceTokenDbRow>();
-          return json({
-            tokens: (rows.results ?? []).map((t) => ({
-              id: t.id,
-              spaceId: t.space_id,
-              prefix: t.token_prefix,
-              name: t.name,
-              scopes: parseJson<string[]>(t.scopes_json, []),
-              revokedAt: t.revoked_at,
-              expiresAt: t.expires_at,
-              createdAt: t.created_at,
-            })),
-          });
-        }
-        if (method === 'POST') {
-          const body = await readBody(request);
-          const name = String(body.name ?? 'Space Token').trim();
-          const requestedScopes = Array.isArray(body.scopes)
-            ? body.scopes.map(String).filter((s) => ALLOWED_TOKEN_SCOPES.has(s))
-            : ['bookmarks:read'];
-          if (!requestedScopes.length) return errorJson(400, 'At least one valid scope required', 'INVALID_SCOPES');
-          const rawToken = `nono_sp_${randomToken(24)}`;
-          const tokenHash = await sha256Hex(rawToken);
-          const now = new Date().toISOString();
-          const res = await db
-            .prepare(
-              `INSERT INTO space_tokens (user_id, space_id, token_hash, token_prefix, name, scopes_json, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .bind(user.id, spaceId, tokenHash, rawToken.slice(0, 14), name, JSON.stringify([...new Set(requestedScopes)]), now)
-            .run();
-          return json(
-            {
-              id: Number(res.meta.last_row_id),
-              spaceId,
-              name,
-              scopes: [...new Set(requestedScopes)],
-              token: rawToken,
-            },
-            201,
-          );
-        }
-      }
-
-      const revokeMatch = pathname.match(/^\/api\/dashboard\/tokens\/(\d+)$/);
-      if (method === 'DELETE' && revokeMatch) {
-        const tokenId = Number(revokeMatch[1]);
-        const res = await db
-          .prepare('UPDATE space_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL')
-          .bind(new Date().toISOString(), tokenId, user.id)
-          .run();
-        if (!res.meta.changes) return errorJson(404, 'Token not found', 'NOT_FOUND');
-        return json({ revoked: true, id: tokenId });
-      }
-
-      return errorJson(404, 'Dashboard route not found', 'NOT_FOUND');
+      return Response.json({ code: 404, data: null, message: 'Not found' }, { status: 404 });
     }
 
-    // 6. Public Navigation (`/api/nav`, `/api/nav/:username`, `/api/nav/:username/:spaceSlug`)
-    if (method === 'GET' && pathname === '/api/nav') {
-      const auth = await authenticateRequest(request, db);
-      const home = await db
-        .prepare(
-          `SELECT s.*, u.username AS owner_username
-             FROM spaces s
-             JOIN users u ON u.id = s.user_id
-            WHERE s.is_home = 1 AND s.archived_at IS NULL AND u.is_owner = 1 AND u.status = 'active'`,
-        )
-        .first<SpaceDbRow & { owner_username: string }>();
-      if (!home) return errorJson(404, 'Homepage not configured', 'NOT_FOUND');
-      return handlePublicNavigation(db, auth?.user ?? null, home, home.owner_username);
-    }
-
-    const navSpaceMatch = pathname.match(/^\/api\/nav\/([^/]+)(?:\/([^/]+))?$/);
-    if (method === 'GET' && navSpaceMatch) {
-      const auth = await authenticateRequest(request, db);
-      const address = decodeURIComponent(navSpaceMatch[1]);
-      const spaceSlug = navSpaceMatch[2] ? decodeURIComponent(navSpaceMatch[2]) : null;
-
-      if (!spaceSlug) {
-        // Check legacySlug first (e.g. `/Nono`), then username's default space.
-        const legacy = await db
-          .prepare(
-            `SELECT s.*, u.username AS owner_username
-               FROM spaces s
-               JOIN users u ON u.id = s.user_id
-              WHERE s.legacy_slug = ? AND s.archived_at IS NULL AND u.status = 'active'`,
-          )
-          .bind(address)
-          .first<SpaceDbRow & { owner_username: string }>();
-        if (legacy) return handlePublicNavigation(db, auth?.user ?? null, legacy, legacy.owner_username);
-
-        const defaultSpace = await db
-          .prepare(
-            `SELECT s.*, u.username AS owner_username
-               FROM spaces s
-               JOIN users u ON u.id = s.user_id
-              WHERE u.username = ? COLLATE NOCASE AND s.is_default = 1 AND s.archived_at IS NULL AND u.status = 'active'`,
-          )
-          .bind(address)
-          .first<SpaceDbRow & { owner_username: string }>();
-        return handlePublicNavigation(db, auth?.user ?? null, defaultSpace, defaultSpace?.owner_username ?? address);
+    // 5. Serve Vue SPA static assets from Cloudflare Workers Static Assets (`env.ASSETS`).
+    if (env.ASSETS && (request.method === 'GET' || request.method === 'HEAD')) {
+      const assetRes = await env.ASSETS.fetch(request);
+      if (assetRes.status !== 404) {
+        const contentType = assetRes.headers.get('content-type') || '';
+        return applySpaSecurityHeaders(assetRes, contentType.includes('text/html'));
       }
-
-      const fixedSpace = await db
-        .prepare(
-          `SELECT s.*, u.username AS owner_username
-             FROM spaces s
-             JOIN users u ON u.id = s.user_id
-            WHERE u.username = ? COLLATE NOCASE AND s.slug = ? AND s.archived_at IS NULL AND u.status = 'active'`,
-        )
-        .bind(address, spaceSlug)
-        .first<SpaceDbRow & { owner_username: string }>();
-      return handlePublicNavigation(db, auth?.user ?? null, fixedSpace, fixedSpace?.owner_username ?? address);
+      // Static file with an extension under `/assets/` stays 404; SPA routes fall back to `/index.html`.
+      if (!pathname.startsWith('/assets/') && !STATIC_EXT_RE.test(pathname)) {
+        const indexUrl = new URL('/index.html', url.origin);
+        const indexRes = await env.ASSETS.fetch(new Request(indexUrl.toString(), { method: request.method, headers: request.headers }));
+        if (indexRes.ok) {
+          return applySpaSecurityHeaders(indexRes, true);
+        }
+      }
     }
 
-    return errorJson(404, 'Not found', 'NOT_FOUND');
+    return Response.json({ code: 404, data: null, message: 'Not found' }, { status: 404 });
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (!validSecrets(env)) throw new Error('Worker secrets are missing or invalid');
+    ctx.waitUntil(runScheduledMaintenance(env));
   },
 };

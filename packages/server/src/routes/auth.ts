@@ -73,7 +73,7 @@ export async function authRoutes(app: FastifyInstance, services: AppServices) {
     const user = await resolveUser(request, services);
     const sessionId = currentSessionId(request);
     if (user && sessionId) await services.repo.deleteSession(user.id, sessionId);
-    clearBrowserSession(reply);
+    clearBrowserSession(reply, request);
     return sendOk(reply, { ok: true });
   });
 

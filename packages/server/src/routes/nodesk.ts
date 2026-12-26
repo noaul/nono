@@ -16,7 +16,7 @@ const workbenchSettingsSchema = z.object({
 });
 
 export async function nodeskRoutes(app: FastifyInstance, services: AppServices) {
-  const store = new NodeskContentStore(services.nodeskContentDir);
+  const store = services.nodeskStore ?? new NodeskContentStore(services.nodeskContentDir);
 
   app.get('/images/:filename', async (request, reply) => {
     const filename = String((request.params as { filename?: string }).filename || '');

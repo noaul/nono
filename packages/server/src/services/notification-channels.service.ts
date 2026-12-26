@@ -1,4 +1,3 @@
-import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import type { requestSafeResource, resolvePublicAddress } from '../utils/safe-fetch.js';
@@ -178,6 +177,7 @@ async function postJson(deps: ChannelDeliveryDeps, allowPrivateHosts: string[], 
 }
 
 async function sendSmtpMail(transport: { host: string; port: number; user: string; password: string }, mail: { from: string; to: string; subject: string; text: string }) {
+  const { default: nodemailer } = await import('nodemailer');
   const transporter = nodemailer.createTransport({
     host: transport.host,
     port: transport.port,

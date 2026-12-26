@@ -483,7 +483,7 @@ export function createPrismaRepository(prisma: PrismaClient = createPrismaClient
     },
     async importBookmarkPlan(scope, plan) {
       return inSpace(scope, async (tx, context) => {
-        const targets = [...new Set(plan.links.flatMap((link) => link.folderKey || link.folderId === undefined ? [] : [link.folderId]))];
+        const targets = [...new Set(plan.links.flatMap((link) => link.folderKey || link.folderId == null ? [] : [link.folderId]))];
         if (targets.length) {
           const folders = await tx.folder.findMany({ where: { ...context, id: { in: targets } }, select: { id: true } });
           assertOwnedIds(targets, folders.map((folder) => folder.id), 'Folder');

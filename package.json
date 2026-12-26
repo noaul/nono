@@ -49,7 +49,10 @@
     "backup:delete": "node scripts/backup-compose.mjs delete",
     "backup:restore": "node scripts/restore-compose.mjs",
     "secrets:seal": "node scripts/sealed-secrets.mjs seal",
-    "secrets:open": "node scripts/sealed-secrets.mjs open"
+    "secrets:open": "node scripts/sealed-secrets.mjs open",
+    "cf:build": "npm run build -w packages/web && npm --prefix apps/nono-worker run build",
+    "cf:test": "npm --prefix apps/nono-worker run typecheck && npm --prefix apps/nono-worker test",
+    "cf:migrate": "node scripts/migrate-to-cloudflare.mjs"
   },
   "engines": {
     "node": ">=24.15.0"

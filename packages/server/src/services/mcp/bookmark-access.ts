@@ -1,6 +1,5 @@
 import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import type { AppServices } from '../../types.js';
-import { createPrismaRepository } from '../prisma.repository.js';
 import { MemoryRepository, type FolderRecord, type FolderShareRecord, type LinkRecord, type Repository } from '../repository.js';
 import type { SpaceContext, SpaceRecord } from '../space.service.js';
 
@@ -37,6 +36,10 @@ export async function inGrantSpace<T>(
     return work(repo, space);
   }
 
+  if (services.runInSpaceLock) {
+    return services.runInSpaceLock(context, work);
+  }
+
   if (services.repo instanceof MemoryRepository) {
     const repo = services.repo;
     let queue = pendingMemoryOperations.get(repo);
@@ -54,6 +57,7 @@ export async function inGrantSpace<T>(
     }
   }
 
+  const { createPrismaRepository } = await import('../prisma.repository.js');
   return services.prisma.$transaction(async (tx) => {
     // Match lockSpaces in the Prisma repository, including ordinary folder and share mutations.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(1313820240, ${context.userId}::int)::text`;

@@ -54,23 +54,81 @@ export function slugify(text: string): string {
 		.replace(/\s+/g, '-')
 }
 
-// Lazy load shiki to handle environments where it's not available (e.g., Cloudflare Workers)
-let shikiModule: typeof import('shiki') | null = null
-let shikiLoadAttempted = false
+import type { HighlighterCore } from 'shiki/core'
 
-async function loadShiki() {
-	if (shikiLoadAttempted) {
-		return shikiModule
-	}
-	shikiLoadAttempted = true
+type LanguageLoader = () => Promise<{ default: Parameters<HighlighterCore['loadLanguage']>[0] }>
 
-	try {
-		shikiModule = await import('shiki')
-		return shikiModule
-	} catch (error) {
-		console.warn('Failed to load shiki module:', error)
-		return null
+const SHIKI_LANG_LOADERS: Record<string, { canonical: string; load: LanguageLoader }> = {
+	js: { canonical: 'javascript', load: () => import('shiki/langs/javascript.mjs') },
+	javascript: { canonical: 'javascript', load: () => import('shiki/langs/javascript.mjs') },
+	ts: { canonical: 'typescript', load: () => import('shiki/langs/typescript.mjs') },
+	typescript: { canonical: 'typescript', load: () => import('shiki/langs/typescript.mjs') },
+	jsx: { canonical: 'jsx', load: () => import('shiki/langs/jsx.mjs') },
+	tsx: { canonical: 'tsx', load: () => import('shiki/langs/tsx.mjs') },
+	json: { canonical: 'json', load: () => import('shiki/langs/json.mjs') },
+	sh: { canonical: 'bash', load: () => import('shiki/langs/bash.mjs') },
+	bash: { canonical: 'bash', load: () => import('shiki/langs/bash.mjs') },
+	zsh: { canonical: 'bash', load: () => import('shiki/langs/bash.mjs') },
+	shell: { canonical: 'shellscript', load: () => import('shiki/langs/shellscript.mjs') },
+	shellscript: { canonical: 'shellscript', load: () => import('shiki/langs/shellscript.mjs') },
+	html: { canonical: 'html', load: () => import('shiki/langs/html.mjs') },
+	css: { canonical: 'css', load: () => import('shiki/langs/css.mjs') },
+	md: { canonical: 'markdown', load: () => import('shiki/langs/markdown.mjs') },
+	markdown: { canonical: 'markdown', load: () => import('shiki/langs/markdown.mjs') },
+	yml: { canonical: 'yaml', load: () => import('shiki/langs/yaml.mjs') },
+	yaml: { canonical: 'yaml', load: () => import('shiki/langs/yaml.mjs') },
+	toml: { canonical: 'toml', load: () => import('shiki/langs/toml.mjs') },
+	sql: { canonical: 'sql', load: () => import('shiki/langs/sql.mjs') },
+	py: { canonical: 'python', load: () => import('shiki/langs/python.mjs') },
+	python: { canonical: 'python', load: () => import('shiki/langs/python.mjs') },
+	go: { canonical: 'go', load: () => import('shiki/langs/go.mjs') },
+	rs: { canonical: 'rust', load: () => import('shiki/langs/rust.mjs') },
+	rust: { canonical: 'rust', load: () => import('shiki/langs/rust.mjs') },
+	docker: { canonical: 'dockerfile', load: () => import('shiki/langs/dockerfile.mjs') },
+	dockerfile: { canonical: 'dockerfile', load: () => import('shiki/langs/dockerfile.mjs') },
+}
+
+// Fine-grained Shiki core + JS RegExp engine keeps Cloudflare Workers under the 3 MiB free-tier bundle limit
+// (avoiding ~10.4 MiB of unused grammars, themes, and Oniguruma WASM from full `shiki`).
+let shikiHighlighterPromise: Promise<HighlighterCore | null> | null = null
+const loadedShikiLangs = new Set<string>()
+
+async function loadShiki(): Promise<HighlighterCore | null> {
+	if (!shikiHighlighterPromise) {
+		shikiHighlighterPromise = (async () => {
+			try {
+				const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, oneLight] = await Promise.all([
+					import('shiki/core'),
+					import('shiki/engine/javascript'),
+					import('shiki/themes/one-light.mjs'),
+				])
+				return await createHighlighterCore({
+					themes: [oneLight.default],
+					langs: [],
+					engine: createJavaScriptRegexEngine({ forgiving: true }),
+				})
+			} catch (error) {
+				console.warn('Failed to load shiki core:', error)
+				return null
+			}
+		})()
 	}
+	return shikiHighlighterPromise
+}
+
+async function highlightWithShiki(highlighter: HighlighterCore, code: string, rawLang?: string): Promise<string> {
+	const requested = (rawLang || 'text').trim().toLowerCase()
+	const entry = SHIKI_LANG_LOADERS[requested]
+	let lang = 'text'
+	if (entry) {
+		if (!loadedShikiLangs.has(entry.canonical)) {
+			const mod = await entry.load()
+			await highlighter.loadLanguage(mod.default)
+			loadedShikiLangs.add(entry.canonical)
+		}
+		lang = entry.canonical
+	}
+	return highlighter.codeToHtml(code, { lang, theme: 'one-light' })
 }
 
 // Lazy load katex to handle environments where it's not available (e.g., Cloudflare Workers)
@@ -247,10 +305,7 @@ export async function renderMarkdown(markdown: string): Promise<MarkdownRenderRe
 
 			if (shiki) {
 				try {
-					const html = await shiki.codeToHtml(originalCode, {
-						lang: codeToken.lang || 'text',
-						theme: 'one-light'
-					})
+					const html = await highlightWithShiki(shiki, originalCode, codeToken.lang)
 					codeBlockMap.set(key, { html, original: originalCode })
 					codeToken.text = key
 				} catch {

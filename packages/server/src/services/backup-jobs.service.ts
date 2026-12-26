@@ -59,11 +59,18 @@ interface StoredJob extends BackupJob {
   artifact?: { filename: string; contentType: string; size: number };
 }
 interface Submission { userId: number; requestId: string; kind: string; fingerprint: string }
+export interface BackupJobDownload {
+  path: string;
+  body?: Buffer;
+  filename: string;
+  contentType: string;
+  size: number;
+}
 export interface BackupJobService {
-  submit(input: Submission, work: () => Promise<unknown>): BackupJob;
-  get(id: string, userId: number): BackupJob;
-  list(userId: number): BackupJob[];
-  download(id: string, userId: number): { path: string; filename: string; contentType: string; size: number };
+  submit(input: Submission, work: () => Promise<unknown>): BackupJob | Promise<BackupJob>;
+  get(id: string, userId: number): BackupJob | Promise<BackupJob>;
+  list(userId: number): BackupJob[] | Promise<BackupJob[]>;
+  download(id: string, userId: number): BackupJobDownload | Promise<BackupJobDownload>;
 }
 
 /** Persist only bounded metadata and expiring disk artifacts, never backup Buffers in job records. */

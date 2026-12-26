@@ -11,13 +11,14 @@ export async function issueBrowserSession(repo: Repository, userId: number, requ
     method,
     expiresAt: new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
   });
-  reply.setCookie('nono_session', session.token, sessionCookieOptions());
+  reply.setCookie('nono_session', session.token, sessionCookieOptions(request));
   (request as any).authSessionId = session.id;
   return session;
 }
 
-export function clearBrowserSession(reply: FastifyReply) {
-  reply.clearCookie('nono_session', { path: '/' });
+export function clearBrowserSession(reply: FastifyReply, request?: FastifyRequest) {
+  const secure = process.env.NODE_ENV === 'production' || request?.protocol === 'https';
+  reply.clearCookie('nono_session', { path: '/', httpOnly: true, sameSite: 'lax', secure });
 }
 
 export function currentSessionId(request: FastifyRequest) {
@@ -25,12 +26,12 @@ export function currentSessionId(request: FastifyRequest) {
   return typeof value === 'string' ? value : null;
 }
 
-function sessionCookieOptions() {
+function sessionCookieOptions(request?: FastifyRequest) {
   return {
     path: '/',
     httpOnly: true,
     sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production',
+    secure: process.env.NODE_ENV === 'production' || request?.protocol === 'https',
     maxAge: SESSION_MAX_AGE_SECONDS,
   };
 }

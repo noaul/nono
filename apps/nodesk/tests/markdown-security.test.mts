@@ -25,3 +25,19 @@ test('production CSP does not allow arbitrary same-origin frames', async () => {
 
 	assert.doesNotMatch(config, /frame-src 'self'/)
 })
+
+test('highlights supported code blocks with fine-grained Shiki core and falls back cleanly for unlisted languages', async () => {
+	const { html } = await renderMarkdown([
+		'```ts',
+		'const answer: number = 42',
+		'```',
+		'',
+		'```unknownlang',
+		'plain fallback text',
+		'```',
+	].join('\n'))
+
+	assert.match(html, /shiki/)
+	assert.match(html, /42/)
+	assert.match(html, /plain fallback text/)
+})

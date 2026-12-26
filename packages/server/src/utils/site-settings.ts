@@ -95,7 +95,7 @@ function normalizeAppearance(input: unknown) {
   if (source.searchBlur === undefined && source.cardBlur !== undefined) source.searchBlur = source.cardBlur;
   for (const [key, [, min, max]] of Object.entries(numericAppearanceFields)) result[key] = normalizeNumber(source[key], defaults[key] as number, min, max);
   for (const key of Object.keys(colorAppearanceFields)) result[key] = normalizeHex(source[key], defaults[key] as string);
-  for (const key of Object.keys(booleanAppearanceFields)) result[key] = typeof source[key] === 'boolean' ? source[key] : defaults[key];
+  for (const key of Object.keys(booleanAppearanceFields)) result[key] = typeof source[key] === 'boolean' ? source[key] : Boolean(defaults[key]);
   for (const [key, options] of Object.entries(enumAppearanceFields)) result[key] = typeof source[key] === 'string' && options.includes(source[key]) ? source[key] : options[0];
   return result;
 }

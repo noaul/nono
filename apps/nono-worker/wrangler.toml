@@ -1,10 +1,54 @@
-name = "nono-worker"
-main = "src/index.ts"
+name = "nono"
+main = "dist/index.js"
 compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
 
-# Prototype D1 binding (local Miniflare/Wrangler testing only; no cloud account_id or secrets).
+# Vue SPA static frontend (`npm run build -w packages/web`)
+[assets]
+directory = "../../packages/web/dist"
+binding = "ASSETS"
+html_handling = "none"
+run_worker_first = true
+
+# Cloudflare D1 database (create with `wrangler d1 create nono-db` and replace database_id)
 [[d1_databases]]
 binding = "DB"
-database_name = "nono-bookmarks-prototype"
+database_name = "nono-db"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+# Cloudflare R2 bucket for NoDesk content/images (create with `wrangler r2 bucket create nono-nodesk`)
+[[r2_buckets]]
+binding = "NODESK_BUCKET"
+bucket_name = "nono-nodesk"
+
+# Cloudflare R2 bucket for backup snapshots & job artifacts (can point to the same bucket on single-bucket setups)
+[[r2_buckets]]
+binding = "BACKUP_BUCKET"
+bucket_name = "nono-backups"
+
+# Companion NoDesk OpenNext Worker (`/nodesk/*` on the same origin).
+# Deploy `apps/nodesk` first, then uncomment this service binding:
+# [[services]]
+# binding = "NODESK"
+# service = "nodesk"
+
+# Periodic maintenance: expired sessions/grants, trash/audit retention, batched link health checks,
+# scheduled backups, scheduled bookmark exports, and notification channel dispatches.
+[triggers]
+crons = ["*/15 * * * *"]
+
+[vars]
+TZ = "Asia/Shanghai"
+WEBAUTHN_RP_NAME = "NoNo"
+# Set your public domain & secrets via `wrangler secret put`:
+#   NONO_PUBLIC_URL (or [vars] NONO_PUBLIC_URL = "https://example.com")
+#   WEBAUTHN_RP_ID  (e.g. "example.com")
+#   SESSION_SECRET  (>= 32 random chars)
+#   ENCRYPTION_KEY  (64 hex chars; keep identical to nc48 when migrating existing data)
+#   BOOTSTRAP_TOKEN (>= 24 random chars, keep configured after setup)
+
+[observability]
+[observability.logs]
+enabled = true
+head_sampling_rate = 1

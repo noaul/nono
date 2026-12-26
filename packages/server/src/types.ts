@@ -15,7 +15,11 @@ import type { BackupJobService, BackupOperationGate } from './services/backup-jo
 import type { MobilePushOutbox } from './services/mobile-push-outbox.service.js';
 import type { MobileStore } from './services/mobile-store.js';
 import type { MobileDeviceService } from './services/mobile-devices.service.js';
+import type { NodeskContentStore } from './services/nodesk-content.service.js';
+import type { SpaceContext, SpaceRecord } from './services/space.service.js';
 import type { fetchPublicResource, requestSafeResource, resolvePublicAddress } from './utils/safe-fetch.js';
+
+export type NodeskContentStoreLike = Pick<NodeskContentStore, 'publicPath' | 'readPublicJson' | 'read' | 'list' | 'batch'>;
 
 export type Role = 'admin' | 'user';
 export type LlmProvider = 'openai' | 'claude';
@@ -43,6 +47,8 @@ export interface AppServices {
   bootstrapToken: string;
   encryptionKey: string;
   nodeskContentDir: string;
+  nodeskStore?: NodeskContentStoreLike;
+  runInSpaceLock?: <T>(context: SpaceContext, work: (repo: Repository, space: SpaceRecord) => Promise<T>) => Promise<T>;
   llmClient?: LlmClient;
   publicFetcher?: typeof fetchPublicResource;
   publicAddressResolver?: typeof resolvePublicAddress;

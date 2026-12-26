@@ -32,6 +32,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
 	output: 'standalone',
 	basePath,
+	transpilePackages: ['shiki'],
 	images: {
 		unoptimized: Boolean(basePath)
 	},

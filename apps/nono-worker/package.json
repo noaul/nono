@@ -1,13 +1,18 @@
 {
   "name": "@nono/worker",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Optional Cloudflare Workers + D1 bookmark-only prototype for NoNo (Plan Section 8)",
+  "description": "Full Cloudflare Workers + D1 + R2 + Static Assets serverless deployment for NoNo",
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --format=esm --target=es2022 --platform=neutral --conditions=workerd --outfile=dist/index.js",
-    "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test test/worker-d1.test.mjs"
+    "build": "node scripts/build.mjs",
+    "build:all": "npm --prefix ../.. run build -w packages/web && node scripts/build.mjs",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/worker-d1.test.mjs",
+    "dev": "npm run build:all && wrangler dev",
+    "deploy": "npm run build:all && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261217.1",

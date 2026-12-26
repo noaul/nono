@@ -56,8 +56,8 @@ export async function backupRoutes(app: FastifyInstance, services: AppServices) 
     const download = await services.backupService.resolveDownload(id);
     reply.header('content-disposition', `attachment; filename="${download.filename}"`);
     reply.header('content-length', String(download.size));
-    reply.type('application/gzip');
-    return reply.send(fs.createReadStream(download.path));
+    reply.type('contentType' in download && typeof download.contentType === 'string' ? download.contentType : 'application/gzip');
+    return reply.send('body' in download && download.body ? download.body : fs.createReadStream(download.path));
   });
 
   app.delete('/api/admin/backups/:id', async (request, reply) => {
