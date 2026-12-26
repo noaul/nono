@@ -1,24 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { ArrowUpRight, Image, Link2, Palette, Plus, Save, Search, Trash2 } from '@lucide/vue';
+import { ArrowUpRight, Image, Link2, Palette, Plus, Save, Search, SlidersHorizontal, Trash2 } from '@lucide/vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
 import AdminTabs from '@/components/admin/AdminTabs.vue';
 import LoadingOverlay from '@/components/admin/LoadingOverlay.vue';
+import SiteAppearancePanel, { type SiteAppearancePreset } from '@/components/admin/SiteAppearancePanel.vue';
 import { apiRequest, jsonBody } from '@/api/client';
 import type { Site } from '@/api/types';
+import { appearanceDefaults, getAppearanceSettings, type AppearanceSettings } from '@/utils/appearance';
 import { getPortalSettings, portalDefaults } from '@/utils/portal';
 import { getSearchEngineSettings, type SearchEngineSettings } from '@/utils/searchEngines';
+import { getSceneIntensity, getTheme, type PublicTheme } from '@/utils/themes';
 import { useHashTabs } from '@/composables/useHashTabs';
 import { useI18n } from '@/composables/useI18n';
 
 const { t } = useI18n();
 
 const tabs = computed(() => [
-  { id: 'basics', label: t('site.basics'), icon: Palette },
+  { id: 'basics', label: t('site.basics'), icon: SlidersHorizontal },
+  { id: 'appearance', label: t('appearance.entry'), icon: Palette },
   { id: 'search', label: t('site.searchEngines'), icon: Search },
   { id: 'portal', label: t('site.portal'), icon: Link2 },
 ]);
-const { active: activeTab, select: selectTab } = useHashTabs(['basics', 'search', 'portal'] as const);
+const { active: activeTab, select: selectTab } = useHashTabs(['basics', 'appearance', 'search', 'portal'] as const);
 
 const form = reactive({
   name: '',
@@ -31,6 +35,9 @@ const form = reactive({
   localSearchFirst: true,
   settings: {} as Record<string, unknown>,
 });
+const appearance = reactive<AppearanceSettings>({ ...appearanceDefaults });
+const theme = reactive({ id: '', accent: '', sceneIntensity: 100 });
+const appearancePresets = ref<SiteAppearancePreset[]>([]);
 const portal = reactive({ ...portalDefaults });
 const searchEngines = reactive<SearchEngineSettings>({ defaultId: 'default', items: [] });
 const message = ref('');
@@ -39,10 +46,84 @@ const saving = ref(false);
 // The form waits for the saved site rather than flashing its empty defaults first.
 const loaded = ref(false);
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function readPresets(settings?: Record<string, unknown>): SiteAppearancePreset[] {
+  const raw = settings?.appearancePresets;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isRecord).slice(0, 3).map((item, index) => {
+    const savedTheme = isRecord(item.theme) ? item.theme : {};
+    return {
+      id: typeof item.id === 'string' && item.id ? item.id : `preset-${index + 1}`,
+      name: typeof item.name === 'string' && item.name.trim()
+        ? item.name.trim().slice(0, 20)
+        : t('appearance.presetDefaultName', { index: index + 1 }),
+      appearance: getAppearanceSettings({ appearance: item.appearance }),
+      theme: {
+        id: typeof savedTheme.id === 'string' ? savedTheme.id : '',
+        accent: typeof savedTheme.accent === 'string' ? savedTheme.accent : '',
+        sceneIntensity: getSceneIntensity({ theme: savedTheme }),
+      },
+      backgroundColor: typeof item.backgroundColor === 'string' ? item.backgroundColor : '#090a0f',
+      fontColor: typeof item.fontColor === 'string' ? item.fontColor : '#ffffff',
+    };
+  });
+}
+
+function hydrateAppearance(site: Site) {
+  Object.assign(appearance, getAppearanceSettings(site.settings, document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'light'));
+  const savedTheme = (site.settings as { theme?: { id?: string; accent?: string } } | null)?.theme;
+  const resolved = getTheme(savedTheme?.id);
+  theme.id = resolved?.id || savedTheme?.id || '';
+  theme.accent = savedTheme?.accent || resolved?.accent || '';
+  theme.sceneIntensity = getSceneIntensity(site.settings);
+  appearancePresets.value = readPresets(site.settings);
+}
+
+function applyTheme(preset: PublicTheme) {
+  theme.id = preset.id;
+  theme.accent = preset.accent;
+  form.backgroundColor = preset.backgroundColor;
+  form.fontColor = preset.fontColor;
+  Object.assign(appearance, preset.appearance);
+}
+
+function applyPreset(preset: SiteAppearancePreset) {
+  Object.assign(appearance, preset.appearance);
+  Object.assign(theme, preset.theme);
+  form.backgroundColor = preset.backgroundColor;
+  form.fontColor = preset.fontColor;
+  message.value = t('appearance.presetApplied', { name: preset.name });
+}
+
+async function savePreset(rawName: string) {
+  if (saving.value || appearancePresets.value.length >= 3) return;
+  const name = rawName.slice(0, 20) || t('appearance.presetDefaultName', { index: appearancePresets.value.length + 1 });
+  const preset: SiteAppearancePreset = {
+    id: `preset-${Date.now()}-${appearancePresets.value.length + 1}`,
+    name,
+    appearance: { ...appearance },
+    theme: { ...theme },
+    backgroundColor: form.backgroundColor,
+    fontColor: form.fontColor,
+  };
+  appearancePresets.value = [...appearancePresets.value, preset];
+  await save(t('appearance.presetSaved', { name }));
+}
+
+async function removePreset(preset: SiteAppearancePreset) {
+  if (saving.value) return;
+  appearancePresets.value = appearancePresets.value.filter((item) => item.id !== preset.id);
+  await save(t('appearance.presetRemoved', { name: preset.name }));
+}
+
 onMounted(async () => {
   try {
     const site = await apiRequest<Site>('/api/admin/site');
     Object.assign(form, site, { settings: { ...(site.settings || {}) } });
+    hydrateAppearance(site);
     Object.assign(portal, getPortalSettings(site.settings, import.meta.env.VITE_NODESK_URL));
     const savedSearchEngines = getSearchEngineSettings(site.settings, site.searchUrlTemplate);
     searchEngines.defaultId = savedSearchEngines.defaultId;
@@ -56,7 +137,7 @@ onMounted(async () => {
   }
 });
 
-async function save() {
+async function save(successMessage = t('site.saved')) {
   error.value = '';
   message.value = '';
   saving.value = true;
@@ -72,6 +153,9 @@ async function save() {
       localSearchFirst: form.localSearchFirst,
       settings: {
         ...form.settings,
+        appearance: { ...appearance },
+        theme: { ...theme },
+        appearancePresets: appearancePresets.value,
         portal: { ...portal },
         searchEngines: {
           defaultId: searchEngines.defaultId,
@@ -86,7 +170,7 @@ async function save() {
     };
     const site = await apiRequest<Site>('/api/admin/site', { method: 'PUT', body: jsonBody(payload) });
     Object.assign(form, site, { settings: { ...payload.settings, ...(site.settings || {}) } });
-    message.value = t('site.saved');
+    message.value = successMessage;
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('common.saveFailed');
   } finally {
@@ -132,21 +216,24 @@ function setDefaultSearchEngine(id: string) {
 
 <template>
   <div class="admin-page-stack">
-    <AdminTabs :items="tabs" :active="activeTab" :label="t('admin.navSite')" @select="selectTab">
-      <template #actions>
-        <button class="button" type="submit" form="site-config-form" :disabled="!loaded || saving"><Save :size="17" /> {{ saving ? t('common.saving') : t('site.saveSettings') }}</button>
-      </template>
-    </AdminTabs>
+    <div class="site-config-toolbar">
+      <AdminTabs class="subnav-fallback-tabs" :items="tabs" :active="activeTab" :label="t('admin.navSite')" @select="selectTab" />
+      <div class="site-config-toolbar-actions">
+        <button class="button" type="submit" form="site-config-form" :disabled="!loaded || saving">
+          <Save :size="16" /> {{ saving ? t('common.saving') : t('site.saveSettings') }}
+        </button>
+      </div>
+    </div>
 
     <AdminStateBanner v-if="message" :message="message" tone="success" />
     <AdminStateBanner v-if="error" :message="error" tone="error" />
 
     <LoadingOverlay v-if="!loaded && !error" />
-    <form v-if="loaded" id="site-config-form" class="site-config-form" @submit.prevent="save">
+    <form v-if="loaded" id="site-config-form" class="site-config-form" @submit.prevent="save()">
 
       <section v-show="activeTab === 'basics'" id="basics" class="admin-card site-basics" role="tabpanel" aria-labelledby="basics-tab">
         <header class="admin-card-head">
-          <h2><Palette :size="18" /> {{ t('site.basics') }}</h2>
+          <h2><SlidersHorizontal :size="17" /> {{ t('site.basics') }}</h2>
         </header>
         <div class="config-fields">
           <div class="field"><label>{{ t('site.name') }}</label><input v-model="form.name" /></div>
@@ -159,6 +246,22 @@ function setDefaultSearchEngine(id: string) {
             <span><strong>{{ t('site.localFirst') }}</strong></span>
           </label>
         </div>
+      </section>
+
+      <section v-show="activeTab === 'appearance'" id="appearance" role="tabpanel" aria-labelledby="appearance-tab">
+        <SiteAppearancePanel
+          :appearance="appearance"
+          :theme="theme"
+          :background-color="form.backgroundColor"
+          :font-color="form.fontColor"
+          :presets="appearancePresets"
+          :has-background-image="Boolean(form.backgroundImage)"
+          :saving="saving"
+          @apply-theme="applyTheme"
+          @apply-preset="applyPreset"
+          @save-preset="savePreset"
+          @remove-preset="removePreset"
+        />
       </section>
 
       <section v-show="activeTab === 'search'" id="search" class="admin-card search-engine-editor" role="tabpanel" aria-labelledby="search-tab">
@@ -270,6 +373,19 @@ function setDefaultSearchEngine(id: string) {
 </template>
 
 <style scoped>
+.site-config-toolbar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.site-config-toolbar-actions {
+  display: flex;
+  margin-left: auto;
+}
+
 .site-config-form {
   display: grid;
   gap: 20px;

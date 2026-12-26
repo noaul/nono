@@ -103,21 +103,25 @@
 
 .rail-logo {
   align-items: center;
-  background: var(--ui-logo-bg);
-  border-radius: var(--ui-radius-md);
-  box-shadow: var(--ui-logo-shadow);
-  color: var(--ui-accent-ink);
+  background: transparent;
+  border-radius: 999px;
   display: inline-flex;
-  font-size: 15px;
-  font-weight: 700;
-  height: 36px;
+  height: 38px;
   justify-content: center;
   transition: transform var(--ui-dur-fast) var(--ui-ease);
+  width: 38px;
+}
+
+.rail-logo-img {
+  border-radius: 999px;
+  display: block;
+  height: 36px;
+  object-fit: contain;
   width: 36px;
 }
 
 .rail-brand:hover .rail-logo {
-  transform: scale(1.04);
+  transform: scale(1.06);
 }
 
 .rail-scroll {
@@ -205,12 +209,38 @@
 }
 
 .rail-footer {
+  align-items: center;
   border-top: 1px solid var(--ui-sep);
   display: flex;
   flex: 0 0 auto;
-  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
   padding-top: 8px;
   width: 100%;
+}
+
+.rail-item-utility {
+  min-height: 44px;
+}
+
+.rail-item-switch {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  min-height: 44px;
+}
+
+.rail-item-switch svg {
+  color: var(--ui-accent);
+}
+
+.rail-item-switch:hover {
+  background: color-mix(in srgb, var(--ui-accent) 16%, transparent);
+  color: var(--ui-accent);
+}
+
+.rail-item-switch:hover svg {
+  color: var(--ui-accent);
 }
 
 .rail-collapse-btn {
@@ -272,7 +302,8 @@
 }
 
 @media (min-width: 768px) {
-  .admin-shell[data-has-subnav='true'][data-sider-collapsed='false'] .content-management-tabs {
+  .admin-shell[data-has-subnav='true'][data-sider-collapsed='false'] .content-management-tabs,
+  .admin-shell[data-has-subnav='true'][data-sider-collapsed='false'] .subnav-fallback-tabs {
     display: none;
   }
 }
@@ -326,16 +357,20 @@
 
 .brand-logo {
   align-items: center;
-  background: var(--ui-logo-bg);
-  border-radius: var(--ui-radius-sm);
-  box-shadow: var(--ui-logo-shadow);
-  color: var(--ui-accent-ink);
+  background: transparent;
+  border-radius: 999px;
   display: none;
   flex: 0 0 auto;
-  font-size: 13px;
-  font-weight: 700;
   height: 30px;
   justify-content: center;
+  width: 30px;
+}
+
+.brand-logo-img {
+  border-radius: 999px;
+  display: block;
+  height: 30px;
+  object-fit: contain;
   width: 30px;
 }
 

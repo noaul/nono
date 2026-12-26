@@ -17,5 +17,5 @@ const items = computed(() => [
 </script>
 
 <template>
-  <AdminTabs class="content-management-tabs" :items="items" :active="active" :label="t('admin.navContentManagement')" />
+  <AdminTabs class="content-management-tabs subnav-fallback-tabs" :items="items" :active="active" :label="t('admin.navContentManagement')" />
 </template>

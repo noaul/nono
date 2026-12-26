@@ -451,38 +451,39 @@ describe('NavigationPage public workflow', () => {
     const corner = wrapper.get('[data-testid="portal-corner-link"]');
     const center = wrapper.get('[data-testid="portal-center-link"]');
 
-    expect(corner.element.tagName).toBe('BUTTON');
-    expect(corner.text()).toContain('外观设置');
-    await corner.trigger('click');
-    expect(wrapper.get('[data-testid="appearance-settings-drawer"]').isVisible()).toBe(true);
-    const adminLink = wrapper.get('[data-testid="appearance-admin-link"]');
-    expect(adminLink.attributes('href')).toBe('/dashboard');
-    expect(adminLink.attributes('target')).toBe('_blank');
-    expect(adminLink.attributes('rel')).toBe('noreferrer');
+    expect(corner.element.tagName).toBe('A');
+    expect(corner.text()).toContain('后台管理');
+    expect(corner.attributes('href')).toBe('/dashboard');
+    expect(wrapper.find('[data-testid="appearance-settings-drawer"]').exists()).toBe(false);
     expect(center.attributes('href')).toBe('https://blog.example.com/');
     expect(center.attributes('target')).toBe('_blank');
     expect(center.attributes('rel')).toBe('noreferrer');
     expect(center.get('img').attributes('src')).toBe('https://cdn.example.com/avatar.png');
   });
 
-  it('previews appearance changes on the homepage before saving', async () => {
+  it('toggles light and dark mode directly from the homepage corner button', async () => {
+    document.documentElement.dataset.colorMode = 'light';
     const wrapper = await mountNavigationPage(true);
-    await wrapper.get('[data-testid="portal-corner-link"]').trigger('click');
-    await wrapper.get('[data-testid="theme-winter-glow"]').trigger('click');
-    await wrapper.vm.$nextTick();
+    const toggle = wrapper.get('[data-testid="public-color-mode-toggle"]');
 
-    const style = wrapper.get('.nav-page').attributes('style');
-    expect(style).toContain('--public-search-color: #fffdf8');
-    expect(style).toContain('--nav-bg-color: #cfdcee');
+    await toggle.trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(document.documentElement.dataset.colorMode).toBe('dark');
+    expect(wrapper.get('.nav-page').attributes('data-color-mode')).toBe('dark');
+
+    await toggle.trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(document.documentElement.dataset.colorMode).toBe('light');
+    expect(wrapper.get('.nav-page').attributes('data-color-mode')).toBe('light');
   });
 
-  it('keeps the settings entry visible but requires signed-out visitors to log in', async () => {
+  it('keeps the console entry visible but requires signed-out visitors to log in', async () => {
     const wrapper = await mountNavigationPage();
 
     const entry = wrapper.get('[data-testid="portal-corner-link"]');
     expect(entry.element.tagName).toBe('A');
     expect(entry.attributes('href')).toBe('/login?next=%2F');
-    expect(entry.text()).toContain('后台管理登录');
+    expect(entry.text()).toContain('登录');
     expect(wrapper.find('[data-testid="appearance-settings-drawer"]').exists()).toBe(false);
   });
 

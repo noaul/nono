@@ -2,27 +2,25 @@
 import '@/styles/public.css';
 import { dashboardPath } from '@/utils/spaceAddress';
 import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
-import { Activity, ArrowUpRight, Check, ChevronDown, Copy, FolderIcon, Layers3, Link2, LockKeyhole, LogIn, ServerCog, Settings, Star, Trash2, WalletCards } from '@lucide/vue';
+import { useRoute, useRouter } from 'vue-router';
+import { Activity, ArrowUpRight, Check, ChevronDown, Copy, FolderIcon, Layers3, LayoutDashboard, Link2, LockKeyhole, LogIn, Moon, ServerCog, Settings, Star, Sun, Trash2, WalletCards } from '@lucide/vue';
 import FolderCard from '@/components/FolderCard.vue';
 import SearchBar from '@/components/SearchBar.vue';
 import { apiRequest, buildSearchUrl, jsonBody } from '@/api/client';
-import type { Folder, Link, Site } from '@/api/types';
+import type { Folder, Link } from '@/api/types';
 import { useHomeAppearance } from '@/composables/useHomeAppearance';
 import { useHomeFolders } from '@/composables/useHomeFolders';
 import { useHomeOrganize } from '@/composables/useHomeOrganize';
 import { useBodyScrollLock } from '@/composables/useModalBehavior';
 import { useAuthStore } from '@/stores/auth';
 import { useNavigationStore } from '@/stores/navigation';
+import { writeColorMode } from '@/utils/colorMode';
 import { getPortalSettings } from '@/utils/portal';
 import { getNavigationEntries } from '@/utils/navigationEntries';
 import { getEngine, getSearchEngineSettings, getSelectedEngineId, resolveSearchTemplate } from '@/utils/searchEngines';
 import { getSiteDefaultLocale } from '@/utils/locale';
 import { useI18n } from '@/composables/useI18n';
 
-// Only the owner opens the drawer, the dialogs wait for an interaction, and the scene is decoration:
-// none of them belongs in the bundle every visitor downloads before the bookmarks appear.
-const AppearanceSettingsDrawer = defineAsyncComponent(() => import('@/components/AppearanceSettingsDrawer.vue'));
 const BookmarkDeleteDialog = defineAsyncComponent(() => import('@/components/BookmarkDeleteDialog.vue'));
 const FolderExpandModal = defineAsyncComponent(() => import('@/components/FolderExpandModal.vue'));
 const FolderUnlockModal = defineAsyncComponent(() => import('@/components/FolderUnlockModal.vue'));
@@ -41,9 +39,6 @@ const searchBarRef = ref<InstanceType<typeof SearchBar> | null>(null);
 const tabsRef = ref<HTMLElement | null>(null);
 const tabIndicatorStyle = ref<Record<string, string>>({ opacity: '0' });
 const tabsScrollable = ref(false);
-const appearanceOpen = ref(false);
-const appearanceDirty = ref(false);
-const appearancePreview = ref<Site | null>(null);
 const unlocking = ref(false);
 const accessError = ref('');
 const guestPassword = ref('');
@@ -115,7 +110,7 @@ const {
   renderAllFolders,
   loadMoreFolders,
 } = useHomeFolders({ payload, query, selectedCategoryId, allTabLabel: () => t('nav.allTab') });
-const visualSite = computed(() => appearancePreview.value || payload.value?.site || null);
+const visualSite = computed(() => payload.value?.site || null);
 const accessLocked = computed(() => Boolean(payload.value?.access?.required && !payload.value.access.unlocked));
 const canEditAppearance = computed(() => auth.authenticated && auth.user?.id === payload.value?.site.userId);
 const showWelcome = computed(() => payload.value?.site.splashEnabled && !canEditAppearance.value &&
@@ -131,10 +126,29 @@ const {
   backgroundStyle,
 } = useHomeAppearance({ visualSite, savedSite: computed(() => payload.value?.site), username, spaceSlug });
 const appearanceEntryHref = computed(() => {
-  if (auth.authenticated && auth.user) return '/dashboard';
+  if (auth.authenticated && auth.user) return dashboardPath('/dashboard', currentSpace.value?.id);
   return `/login?next=${encodeURIComponent(route.fullPath || '/')}`;
 });
 const appearanceEntryLabel = computed(() => (auth.authenticated ? t('nav.mySettings') : t('nav.adminLogin')));
+const toggleColorModeLabel = computed(() => (resolvedMode.value === 'dark' ? t('nav.toggleLightMode') : t('nav.toggleDarkMode')));
+
+function togglePublicColorMode() {
+  const next = resolvedMode.value === 'dark' ? 'light' : 'dark';
+  try {
+    writeColorMode(next, window.localStorage);
+  } catch {
+    // Keep toggling in-memory even if localStorage is restricted.
+  }
+  const root = document.documentElement;
+  root.dataset.colorMode = next;
+  root.dataset.colorModePreference = next;
+  root.style.colorScheme = next;
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute(
+    'content',
+    next === 'dark' ? '#111318' : '#f6f7f9',
+  );
+  window.dispatchEvent(new CustomEvent('nono-color-mode-change', { detail: next }));
+}
 const canOrganize = computed(() => canEditAppearance.value && !accessLocked.value && !normalizedQuery.value);
 const {
   organizing,
@@ -166,7 +180,7 @@ const {
   canOrganize,
   selectedCategoryId,
   categoryFolders,
-  otherModalOpen: () => Boolean(expandedFolder.value || verifying.value || appearanceOpen.value),
+  otherModalOpen: () => Boolean(expandedFolder.value || verifying.value),
   selectCategory,
   resetFolderBatch,
   renderAllFolders,
@@ -313,65 +327,15 @@ function onFolderVerified(links: Link[], subtree: Record<number, Link[]>) {
   verifying.value = null;
 }
 
-function onAppearanceSaved(site: Site, hasPendingEdits = false) {
-  if (!navigation.payload) return;
-  navigation.updateSite(username.value, { ...navigation.payload.site, ...site });
-  if (!hasPendingEdits) appearancePreview.value = null;
-}
-
-function onAppearancePreview(site: Site) {
-  appearancePreview.value = site;
-}
-
-function closeAppearance() {
-  appearanceOpen.value = false;
-  appearanceDirty.value = false;
-  appearancePreview.value = null;
-}
-
-function confirmAppearanceNavigation() {
-  if (!appearanceOpen.value || !appearanceDirty.value) return true;
-  if (!window.confirm(t('appearance.editor.closeConfirm'))) return false;
-  closeAppearance();
-  return true;
-}
-
-function guardAppearanceLink(event: MouseEvent) {
-  const link = (event.target as Element).closest('a[href]');
-  if (!link || link.getAttribute('target') === '_blank' || link.hasAttribute('download')
-    || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  if (!confirmAppearanceNavigation()) {
-    event.preventDefault();
-    event.stopPropagation();
-  }
-}
-
-function guardAppearanceUnload(event: BeforeUnloadEvent) {
-  if (!appearanceOpen.value || !appearanceDirty.value) return;
-  event.preventDefault();
-  event.returnValue = '';
-}
-
-onBeforeRouteLeave(confirmAppearanceNavigation);
-
-async function focusAppearanceArea(area: 'title' | 'search' | 'folders') {
-  await nextTick();
-  const selector = { title: '.nav-header', search: '.search-bar', folders: '.large-folder' }[area];
-  const target = document.querySelector(selector);
-  if (!target) return;
-  const inset = area === 'folders' ? (document.querySelector('.folder-tabs')?.getBoundingClientRect().height || 0) + 24 : 16;
-  window.scrollTo({ top: window.scrollY + target.getBoundingClientRect().top - inset, behavior: 'instant' });
-}
-
-watch(appearanceOpen, async (open) => {
-  if (open) await focusAppearanceArea('folders');
-});
-
-// Appearance editing keeps the homepage scrollable; blocking modals still lock it. FolderExpandModal
-// takes the same counted lock itself through useModalBehavior.
+// Blocking modals still lock scrolling. FolderExpandModal takes the same counted lock itself
+// through useModalBehavior.
 useBodyScrollLock(() => Boolean(verifying.value || pendingDelete.value));
 
 function onGlobalKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && spaceMenuOpen.value) {
+    spaceMenuOpen.value = false;
+    return;
+  }
   if (event.key === 'Escape' && organizing.value && !anyModalOpen.value) {
     exitOrganizeMode();
     return;
@@ -385,7 +349,6 @@ function onGlobalKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  window.addEventListener('beforeunload', guardAppearanceUnload);
   document.addEventListener('click', onSpaceMenuDocumentClick);
   load();
   window.addEventListener('keydown', onGlobalKeydown);
@@ -400,9 +363,6 @@ watch([username, spaceSlug], () => {
   selectedCategoryId.value = 'all';
   expandedFolder.value = null;
   verifying.value = null;
-  appearanceOpen.value = false;
-  appearanceDirty.value = false;
-  appearancePreview.value = null;
   spaceMenuOpen.value = false;
   exitOrganizeMode();
   void load();
@@ -423,7 +383,6 @@ watch(accessLocked, async (locked) => {
 }, { immediate: true });
 watch(canEditAppearance, (allowed) => {
   if (!allowed) {
-    appearanceOpen.value = false;
     pendingDelete.value = null;
     exitOrganizeMode();
   }
@@ -441,7 +400,6 @@ watch(
   { immediate: false },
 );
 onUnmounted(() => {
-  window.removeEventListener('beforeunload', guardAppearanceUnload);
   document.removeEventListener('click', onSpaceMenuDocumentClick);
   window.removeEventListener('keydown', onGlobalKeydown);
   window.removeEventListener('resize', updateTabIndicator);
@@ -452,8 +410,7 @@ onUnmounted(() => {
   <main
     v-if="payload"
     class="nav-page public-glass-page"
-    @click.capture="guardAppearanceLink"
-    :class="{ 'appearance-editing': appearanceOpen, 'nav-bg-visible': activeBackgroundImage, 'nav-bg-loaded': loadedBackgroundImage && activeBackgroundImage, 'navigation-locked': accessLocked || showWelcome }"
+    :class="{ 'nav-bg-visible': activeBackgroundImage, 'nav-bg-loaded': loadedBackgroundImage && activeBackgroundImage, 'navigation-locked': accessLocked || showWelcome }"
     :style="backgroundStyle"
     :data-color-mode="resolvedMode"
     :data-theme-tone="activeTheme?.tone"
@@ -479,21 +436,24 @@ onUnmounted(() => {
           <span>{{ currentSpace.name }}</span>
           <ChevronDown :size="14" />
         </button>
+        <Transition name="public-space-pop">
         <div v-if="spaceMenuOpen" class="public-space-menu" data-testid="public-space-menu" role="menu">
-          <RouterLink
-            v-for="item in availableSpaces"
-            :key="item.id"
-            class="public-space-option"
-            :class="{ 'is-active': item.id === currentSpace.id }"
-            :data-testid="`public-space-option-${item.slug}`"
-            :to="item.path"
-            role="menuitem"
-            @click="spaceMenuOpen = false"
-          >
-            <span>{{ item.name }}</span>
-            <small>{{ item.path }}</small>
-            <Check v-if="item.id === currentSpace.id" :size="14" />
-          </RouterLink>
+          <div class="public-space-list">
+            <RouterLink
+              v-for="item in availableSpaces"
+              :key="item.id"
+              class="public-space-option"
+              :class="{ 'is-active': item.id === currentSpace.id }"
+              :data-testid="`public-space-option-${item.slug}`"
+              :to="item.path"
+              role="menuitem"
+              @click="spaceMenuOpen = false"
+            >
+              <span class="public-space-option-name">{{ item.name }}</span>
+              <small>{{ item.path }}</small>
+              <Check v-if="item.id === currentSpace.id" class="public-space-check" :size="14" />
+            </RouterLink>
+          </div>
           <div class="public-space-menu-actions">
             <button class="public-space-action" data-testid="public-space-copy-link" type="button" @click="void copyCurrentSpaceLink()">
               <Copy :size="14" /> {{ t('spaces.copyLink') }}
@@ -516,33 +476,33 @@ onUnmounted(() => {
           </div>
           <p v-if="spaceMenuNotice" class="public-space-notice" role="status">{{ spaceMenuNotice }}</p>
         </div>
+        </Transition>
       </div>
 
       <div class="public-corner-actions">
         <button v-if="payload.access?.required && !accessLocked && !canEditAppearance" class="portal-corner-link"
           type="button" data-testid="lock-navigation" :aria-label="t('account.lock')" @click="lockNavigation">
-          <LockKeyhole :size="17" /><span>{{ t('account.lock') }}</span>
+          <LockKeyhole :size="16" /><span>{{ t('account.lock') }}</span>
         </button>
         <button
-          v-if="canEditAppearance"
-          class="portal-corner-link"
-          data-testid="portal-corner-link"
+          class="portal-corner-link portal-corner-icon"
+          data-testid="public-color-mode-toggle"
           type="button"
-          :aria-label="t('appearance.openLabel')"
-          :aria-expanded="appearanceOpen"
-          @click="appearanceOpen = true"
+          :title="toggleColorModeLabel"
+          :aria-label="toggleColorModeLabel"
+          @click="togglePublicColorMode"
         >
-          <Settings :size="17" />
-          <span>{{ t('appearance.entry') }}</span>
+          <Sun v-if="resolvedMode === 'dark'" :size="17" />
+          <Moon v-else :size="17" />
         </button>
         <a
-          v-else
           class="portal-corner-link"
           data-testid="portal-corner-link"
           :href="appearanceEntryHref"
           :aria-label="appearanceEntryLabel"
         >
-          <LogIn :size="17" />
+          <LayoutDashboard v-if="auth.authenticated" :size="16" />
+          <LogIn v-else :size="16" />
           <span>{{ appearanceEntryLabel }}</span>
         </a>
       </div>
@@ -733,18 +693,6 @@ onUnmounted(() => {
         {{ bookmarkMessage.text }}
       </p>
     </Transition>
-
-    <AppearanceSettingsDrawer
-      v-if="payload?.site && canEditAppearance"
-      :open="appearanceOpen"
-      :site="payload.site"
-      :space-id="currentSpace?.id"
-      @close="closeAppearance"
-      @preview="onAppearancePreview"
-      @focus="focusAppearanceArea"
-      @dirty="appearanceDirty = $event"
-      @saved="onAppearanceSaved"
-    />
   </main>
 
   <main

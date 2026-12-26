@@ -65,7 +65,7 @@ describe('personal dashboard workbench', () => {
     await flushPromises();
 
     const overview = wrapper.findAll('.rail-item').find((link) => link.text().includes('总览'));
-    const contentManagement = wrapper.findAll('.rail-item').find((link) => link.text().includes('内容管理'));
+    const contentManagement = wrapper.findAll('.rail-item').find((link) => link.attributes('title') === '内容管理');
     const notabs = wrapper.findAll('.nav-button').find((link) => link.text().includes('NoTab 管理'));
     expect(overview?.classes()).not.toContain('is-active');
     expect(contentManagement?.classes()).toContain('is-active');

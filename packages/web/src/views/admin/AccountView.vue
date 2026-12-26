@@ -277,7 +277,7 @@ onMounted(() => {
 
 <template>
   <div class="admin-page-stack">
-    <AdminTabs :items="tabs" :active="activeTab" :label="t('admin.navAccount')" @select="selectTab" />
+    <AdminTabs class="subnav-fallback-tabs" :items="tabs" :active="activeTab" :label="t('admin.navAccount')" @select="selectTab" />
 
     <AdminStateBanner v-if="message" :message="message" tone="success" />
     <AdminStateBanner v-if="error" :message="error" tone="error" />

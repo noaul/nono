@@ -116,9 +116,14 @@ describe('SiteConfigView site controls', () => {
     await settle(wrapper);
     await flushPromises();
 
-    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['基础信息', '搜索引擎', 'NoDesk联动']);
+    expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['基础信息', '外观设置', '搜索引擎', 'NoDesk联动']);
     expect(wrapper.get<HTMLElement>('#basics').element.style.display).toBe('');
+    expect(wrapper.get<HTMLElement>('#appearance').element.style.display).toBe('none');
     expect(wrapper.get<HTMLElement>('#portal').element.style.display).toBe('none');
+
+    await wrapper.get('[data-testid="admin-tab-appearance"]').trigger('click');
+    expect(wrapper.get<HTMLElement>('#appearance').element.style.display).toBe('');
+    expect(wrapper.find('[data-testid="site-appearance-panel"]').exists()).toBe(true);
 
     await wrapper.get('[data-testid="admin-tab-portal"]').trigger('click');
     expect(wrapper.get<HTMLElement>('#portal').element.style.display).toBe('');

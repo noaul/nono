@@ -157,11 +157,6 @@ const mobileNavSections = computed<NavSection[]>(() => {
 const flatNavItems = computed(() => visibleNavSections.value.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
 const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'platform.titleOverview');
 const pageTitle = computed(() => props.title || t(routeTitleKey.value));
-const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.titleKey === routeTitleKey.value) || activeRailItem.value || flatNavItems.value[0]);
-const eyebrowLabel = computed(() => {
-  if (hasSubnav.value && activeRailItem.value) return t(activeRailItem.value.labelKey);
-  return t('platform.brandSubtitle');
-});
 const operatorName = computed(() => auth.user?.displayName || auth.user?.username || 'NoNo Admin');
 const operatorRole = computed(() => t(auth.isOwner ? 'admin.roleOwner' : 'admin.roleAdmin'));
 const operatorInitial = computed(() => operatorName.value.trim().charAt(0).toUpperCase() || 'N');
@@ -306,7 +301,9 @@ async function logout() {
         :title="t('platform.titleOverview')"
         :aria-label="t('platform.titleOverview')"
       >
-        <span class="rail-logo">N</span>
+        <span class="rail-logo">
+          <img class="rail-logo-img" src="/nono-home-icon.svg" alt="NoNo" />
+        </span>
       </RouterLink>
 
       <nav class="rail-scroll" :aria-label="t('admin.nav')">
@@ -321,31 +318,11 @@ async function logout() {
           <component :is="item.icon" :size="18" />
           <span class="rail-item-label">{{ t(item.railLabelKey || item.labelKey) }}</span>
         </RouterLink>
-
-        <span class="rail-sep" aria-hidden="true"></span>
-
-        <RouterLink
-          class="rail-item"
-          data-testid="switch-to-personal"
-          to="/dashboard"
-          :title="t('admin.switchToPersonal')"
-        >
-          <ArrowLeftRight :size="18" />
-          <span class="rail-item-label">{{ t('admin.railPersonal') }}</span>
-        </RouterLink>
-
-        <RouterLink
-          class="rail-item"
-          to="/"
-          :title="t('admin.viewHome')"
-        >
-          <Compass :size="18" />
-          <span class="rail-item-label">{{ t('admin.railHome') }}</span>
-        </RouterLink>
       </nav>
 
-      <div v-if="hasSubnav" class="rail-footer">
+      <div class="rail-footer">
         <button
+          v-if="hasSubnav"
           class="rail-collapse-btn"
           type="button"
           data-testid="toggle-sidebar"
@@ -357,6 +334,25 @@ async function logout() {
           <PanelLeftOpen v-if="prefs.siderCollapsed" :size="17" />
           <PanelLeftClose v-else :size="17" />
         </button>
+
+        <RouterLink
+          class="rail-item rail-item-utility"
+          to="/"
+          :title="t('admin.viewHome')"
+        >
+          <Compass :size="17" />
+          <span class="rail-item-label">{{ t('admin.railHome') }}</span>
+        </RouterLink>
+
+        <RouterLink
+          class="rail-item rail-item-switch"
+          data-testid="switch-to-personal"
+          to="/dashboard"
+          :title="t('admin.switchToPersonal')"
+        >
+          <ArrowLeftRight :size="17" />
+          <span class="rail-item-label">{{ t('admin.railPersonal') }}</span>
+        </RouterLink>
       </div>
     </aside>
 
@@ -373,13 +369,14 @@ async function logout() {
       <div class="sidebar-inner">
         <div class="sidebar-header">
           <RouterLink class="sidebar-brand" to="/admin">
-            <div class="brand-logo">N</div>
+            <div class="brand-logo">
+              <img class="brand-logo-img" src="/nono-home-icon.svg" alt="NoNo" />
+            </div>
             <span class="brand-name">NoNo</span>
             <span class="brand-badge">{{ t('platform.brandSubtitle') }}</span>
           </RouterLink>
           <div v-if="hasSubnav && activeRailItem" class="sidebar-module-head">
             <span class="sidebar-module-title">{{ t(activeRailItem.labelKey) }}</span>
-            <span class="brand-badge">{{ t('platform.brandSubtitle') }}</span>
           </div>
           <button ref="mobileNavCloseRef" class="sidebar-mobile-close" type="button" :aria-label="t('admin.closeNav')" @click="mobileNavOpen = false">
             <X :size="18" />
@@ -400,7 +397,8 @@ async function logout() {
               :class="{ 'router-link-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
               :to="item.to"
               active-class="nav-route-match"
-              exact-active-class="nav-route-exact"
+              exact-active-class="nav-route-match"
+              @click="mobileNavOpen = false"
             >
               <span class="nav-icon"><component :is="item.icon" :size="17" /></span>
               <span class="nav-label">{{ t(item.labelKey) }}</span>
@@ -462,7 +460,6 @@ async function logout() {
             <PanelLeftOpen :size="17" />
           </button>
           <div class="page-title">
-            <p><strong>{{ eyebrowLabel }}</strong></p>
             <h1>{{ pageTitle }}</h1>
           </div>
         </div>

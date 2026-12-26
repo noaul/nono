@@ -10,14 +10,20 @@ import {
   Compass,
   Globe,
   Home,
+  KeyRound,
   Layers,
   Link2,
   LogOut,
   Menu,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
-  Settings,
+  Plug,
+  Puzzle,
+  Search,
   Shield,
+  ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   User,
   X,
@@ -71,6 +77,8 @@ type NavItem = {
   titleKey: MessageKey;
   icon: Component;
   matches?: string[];
+  isDefaultHash?: boolean;
+  hashAliases?: string[];
   children?: NavItem[];
   sectionLabelKey?: MessageKey;
 };
@@ -81,6 +89,7 @@ const railPrimaryItems: NavItem[] = [
   {
     to: '/dashboard/links',
     labelKey: 'admin.navContentManagement',
+    railLabelKey: 'admin.railContent',
     titleKey: 'admin.titleLinks',
     icon: Layers,
     matches: ['/dashboard/notabs', '/dashboard/folders', '/dashboard/links', '/dashboard/import', '/dashboard/trash'],
@@ -100,12 +109,42 @@ const railPrimaryItems: NavItem[] = [
     matches: ['/dashboard/site', '/dashboard/spaces'],
     children: [
       { to: '/dashboard/spaces', labelKey: 'admin.navSpaces', titleKey: 'admin.titleSpaces', icon: Boxes },
-      { to: '/dashboard/site', labelKey: 'admin.titleSite', titleKey: 'admin.titleSite', icon: Settings },
+      { to: '/dashboard/site#basics', labelKey: 'site.basics', titleKey: 'site.basics', icon: SlidersHorizontal, isDefaultHash: true },
+      { to: '/dashboard/site#appearance', labelKey: 'appearance.entry', titleKey: 'appearance.entry', icon: Palette },
+      { to: '/dashboard/site#search', labelKey: 'site.searchEngines', titleKey: 'site.searchEngines', icon: Search },
+      { to: '/dashboard/site#portal', labelKey: 'site.portal', titleKey: 'site.portal', icon: Link2 },
     ],
   },
   { to: '/dashboard/notifications', labelKey: 'admin.navNotifications', railLabelKey: 'admin.railNotifications', titleKey: 'admin.titleNotifications', icon: Bell },
-  { to: '/dashboard/account', labelKey: 'admin.navAccount', titleKey: 'admin.titleAccount', icon: User },
+  {
+    to: '/dashboard/account',
+    labelKey: 'admin.navAccount',
+    titleKey: 'admin.titleAccount',
+    icon: User,
+    matches: ['/dashboard/account'],
+    children: [
+      { to: '/dashboard/account#security', labelKey: 'account.groupSecurity', titleKey: 'account.groupSecurity', icon: ShieldCheck, isDefaultHash: true },
+      { to: '/dashboard/account#splash', labelKey: 'account.splash', titleKey: 'account.splash', icon: KeyRound },
+      { to: '/dashboard/account#mcp', labelKey: 'account.mcp', titleKey: 'account.mcp', icon: Plug, hashAliases: ['access'] },
+      { to: '/dashboard/account#extension', labelKey: 'account.extension', titleKey: 'account.extension', icon: Puzzle, hashAliases: ['api-tokens', 'llm'] },
+    ],
+  },
 ];
+
+function isNavItemActive(item: NavItem) {
+  const currentPath = route?.path || '';
+  const currentHash = (route?.hash || '').replace(/^#/, '');
+  const hashIndex = item.to.indexOf('#');
+  if (hashIndex !== -1) {
+    const itemPath = item.to.slice(0, hashIndex);
+    const itemHash = item.to.slice(hashIndex + 1);
+    if (currentPath !== itemPath) return false;
+    if (currentHash === itemHash) return true;
+    if (item.hashAliases?.includes(currentHash)) return true;
+    return Boolean(item.isDefaultHash && !currentHash);
+  }
+  return currentPath === item.to || Boolean(item.matches?.includes(currentPath));
+}
 
 const activeRailItem = computed(() => {
   const path = route?.path;
@@ -136,11 +175,12 @@ const mobileNavSections = computed<NavSection[]>(() => {
 });
 const flatNavItems = computed(() => visibleNavSections.value.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
 const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'admin.titleDashboard');
-const pageTitle = computed(() => props.title || t(routeTitleKey.value));
-const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.matches?.includes(route?.path || '') || item.titleKey === routeTitleKey.value) || activeRailItem.value);
-const eyebrowLabel = computed(() => {
-  if (hasSubnav.value && activeRailItem.value) return t(activeRailItem.value.labelKey);
-  return t('admin.switchToPersonal');
+const activeNavItem = computed(() => flatNavItems.value.find((item) => isNavItemActive(item)) || activeRailItem.value);
+const pageTitle = computed(() => {
+  if (props.title) return props.title;
+  const matchedSub = flatNavItems.value.find((item) => isNavItemActive(item));
+  if (matchedSub) return t(matchedSub.titleKey);
+  return t(routeTitleKey.value);
 });
 const operatorName = computed(() => auth.user?.displayName || auth.user?.username || 'NoNo');
 const operatorRole = computed(() => {
@@ -327,7 +367,9 @@ async function logout() {
         :title="t('admin.viewHome')"
         :aria-label="t('admin.viewHome')"
       >
-        <span class="rail-logo">N</span>
+        <span class="rail-logo">
+          <img class="rail-logo-img" src="/nono-home-icon.svg" alt="NoNo" />
+        </span>
       </RouterLink>
 
       <nav class="rail-scroll" :aria-label="t('admin.nav')">
@@ -342,32 +384,11 @@ async function logout() {
           <component :is="item.icon" :size="18" />
           <span class="rail-item-label">{{ t(item.railLabelKey || item.labelKey) }}</span>
         </RouterLink>
-
-        <span class="rail-sep" aria-hidden="true"></span>
-
-        <RouterLink
-          v-if="auth.canAccessPlatform"
-          class="rail-item"
-          data-testid="switch-to-platform"
-          to="/admin"
-          :title="t('admin.switchToPlatform')"
-        >
-          <Shield :size="18" />
-          <span class="rail-item-label">{{ t('admin.railPlatform') }}</span>
-        </RouterLink>
-
-        <RouterLink
-          class="rail-item"
-          :to="homeLink"
-          :title="t('admin.viewHome')"
-        >
-          <Compass :size="18" />
-          <span class="rail-item-label">{{ t('admin.railHome') }}</span>
-        </RouterLink>
       </nav>
 
-      <div v-if="hasSubnav" class="rail-footer">
+      <div class="rail-footer">
         <button
+          v-if="hasSubnav"
           class="rail-collapse-btn"
           type="button"
           data-testid="toggle-sidebar"
@@ -379,6 +400,26 @@ async function logout() {
           <PanelLeftOpen v-if="prefs.siderCollapsed" :size="17" />
           <PanelLeftClose v-else :size="17" />
         </button>
+
+        <RouterLink
+          class="rail-item rail-item-utility"
+          :to="homeLink"
+          :title="t('admin.viewHome')"
+        >
+          <Compass :size="17" />
+          <span class="rail-item-label">{{ t('admin.railHome') }}</span>
+        </RouterLink>
+
+        <RouterLink
+          v-if="auth.canAccessPlatform"
+          class="rail-item rail-item-switch"
+          data-testid="switch-to-platform"
+          to="/admin"
+          :title="t('admin.switchToPlatform')"
+        >
+          <Shield :size="17" />
+          <span class="rail-item-label">{{ t('admin.railPlatform') }}</span>
+        </RouterLink>
       </div>
     </aside>
 
@@ -395,7 +436,9 @@ async function logout() {
       <div class="sidebar-inner">
         <div class="sidebar-header">
           <RouterLink class="sidebar-brand" to="/">
-            <div class="brand-logo">N</div>
+            <div class="brand-logo">
+              <img class="brand-logo-img" src="/nono-home-icon.svg" alt="NoNo" />
+            </div>
             <span class="brand-name">NoNo</span>
             <span class="brand-badge">{{ t('admin.switchToPersonal') }}</span>
           </RouterLink>
@@ -418,10 +461,11 @@ async function logout() {
               v-for="item in section.items"
               :key="item.to"
               class="nav-button nav-button-plain"
-              :class="{ 'router-link-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
+              :class="{ 'router-link-active': isNavItemActive(item) }"
               :to="item.to"
               active-class="nav-route-match"
-              exact-active-class="nav-route-exact"
+              exact-active-class="nav-route-match"
+              @click="mobileNavOpen = false"
             >
               <span class="nav-icon"><component :is="item.icon" :size="17" /></span>
               <span class="nav-label">{{ t(item.labelKey) }}</span>
@@ -487,10 +531,9 @@ async function logout() {
             <PanelLeftOpen :size="17" />
           </button>
           <div class="page-title">
-            <p><strong>{{ eyebrowLabel }}</strong></p>
             <h1>{{ pageTitle }}</h1>
           </div>
-          <SpaceSwitcher inline />
+          <SpaceSwitcher v-if="route?.meta?.spaceScoped" inline />
         </div>
         <div class="topbar-actions">
           <AdminAppearanceControl />
