@@ -628,7 +628,7 @@ onMounted(() => { void load(); });
   align-items: center;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: flex;
   flex-wrap: wrap;
   font-size: 13px;
@@ -646,40 +646,45 @@ onMounted(() => { void load(); });
 
 .status-pill {
   align-items: center;
+  border: 1px solid transparent;
   border-radius: var(--ui-radius-sm);
   display: inline-flex;
   font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   padding: 3px 9px;
 }
 
 .status-pill.is-on,
 .status-pill.is-available {
   background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 28%, transparent);
   color: var(--ui-success);
 }
 
 .status-pill.is-accent {
   background: var(--ui-accent-soft);
+  border-color: color-mix(in srgb, var(--ui-accent) 28%, transparent);
   color: var(--ui-accent);
 }
 
 .status-pill.is-warn,
 .status-pill.is-expired {
   background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 28%, transparent);
   color: var(--ui-warning);
 }
 
 .status-pill.is-revoked {
   background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 28%, transparent);
   color: var(--ui-danger);
 }
 
 .status-pill.is-off,
 .status-pill.is-used {
   background: var(--ui-surface);
-  border: 1px solid var(--ui-border);
+  border-color: var(--ui-border);
   color: var(--ui-text-muted);
 }
 
@@ -692,10 +697,15 @@ onMounted(() => { void load(); });
 .policy-subpanel {
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: grid;
   gap: 12px;
   padding: 12px 14px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.policy-subpanel:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .policy-subpanel-head {
@@ -728,7 +738,6 @@ onMounted(() => { void load(); });
   padding-top: 12px;
 }
 
-
 .invite-create-form {
   align-items: end;
   display: grid;
@@ -744,7 +753,7 @@ onMounted(() => { void load(); });
   align-items: center;
   background: var(--ui-accent-soft);
   border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, transparent);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -766,9 +775,9 @@ onMounted(() => { void load(); });
 .created-invite-copy code {
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-sm);
   color: var(--ui-text);
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 13px;
   overflow-wrap: anywhere;
   padding: 6px 10px;

@@ -456,16 +456,21 @@ onMounted(load);
   min-width: 780px;
 }
 
+.notab-table .admin-table-row > :nth-child(4),
+.notab-table .admin-table-row > :nth-child(5) {
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .col-right {
   text-align: right;
 }
 
-
 .notab-visibility-select {
-  background: var(--admin-surface-elevated);
-  border: 1px solid var(--admin-border-strong);
-  border-radius: 7px;
-  color: var(--text);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text);
   font: inherit;
   font-size: 13px;
   height: var(--ui-control-h-sm);
@@ -488,6 +493,7 @@ onMounted(load);
 .sort-footer strong {
   align-items: center;
   display: inline-flex;
+  font-variant-numeric: tabular-nums;
   gap: 8px;
 }
 
@@ -512,14 +518,14 @@ onMounted(load);
 
 .entry-icon {
   align-items: center;
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   display: inline-flex;
   justify-content: center;
 }
 
 .entry-kind {
   align-items: center;
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   display: inline-flex;
   font-size: 12px;
   justify-content: flex-end;
@@ -527,27 +533,36 @@ onMounted(load);
 
 .compact-toggle {
   align-items: center;
+  color: var(--ui-text-muted);
+  cursor: pointer;
   display: inline-flex;
   font-size: 13px;
   gap: 6px;
   white-space: nowrap;
 }
 
+.compact-toggle input {
+  accent-color: var(--ui-accent);
+}
+
 .add-list-row {
   align-items: center;
-  background: var(--admin-surface-sunken);
-  border: 1px dashed var(--admin-border-strong);
-  border-radius: var(--admin-surface-radius, 8px);
-  color: var(--admin-text-muted);
+  background: var(--ui-surface-sunken);
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+  cursor: pointer;
   display: flex;
   justify-content: center;
   min-height: 42px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease);
   width: 100%;
 }
 
 .add-list-row:hover {
-  background: var(--admin-surface);
-  color: var(--admin-accent);
+  background: color-mix(in srgb, var(--ui-accent-soft) 45%, var(--ui-surface));
+  border-color: color-mix(in srgb, var(--ui-accent) 42%, transparent);
+  color: var(--ui-accent);
 }
 
 @media (max-width: 720px) {

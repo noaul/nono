@@ -94,41 +94,100 @@ onMounted(load);
 
 <style scoped>
 .guest-access-section {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto auto minmax(150px, 1fr) 96px;
-  gap: 16px;
   align-items: center;
+  border-radius: var(--ui-radius-sm);
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(120px, 1fr) auto auto minmax(150px, 1fr) 96px;
+  padding: 6px 4px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease);
 }
-.guest-access-section + .guest-access-section { border-top: 1px solid var(--admin-border); padding-top: 16px; }
-.access-name { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
-.access-name small { color: var(--admin-text-muted); }
-.access-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+
+.guest-access-section + .guest-access-section {
+  border-top: 1px solid var(--ui-border);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  padding-top: 16px;
+}
+
+.access-name {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.access-name strong {
+  color: var(--ui-text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.access-name small {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+
+.access-toggle {
+  align-items: center;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  display: flex;
+  font-size: 12.5px;
+  gap: 8px;
+  justify-content: space-between;
+}
+
 .access-toggle input {
   appearance: none;
-  width: 36px;
+  background: var(--ui-border-strong);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
   height: 21px;
   margin: 0;
-  border-radius: 12px;
-  background: var(--admin-text-muted);
-  cursor: pointer;
   padding: 3px;
-  border: 0;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease);
+  width: 36px;
 }
+
 .access-toggle input::before {
+  background: var(--ui-surface);
+  border-radius: 50%;
+  box-shadow: var(--ui-shadow-sm);
   content: '';
   display: block;
-  width: 15px;
   height: 15px;
-  background: white;
-  border-radius: 50%;
-  transition: transform .15s;
+  transition: transform var(--ui-dur-fast) var(--ui-ease);
+  width: 15px;
 }
-.access-toggle input:checked { background: var(--admin-accent); }
-.access-toggle input:checked::before { transform: translateX(15px); }
-.access-toggle input:disabled { opacity: .4; cursor: default; }
-[role="alert"] { color: var(--admin-danger); grid-column: 1 / -1; }
+
+.access-toggle input:checked {
+  background: var(--ui-accent);
+}
+
+.access-toggle input:checked::before {
+  transform: translateX(15px);
+}
+
+.access-toggle input:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+[role="alert"] {
+  color: var(--ui-danger);
+  font-size: 12.5px;
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 1050px) {
-  .guest-access-section { grid-template-columns: minmax(0, 1fr) minmax(104px, .7fr); gap: 12px 20px; }
-  .access-name { grid-column: 1 / -1; }
+  .guest-access-section {
+    gap: 12px 20px;
+    grid-template-columns: minmax(0, 1fr) minmax(104px, 0.7fr);
+  }
+  .access-name {
+    grid-column: 1 / -1;
+  }
 }
 </style>

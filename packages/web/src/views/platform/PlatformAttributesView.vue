@@ -228,6 +228,17 @@ onMounted(() => { void load(); });
   min-width: 560px;
 }
 
+.attr-table code {
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  justify-self: start;
+  padding: 2px 7px;
+}
+
 .col-right {
   text-align: right;
 }

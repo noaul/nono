@@ -261,6 +261,7 @@ onMounted(() => { void load(); });
 
 .owner-pill {
   background: var(--ui-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, transparent);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-accent);
   font-size: 10.5px;
@@ -290,10 +291,15 @@ onMounted(() => { void load(); });
   align-content: start;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: grid;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 5px;
+  padding: 11px 13px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.effective-card:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .effective-card strong {
@@ -306,6 +312,7 @@ onMounted(() => { void load(); });
 }
 
 .effective-badge {
+  border: 1px solid transparent;
   border-radius: var(--ui-radius-sm);
   font-size: 11.5px;
   font-weight: 600;
@@ -314,12 +321,14 @@ onMounted(() => { void load(); });
 }
 
 .effective-badge.is-allow {
-  background: color-mix(in srgb, var(--ui-success) 16%, transparent);
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 28%, transparent);
   color: var(--ui-success);
 }
 
 .effective-badge.is-deny {
-  background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+  background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 28%, transparent);
   color: var(--ui-danger);
 }
 

@@ -119,12 +119,14 @@ onMounted(load);
 .export-schedule-note {
   color: var(--ui-text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
   margin: 0;
 }
 
 .export-schedule-note.error,
 .export-schedule-note .error {
-  color: var(--ui-danger, #dc2626);
+  color: var(--ui-danger);
 }
 
 .bookmark-export-schedule .wide {

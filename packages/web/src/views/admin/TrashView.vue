@@ -219,18 +219,21 @@ onMounted(load);
 <style scoped>
 .trash-section { min-width: 0; }
 .trash-toolbar { align-items: center; display: flex; gap: 12px; justify-content: space-between; margin-bottom: 14px; }
-.trash-filters { background: var(--admin-control-bg); border: 1px solid var(--admin-border); border-radius: 8px; display: inline-flex; gap: 2px; padding: 3px; }
-.trash-filters button { border-radius: 6px; color: var(--admin-text-muted); font-size: 13px; min-height: 32px; padding: 0 12px; }
-.trash-filters button.active { background: var(--admin-surface-elevated); color: var(--admin-text); }
-.trash-count { color: var(--admin-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trash-filters { background: var(--ui-surface-sunken); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); display: inline-flex; gap: 2px; padding: 3px; }
+.trash-filters button { background: transparent; border: 0; border-radius: calc(var(--ui-radius-sm) * 0.75); color: var(--ui-text-muted); cursor: pointer; font: inherit; font-size: 13px; min-height: var(--ui-control-h-sm); padding: 0 12px; transition: background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease); }
+.trash-filters button:hover { color: var(--ui-text); }
+.trash-filters button.active { background: var(--ui-surface); box-shadow: var(--ui-shadow-sm); color: var(--ui-text); font-weight: 600; }
+.trash-count { color: var(--ui-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .trash-toolbar-actions { align-items: center; display: flex; gap: 10px; }
-.trash-list { border: 1px solid var(--admin-border); border-radius: var(--admin-radius-control); overflow: hidden; }
-.trash-row { align-items: center; background: var(--admin-surface-elevated); display: grid; gap: 12px; grid-template-columns: 38px minmax(0, 1fr) auto; min-height: 70px; padding: 10px 12px; }
-.trash-row + .trash-row { border-top: 1px solid var(--admin-border); }
-.trash-icon { align-items: center; background: var(--admin-control-bg); border: 1px solid var(--admin-border); border-radius: 8px; color: var(--admin-accent); display: inline-flex; height: 36px; justify-content: center; width: 36px; }
-.trash-main { display: grid; gap: 5px; min-width: 0; }
-.trash-main strong { color: var(--admin-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trash-main span, .trash-empty { color: var(--admin-text-muted); font-size: 12px; }
+.trash-list { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-md); overflow: hidden; }
+.trash-row { align-items: center; background: var(--ui-surface); display: grid; gap: 12px; grid-template-columns: 38px minmax(0, 1fr) auto; min-height: 68px; padding: 10px 12px; transition: background-color var(--ui-dur-fast) var(--ui-ease); }
+.trash-row:hover { background: var(--ui-surface-sunken); }
+.trash-row + .trash-row { border-top: 1px solid var(--ui-border); }
+.trash-icon { align-items: center; background: var(--ui-accent-soft); border: 1px solid color-mix(in srgb, var(--ui-accent) 22%, transparent); border-radius: var(--ui-radius-sm); color: var(--ui-accent); display: inline-flex; height: 36px; justify-content: center; width: 36px; }
+.trash-main { display: grid; gap: 4px; min-width: 0; }
+.trash-main strong { color: var(--ui-text); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trash-main span, .trash-empty { color: var(--ui-text-muted); font-size: 12px; }
+.trash-main span { font-variant-numeric: tabular-nums; }
 .trash-actions { display: flex; gap: 6px; }
 .trash-empty { margin: 0; padding: 28px 4px; text-align: center; }
 .trash-more { display: flex; justify-content: center; padding-top: 14px; }

@@ -34,7 +34,7 @@ function navigate(event: MouseEvent, to: string) {
         :aria-current="active === item.id ? 'page' : undefined"
         @click="navigate($event, item.to!)"
       >
-        <component :is="item.icon" :size="16" />
+        <component :is="item.icon" :size="15" />
         <span>{{ item.label }}</span>
       </a>
     </nav>
@@ -52,7 +52,7 @@ function navigate(event: MouseEvent, to: string) {
         :data-testid="`admin-tab-${item.id}`"
         @click="emit('select', item.id)"
       >
-        <component :is="item.icon" :size="16" />
+        <component :is="item.icon" :size="15" />
         <span>{{ item.label }}</span>
       </button>
     </div>

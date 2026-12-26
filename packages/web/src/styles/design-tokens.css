@@ -1,35 +1,35 @@
-/* SHARED-UI-CONTRACT v1
+/* SHARED-UI-CONTRACT v2 (DaMail-inspired Floating Glass Shell & Solid Reading Canvas)
  * Canonical definition: docs/design/ui-contract.md
  *
- * This file is duplicated verbatim into every operator-facing app, because the Dockerfile builds
- * each app from its own directory only and nothing outside that tree is reachable at build time.
- * tests/ui-contract.test.mjs fails if the copies drift. Edit the contract doc, then every copy.
+ * Defines all --ui-* tokens for Light and Dark modes, plus DaMail-inspired appearance axes
+ * (accent presets, liquid-glass toggle, border contrast, corner radius scale, and density).
+ * No element or class selectors belong in this file.
  */
 
 :root {
-  /* Surfaces */
-  --ui-canvas: #f8fafc;
+  /* Surfaces (Solid high-readability reading canvas inside floating shell) */
+  --ui-canvas: #eceef2;
   --ui-surface: #ffffff;
   --ui-surface-raised: #ffffff;
-  --ui-surface-sunken: #f1f5f9;
-  --ui-border: #e2e8f0;
-  --ui-border-strong: #cbd5e1;
+  --ui-surface-sunken: #f5f7fa;
+  --ui-border: rgba(15, 23, 42, 0.09);
+  --ui-border-strong: rgba(15, 23, 42, 0.16);
 
   /* Ink */
-  --ui-text: #0f172a;
-  --ui-text-muted: #475569;
-  --ui-text-subtle: #64748b;
+  --ui-text: #111827;
+  --ui-text-muted: #4b5563;
+  --ui-text-subtle: #6b7280;
 
-  /* Accent: one restrained teal, used for active state, focus, primary action and links only. */
-  --ui-accent: #0d9488;
-  --ui-accent-hover: #0f766e;
+  /* Default Accent: DaMail signature blue (switchable via data-admin-accent) */
+  --ui-accent: #1677ff;
+  --ui-accent-hover: #0958d9;
   --ui-accent-ink: #ffffff;
-  --ui-accent-soft: rgba(13, 148, 136, 0.1);
-  --ui-accent-ring: rgba(13, 148, 136, 0.38);
+  --ui-accent-soft: rgba(22, 119, 255, 0.1);
+  --ui-accent-ring: rgba(22, 119, 255, 0.34);
 
-  /* Status */
-  --ui-success: #059669;
-  --ui-success-soft: rgba(5, 150, 105, 0.1);
+  /* Status (outlined soft-tint language) */
+  --ui-success: #16a34a;
+  --ui-success-soft: rgba(22, 163, 74, 0.1);
   --ui-warning: #d97706;
   --ui-warning-soft: rgba(217, 119, 6, 0.1);
   --ui-danger: #e11d48;
@@ -37,34 +37,64 @@
   --ui-info: #0284c7;
   --ui-info-soft: rgba(2, 132, 199, 0.1);
 
-  /* Channel triplets, so a consumer can apply its own alpha:
-     rgb(var(--ui-accent-rgb) / 0.2). Tailwind needs this form for `bg-x/20`. */
-  --ui-canvas-rgb: 248 250 252;
+  /* Ambient Liquid Glass shell & navigation tokens (Light) */
+  --ui-shell-bg:
+    radial-gradient(45vmax 40vmax at -6% 2%, color-mix(in srgb, var(--ui-accent) 26%, transparent), transparent 70%),
+    radial-gradient(40vmax 36vmax at 6% 100%, rgba(167, 139, 250, 0.24), transparent 70%),
+    radial-gradient(36vmax 32vmax at 100% -4%, rgba(94, 234, 212, 0.22), transparent 70%),
+    radial-gradient(36vmax 32vmax at 100% 104%, rgba(253, 164, 175, 0.16), transparent 70%),
+    linear-gradient(160deg, #eef1f7, #e9ecf3);
+  --ui-glass-bg: rgba(255, 255, 255, 0.52);
+  --ui-glass-border: rgba(255, 255, 255, 0.78);
+  --ui-glass-edge: rgba(17, 24, 39, 0.06);
+  --ui-glass-sheen: rgba(255, 255, 255, 0.72);
+  --ui-glass-blur: blur(24px) saturate(180%);
+  --ui-glass-shadow:
+    0 10px 30px rgba(17, 24, 39, 0.08),
+    0 2px 6px rgba(17, 24, 39, 0.04),
+    0 0 0 1px var(--ui-glass-edge);
+
+  --ui-nav-text: rgba(17, 24, 39, 0.74);
+  --ui-nav-text-strong: #111827;
+  --ui-nav-icon: rgba(17, 24, 39, 0.5);
+  --ui-nav-hover: rgba(17, 24, 39, 0.055);
+  --ui-nav-active: rgba(255, 255, 255, 0.94);
+  --ui-nav-active-shadow: 0 1px 4px rgba(17, 24, 39, 0.08), 0 0 0 1px rgba(17, 24, 39, 0.04);
+  --ui-sep: rgba(17, 24, 39, 0.08);
+  --ui-logo-bg: linear-gradient(135deg, color-mix(in srgb, var(--ui-accent) 76%, #ffffff) 0%, var(--ui-accent) 100%);
+  --ui-logo-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 6px color-mix(in srgb, var(--ui-accent) 28%, transparent);
+
+  /* Channel triplets */
+  --ui-canvas-rgb: 236 238 242;
   --ui-surface-rgb: 255 255 255;
   --ui-surface-raised-rgb: 255 255 255;
-  --ui-surface-sunken-rgb: 241 245 249;
-  --ui-border-rgb: 226 232 240;
-  --ui-border-strong-rgb: 203 213 225;
-  --ui-text-rgb: 15 23 42;
-  --ui-text-muted-rgb: 71 85 105;
-  --ui-text-subtle-rgb: 100 116 139;
-  --ui-accent-rgb: 13 148 136;
-  --ui-accent-hover-rgb: 15 118 110;
-  --ui-success-rgb: 5 150 105;
+  --ui-surface-sunken-rgb: 245 247 250;
+  --ui-border-rgb: 15 23 42;
+  --ui-border-strong-rgb: 15 23 42;
+  --ui-text-rgb: 17 24 39;
+  --ui-text-muted-rgb: 75 85 99;
+  --ui-text-subtle-rgb: 107 114 128;
+  --ui-accent-rgb: 22 119 255;
+  --ui-accent-hover-rgb: 9 88 217;
+  --ui-success-rgb: 22 163 74;
   --ui-warning-rgb: 217 119 6;
   --ui-danger-rgb: 225 29 72;
   --ui-info-rgb: 2 132 199;
 
   /* Geometry */
+  --ui-radius-scale: 1;
   --ui-radius-sm: 8px;
   --ui-radius-md: 10px;
   --ui-radius-lg: 12px;
-  --ui-control-h: 40px;
-  --ui-control-h-sm: 32px;
-  --ui-icon-btn: 36px;
-  --ui-sidebar-w: 256px;
-  --ui-topbar-h: 64px;
+  --ui-radius-shell: 20px;
+  --ui-shell-gap: 8px;
+  --ui-rail-w: 68px;
+  --ui-sidebar-w: 228px;
+  --ui-topbar-h: 60px;
   --ui-content-max: 1280px;
+  --ui-control-h: 36px;
+  --ui-control-h-sm: 30px;
+  --ui-icon-btn: 34px;
 
   /* Spacing */
   --ui-space-1: 4px;
@@ -78,35 +108,35 @@
   --ui-dur-fast: 120ms;
   --ui-dur-base: 200ms;
   --ui-dur-slow: 280ms;
-  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* Focus */
   --ui-focus-ring: 0 0 0 2px var(--ui-accent-ring);
 
   /* Shadows */
-  --ui-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --ui-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
+  --ui-shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05);
+  --ui-shadow-md: 0 10px 28px rgba(17, 24, 39, 0.1);
 }
 
 :root[data-color-mode='dark'],
 .dark,
 html.dark {
-  --ui-canvas: #07080a;
-  --ui-surface: #0f1216;
-  --ui-surface-raised: #14181e;
-  --ui-surface-sunken: rgba(255, 255, 255, 0.03);
-  --ui-border: rgba(255, 255, 255, 0.1);
-  --ui-border-strong: rgba(255, 255, 255, 0.18);
+  --ui-canvas: #0b0b0e;
+  --ui-surface: #141519;
+  --ui-surface-raised: #1c1d24;
+  --ui-surface-sunken: rgba(255, 255, 255, 0.04);
+  --ui-border: rgba(255, 255, 255, 0.09);
+  --ui-border-strong: rgba(255, 255, 255, 0.16);
 
-  --ui-text: #f1f5f9;
-  --ui-text-muted: #94a3b8;
-  --ui-text-subtle: #7c8899;
+  --ui-text: rgba(255, 255, 255, 0.92);
+  --ui-text-muted: rgba(255, 255, 255, 0.65);
+  --ui-text-subtle: rgba(255, 255, 255, 0.48);
 
-  --ui-accent: #2dd4bf;
-  --ui-accent-hover: #5eead4;
-  --ui-accent-ink: #042f2e;
-  --ui-accent-soft: rgba(45, 212, 191, 0.14);
-  --ui-accent-ring: rgba(45, 212, 191, 0.42);
+  --ui-accent: #4096ff;
+  --ui-accent-hover: #69b1ff;
+  --ui-accent-ink: #071936;
+  --ui-accent-soft: rgba(64, 150, 255, 0.15);
+  --ui-accent-ring: rgba(64, 150, 255, 0.42);
 
   --ui-success: #34d399;
   --ui-success-soft: rgba(52, 211, 153, 0.14);
@@ -117,25 +147,250 @@ html.dark {
   --ui-info: #38bdf8;
   --ui-info-soft: rgba(56, 189, 248, 0.14);
 
-  --ui-canvas-rgb: 7 8 10;
-  --ui-surface-rgb: 15 18 22;
-  --ui-surface-raised-rgb: 20 24 30;
+  --ui-shell-bg:
+    radial-gradient(45vmax 40vmax at -6% 2%, color-mix(in srgb, var(--ui-accent) 24%, transparent), transparent 70%),
+    radial-gradient(40vmax 36vmax at 6% 100%, rgba(124, 58, 237, 0.22), transparent 70%),
+    radial-gradient(36vmax 32vmax at 100% -4%, rgba(13, 148, 136, 0.18), transparent 70%),
+    #0b0b0e;
+  --ui-glass-bg: rgba(34, 35, 42, 0.56);
+  --ui-glass-border: rgba(255, 255, 255, 0.1);
+  --ui-glass-edge: rgba(0, 0, 0, 0.45);
+  --ui-glass-sheen: rgba(255, 255, 255, 0.08);
+  --ui-glass-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.46),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+
+  --ui-nav-text: rgba(255, 255, 255, 0.7);
+  --ui-nav-text-strong: rgba(255, 255, 255, 0.96);
+  --ui-nav-icon: rgba(255, 255, 255, 0.5);
+  --ui-nav-hover: rgba(255, 255, 255, 0.065);
+  --ui-nav-active: rgba(255, 255, 255, 0.13);
+  --ui-nav-active-shadow: 0 1px 4px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ui-sep: rgba(255, 255, 255, 0.08);
+  --ui-logo-bg: linear-gradient(135deg, color-mix(in srgb, var(--ui-accent) 72%, #ffffff) 0%, var(--ui-accent) 100%);
+  --ui-logo-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 8px rgba(0, 0, 0, 0.4);
+
+  --ui-canvas-rgb: 11 11 14;
+  --ui-surface-rgb: 20 21 25;
+  --ui-surface-raised-rgb: 28 29 36;
   --ui-surface-sunken-rgb: 255 255 255;
   --ui-border-rgb: 255 255 255;
   --ui-border-strong-rgb: 255 255 255;
-  --ui-text-rgb: 241 245 249;
-  --ui-text-muted-rgb: 148 163 184;
-  --ui-text-subtle-rgb: 124 136 153;
-  --ui-accent-rgb: 45 212 191;
-  --ui-accent-hover-rgb: 94 234 212;
+  --ui-text-rgb: 255 255 255;
+  --ui-text-muted-rgb: 255 255 255;
+  --ui-text-subtle-rgb: 255 255 255;
+  --ui-accent-rgb: 64 150 255;
+  --ui-accent-hover-rgb: 105 177 255;
   --ui-success-rgb: 52 211 153;
   --ui-warning-rgb: 251 191 36;
   --ui-danger-rgb: 251 113 133;
   --ui-info-rgb: 56 189 248;
 
-  /* Dark mode leans on borders rather than shadows. */
   --ui-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --ui-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --ui-shadow-md: 0 12px 32px rgba(0, 0, 0, 0.52);
+}
+
+/* DaMail Solid Mode (Liquid Glass off) */
+:root[data-admin-glass='off'] {
+  --ui-shell-bg: #eceef2;
+  --ui-glass-bg: #f7f8fa;
+  --ui-glass-border: rgba(17, 24, 39, 0.08);
+  --ui-glass-sheen: transparent;
+  --ui-glass-blur: none;
+  --ui-glass-shadow: 0 1px 3px rgba(17, 24, 39, 0.06);
+  --ui-nav-active: #ffffff;
+}
+
+:root[data-color-mode='dark'][data-admin-glass='off'] {
+  --ui-shell-bg: #0b0b0c;
+  --ui-glass-bg: #17171b;
+  --ui-glass-border: rgba(255, 255, 255, 0.08);
+  --ui-glass-sheen: transparent;
+  --ui-glass-blur: none;
+  --ui-glass-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --ui-nav-active: rgba(255, 255, 255, 0.1);
+}
+
+/* DaMail Accent Presets (Light & Dark calibrated) */
+:root[data-admin-accent='teal'] {
+  --ui-accent: #0d9488;
+  --ui-accent-hover: #0f766e;
+  --ui-accent-ink: #ffffff;
+  --ui-accent-soft: rgba(13, 148, 136, 0.1);
+  --ui-accent-ring: rgba(13, 148, 136, 0.36);
+  --ui-accent-rgb: 13 148 136;
+  --ui-accent-hover-rgb: 15 118 110;
+}
+
+:root[data-color-mode='dark'][data-admin-accent='teal'] {
+  --ui-accent: #2dd4bf;
+  --ui-accent-hover: #5eead4;
+  --ui-accent-ink: #042f2e;
+  --ui-accent-soft: rgba(45, 212, 191, 0.14);
+  --ui-accent-ring: rgba(45, 212, 191, 0.42);
+  --ui-accent-rgb: 45 212 191;
+  --ui-accent-hover-rgb: 94 234 212;
+}
+
+:root[data-admin-accent='indigo'] {
+  --ui-accent: #4f46e5;
+  --ui-accent-hover: #4338ca;
+  --ui-accent-ink: #ffffff;
+  --ui-accent-soft: rgba(79, 70, 229, 0.1);
+  --ui-accent-ring: rgba(79, 70, 229, 0.36);
+  --ui-accent-rgb: 79 70 229;
+  --ui-accent-hover-rgb: 67 56 202;
+}
+
+:root[data-color-mode='dark'][data-admin-accent='indigo'] {
+  --ui-accent: #818cf8;
+  --ui-accent-hover: #a5b4fc;
+  --ui-accent-ink: #1e1b4b;
+  --ui-accent-soft: rgba(129, 140, 248, 0.16);
+  --ui-accent-ring: rgba(129, 140, 248, 0.42);
+  --ui-accent-rgb: 129 140 248;
+  --ui-accent-hover-rgb: 165 180 252;
+}
+
+:root[data-admin-accent='purple'] {
+  --ui-accent: #7c3aed;
+  --ui-accent-hover: #6d28d9;
+  --ui-accent-ink: #ffffff;
+  --ui-accent-soft: rgba(124, 58, 237, 0.1);
+  --ui-accent-ring: rgba(124, 58, 237, 0.36);
+  --ui-accent-rgb: 124 58 237;
+  --ui-accent-hover-rgb: 109 40 217;
+}
+
+:root[data-color-mode='dark'][data-admin-accent='purple'] {
+  --ui-accent: #a78bfa;
+  --ui-accent-hover: #c4b5fd;
+  --ui-accent-ink: #2e1065;
+  --ui-accent-soft: rgba(167, 139, 250, 0.16);
+  --ui-accent-ring: rgba(167, 139, 250, 0.42);
+  --ui-accent-rgb: 167 139 250;
+  --ui-accent-hover-rgb: 196 181 253;
+}
+
+:root[data-admin-accent='orange'] {
+  --ui-accent: #ea580c;
+  --ui-accent-hover: #c2410c;
+  --ui-accent-ink: #ffffff;
+  --ui-accent-soft: rgba(234, 88, 12, 0.1);
+  --ui-accent-ring: rgba(234, 88, 12, 0.36);
+  --ui-accent-rgb: 234 88 12;
+  --ui-accent-hover-rgb: 194 65 12;
+}
+
+:root[data-color-mode='dark'][data-admin-accent='orange'] {
+  --ui-accent: #fb923c;
+  --ui-accent-hover: #fdba74;
+  --ui-accent-ink: #431407;
+  --ui-accent-soft: rgba(251, 146, 60, 0.16);
+  --ui-accent-ring: rgba(251, 146, 60, 0.42);
+  --ui-accent-rgb: 251 146 60;
+  --ui-accent-hover-rgb: 253 186 116;
+}
+
+:root[data-admin-accent='green'] {
+  --ui-accent: #16a34a;
+  --ui-accent-hover: #15803d;
+  --ui-accent-ink: #ffffff;
+  --ui-accent-soft: rgba(22, 163, 74, 0.1);
+  --ui-accent-ring: rgba(22, 163, 74, 0.36);
+  --ui-accent-rgb: 22 163 74;
+  --ui-accent-hover-rgb: 21 128 61;
+}
+
+:root[data-color-mode='dark'][data-admin-accent='green'] {
+  --ui-accent: #4ade80;
+  --ui-accent-hover: #86efac;
+  --ui-accent-ink: #052e16;
+  --ui-accent-soft: rgba(74, 222, 128, 0.15);
+  --ui-accent-ring: rgba(74, 222, 128, 0.42);
+  --ui-accent-rgb: 74 222 128;
+  --ui-accent-hover-rgb: 134 239 172;
+}
+
+:root[data-admin-accent='slate'] {
+  --ui-accent: #475569;
+  --ui-accent-hover: #334155;
+  --ui-accent-ink: #ffffff;
+  --ui-accent-soft: rgba(71, 85, 105, 0.1);
+  --ui-accent-ring: rgba(71, 85, 105, 0.34);
+  --ui-accent-rgb: 71 85 105;
+  --ui-accent-hover-rgb: 51 65 85;
+}
+
+:root[data-color-mode='dark'][data-admin-accent='slate'] {
+  --ui-accent: #94a3b8;
+  --ui-accent-hover: #cbd5e1;
+  --ui-accent-ink: #0f172a;
+  --ui-accent-soft: rgba(148, 163, 184, 0.16);
+  --ui-accent-ring: rgba(148, 163, 184, 0.4);
+  --ui-accent-rgb: 148 163 184;
+  --ui-accent-hover-rgb: 203 213 225;
+}
+
+/* DaMail Border Contrast */
+:root[data-admin-border='soft'] {
+  --ui-border: rgba(15, 23, 42, 0.055);
+  --ui-border-strong: rgba(15, 23, 42, 0.11);
+}
+
+:root[data-color-mode='dark'][data-admin-border='soft'] {
+  --ui-border: rgba(255, 255, 255, 0.06);
+  --ui-border-strong: rgba(255, 255, 255, 0.12);
+}
+
+:root[data-admin-border='strong'] {
+  --ui-border: rgba(15, 23, 42, 0.15);
+  --ui-border-strong: rgba(15, 23, 42, 0.25);
+}
+
+:root[data-color-mode='dark'][data-admin-border='strong'] {
+  --ui-border: rgba(255, 255, 255, 0.16);
+  --ui-border-strong: rgba(255, 255, 255, 0.28);
+}
+
+/* DaMail Corner Radius Scale */
+:root[data-admin-radius='none'] {
+  --ui-radius-scale: 0;
+  --ui-radius-sm: 0px;
+  --ui-radius-md: 0px;
+  --ui-radius-lg: 0px;
+  --ui-radius-shell: 0px;
+}
+
+:root[data-admin-radius='small'] {
+  --ui-radius-scale: 0.6;
+  --ui-radius-sm: 5px;
+  --ui-radius-md: 7px;
+  --ui-radius-lg: 9px;
+  --ui-radius-shell: 12px;
+}
+
+:root[data-admin-radius='large'] {
+  --ui-radius-scale: 1.3;
+  --ui-radius-sm: 10px;
+  --ui-radius-md: 13px;
+  --ui-radius-lg: 16px;
+  --ui-radius-shell: 24px;
+}
+
+/* DaMail Component Density */
+:root[data-admin-density='compact'] {
+  --ui-control-h: 32px;
+  --ui-control-h-sm: 28px;
+  --ui-icon-btn: 30px;
+  --ui-topbar-h: 54px;
+}
+
+:root[data-admin-density='spacious'] {
+  --ui-control-h: 40px;
+  --ui-control-h-sm: 34px;
+  --ui-icon-btn: 36px;
+  --ui-topbar-h: 64px;
 }
 
 @media (prefers-reduced-motion: reduce) {

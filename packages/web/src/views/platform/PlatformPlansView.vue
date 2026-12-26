@@ -191,10 +191,19 @@ onMounted(() => { void load(); });
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
+.plan-fields + .plan-fields {
+  border-top: 1px solid var(--ui-border);
+  padding-top: 12px;
+}
+
 .quota-field {
   align-content: start;
   display: grid;
   gap: 6px;
+}
+
+.quota-field input {
+  font-variant-numeric: tabular-nums;
 }
 
 .quota-field small,
@@ -210,6 +219,7 @@ onMounted(() => { void load(); });
 }
 
 .vip-table .admin-table-row > :last-child {
+  color: var(--ui-text-muted);
   font-variant-numeric: tabular-nums;
 }
 

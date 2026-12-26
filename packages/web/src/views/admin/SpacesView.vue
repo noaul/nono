@@ -325,14 +325,20 @@ onMounted(() => {
 .space-row {
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: grid;
   gap: 10px;
   padding: 12px 14px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease), background-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.space-row:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .space-row.is-active {
-  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent-soft) 28%, var(--ui-surface-sunken));
+  border-color: color-mix(in srgb, var(--ui-accent) 48%, transparent);
 }
 
 .space-main {
@@ -375,27 +381,33 @@ onMounted(() => {
   font-size: 11px;
   font-weight: 600;
   gap: 4px;
-  line-height: 1.2;
-  padding: 3px 7px;
+  line-height: 1.25;
+  padding: 2px 7px;
 }
 
 .space-chip.is-accent {
   background: var(--ui-accent-soft);
-  border-color: transparent;
+  border-color: color-mix(in srgb, var(--ui-accent) 28%, transparent);
   color: var(--ui-accent);
 }
 
 .space-chip.is-default,
 .space-chip.is-home {
-  background: color-mix(in srgb, var(--ui-info) 14%, transparent);
-  border-color: transparent;
+  background: var(--ui-info-soft);
+  border-color: color-mix(in srgb, var(--ui-info) 28%, transparent);
   color: var(--ui-info);
 }
 
 .space-chip.is-public {
-  background: color-mix(in srgb, var(--ui-success) 14%, transparent);
-  border-color: transparent;
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 28%, transparent);
   color: var(--ui-success);
+}
+
+.space-chip.is-private {
+  background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 28%, transparent);
+  color: var(--ui-warning);
 }
 
 .listed-check {
@@ -411,6 +423,11 @@ onMounted(() => {
   gap: 6px;
   height: var(--ui-control-h-sm);
   padding: 0 10px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.listed-check:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .listed-check input {

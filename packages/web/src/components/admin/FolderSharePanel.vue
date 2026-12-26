@@ -126,10 +126,11 @@ onMounted(load);
 <style scoped>
 .folder-share-panel {
   background: var(--ui-surface-sunken);
-  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
   display: grid;
   gap: 10px;
-  padding: 12px;
+  padding: 12px 14px;
 }
 
 .folder-share-head {
@@ -142,8 +143,10 @@ onMounted(load);
 
 .folder-share-head strong {
   align-items: center;
+  color: var(--ui-text);
   display: inline-flex;
   font-size: 13px;
+  font-weight: 600;
   gap: 6px;
 }
 
@@ -154,7 +157,7 @@ onMounted(load);
 }
 
 .folder-share-create select {
-  min-height: 32px;
+  min-height: var(--ui-control-h-sm);
   width: auto;
 }
 
@@ -178,9 +181,16 @@ onMounted(load);
   gap: 4px 10px;
   grid-template-columns: minmax(0, 1fr) auto;
   padding: 8px 10px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.folder-share-row:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .folder-share-row code {
+  color: var(--ui-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -190,6 +200,7 @@ onMounted(load);
 .folder-share-row small {
   color: var(--ui-text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   grid-column: 1;
 }
 
@@ -199,7 +210,7 @@ onMounted(load);
 }
 
 .folder-share-row.expired code {
-  color: var(--ui-text-muted);
+  color: var(--ui-text-subtle);
   text-decoration: line-through;
 }
 </style>

@@ -11,6 +11,8 @@ import {
   Layers,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   Shield,
   User,
@@ -19,6 +21,7 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useSpacesStore } from '@/stores/spaces';
+import AdminAppearanceControl from '@/components/admin/AdminAppearanceControl.vue';
 import AdminStateBanner from '@/components/admin/AdminStateBanner.vue';
 import ConfirmDialog from '@/components/admin/ConfirmDialog.vue';
 import ToastHost from '@/components/admin/ToastHost.vue';
@@ -30,6 +33,13 @@ import type { Component } from 'vue';
 import { useI18n } from '@/composables/useI18n';
 import { useConfirm } from '@/composables/useConfirm';
 import { notifyError } from '@/composables/useToasts';
+import {
+  ADMIN_SIDER_DEFAULT_WIDTH,
+  ADMIN_SIDER_MAX_WIDTH,
+  ADMIN_SIDER_MIN_WIDTH,
+  clampSiderWidth,
+  useAdminAppearance,
+} from '@/utils/adminAppearance';
 import type { MessageKey } from '@/locales';
 
 const props = withDefaults(defineProps<{ title?: string }>(), {
@@ -42,8 +52,10 @@ const router = useRouter();
 const route = useRoute();
 const userMenuOpen = ref(false);
 const { t } = useI18n();
+const { prefs, update } = useAdminAppearance();
 
 const mobileNavOpen = ref(false);
+const resizingSider = ref(false);
 const userMenuRef = ref<HTMLElement | null>(null);
 const mobileNavRef = ref<HTMLElement | null>(null);
 const mobileNavCloseRef = ref<HTMLButtonElement | null>(null);
@@ -76,6 +88,21 @@ const navSections: NavSection[] = [
   },
 ];
 
+const railPrimaryItems: NavItem[] = [
+  { to: '/dashboard', labelKey: 'admin.navDashboard', titleKey: 'admin.titleDashboard', icon: Home },
+  { to: '/dashboard/spaces', labelKey: 'admin.navSpaces', titleKey: 'admin.titleSpaces', icon: Boxes },
+  {
+    to: '/dashboard/notabs',
+    labelKey: 'admin.navContentManagement',
+    titleKey: 'admin.titleNotabs',
+    icon: Layers,
+    matches: ['/dashboard/notabs', '/dashboard/folders', '/dashboard/links', '/dashboard/import', '/dashboard/trash'],
+  },
+  { to: '/dashboard/site', labelKey: 'admin.navSite', titleKey: 'admin.titleSite', icon: Settings },
+  { to: '/dashboard/notifications', labelKey: 'admin.navNotifications', titleKey: 'admin.titleNotifications', icon: Bell },
+  { to: '/dashboard/account', labelKey: 'admin.navAccount', titleKey: 'admin.titleAccount', icon: User },
+];
+
 const flatNavItems = computed(() => navSections.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
 const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'admin.titleDashboard');
 const pageTitle = computed(() => props.title || t(routeTitleKey.value));
@@ -95,6 +122,61 @@ const homeLink = computed(() => {
 const stageKey = computed(() => (
   route?.meta?.spaceScoped ? `space-${auth.user?.id ?? 0}-${spaces.switchEpoch}` : `account-${auth.user?.id ?? 0}`
 ));
+
+function toggleSider() {
+  update({ siderCollapsed: !prefs.siderCollapsed });
+}
+
+function resetSiderWidth() {
+  update({ siderWidth: ADMIN_SIDER_DEFAULT_WIDTH });
+}
+
+let dragStartX = 0;
+let dragStartWidth = ADMIN_SIDER_DEFAULT_WIDTH;
+
+function onResizePointerMove(event: PointerEvent) {
+  if (!resizingSider.value) return;
+  const nextWidth = clampSiderWidth(dragStartWidth + (event.clientX - dragStartX));
+  if (nextWidth !== prefs.siderWidth) update({ siderWidth: nextWidth });
+}
+
+function stopResizeSider() {
+  if (!resizingSider.value) return;
+  resizingSider.value = false;
+  window.removeEventListener('pointermove', onResizePointerMove);
+  window.removeEventListener('pointerup', stopResizeSider);
+  window.removeEventListener('pointercancel', stopResizeSider);
+}
+
+function startResizeSider(event: PointerEvent) {
+  if (event.button !== 0 || prefs.siderCollapsed) return;
+  event.preventDefault();
+  dragStartX = event.clientX;
+  dragStartWidth = prefs.siderWidth;
+  resizingSider.value = true;
+  window.addEventListener('pointermove', onResizePointerMove);
+  window.addEventListener('pointerup', stopResizeSider);
+  window.addEventListener('pointercancel', stopResizeSider);
+}
+
+function onResizeHandleKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    update({ siderWidth: clampSiderWidth(prefs.siderWidth - 16) });
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    update({ siderWidth: clampSiderWidth(prefs.siderWidth + 16) });
+  } else if (event.key === 'Home') {
+    event.preventDefault();
+    update({ siderWidth: ADMIN_SIDER_MIN_WIDTH });
+  } else if (event.key === 'End') {
+    event.preventDefault();
+    update({ siderWidth: ADMIN_SIDER_MAX_WIDTH });
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    resetSiderWidth();
+  }
+}
 
 useModalBehavior({
   open: mobileNavOpen,
@@ -165,6 +247,7 @@ watch(() => auth.user?.id, (nextId, prevId) => {
 });
 
 onBeforeUnmount(() => {
+  stopResizeSider();
   document.removeEventListener('click', onDocumentClick);
   document.removeEventListener('keydown', onDocumentKeydown);
   window.removeEventListener('resize', closeMobileNavigationAtDesktop);
@@ -191,7 +274,77 @@ async function logout() {
 </script>
 
 <template>
-  <div class="admin-shell" data-testid="dashboard-shell">
+  <div
+    class="admin-shell"
+    data-testid="dashboard-shell"
+    :data-sider-collapsed="String(prefs.siderCollapsed)"
+    :data-resizing="resizingSider ? 'true' : undefined"
+  >
+    <aside
+      class="workbench-rail"
+      data-testid="dashboard-rail"
+      :aria-hidden="mobileNavOpen ? 'true' : undefined"
+    >
+      <RouterLink
+        class="rail-brand"
+        to="/"
+        :title="t('admin.viewHome')"
+        :aria-label="t('admin.viewHome')"
+      >
+        <span class="rail-logo">N</span>
+      </RouterLink>
+
+      <nav class="rail-scroll" :aria-label="t('admin.nav')">
+        <RouterLink
+          v-for="item in railPrimaryItems"
+          :key="item.to"
+          class="rail-item"
+          :class="{ 'is-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
+          :to="item.to"
+          :title="t(item.labelKey)"
+        >
+          <component :is="item.icon" :size="18" />
+          <span class="rail-item-label">{{ t(item.labelKey) }}</span>
+        </RouterLink>
+
+        <span class="rail-sep" aria-hidden="true"></span>
+
+        <RouterLink
+          v-if="auth.canAccessPlatform"
+          class="rail-item"
+          to="/admin"
+          :title="t('admin.switchToPlatform')"
+        >
+          <Shield :size="18" />
+          <span class="rail-item-label">{{ t('admin.switchToPlatform') }}</span>
+        </RouterLink>
+
+        <RouterLink
+          class="rail-item"
+          :to="homeLink"
+          :title="t('admin.viewHome')"
+        >
+          <Compass :size="18" />
+          <span class="rail-item-label">{{ t('admin.viewHome') }}</span>
+        </RouterLink>
+      </nav>
+
+      <div class="rail-footer">
+        <button
+          class="rail-collapse-btn"
+          type="button"
+          data-testid="toggle-sidebar"
+          :title="prefs.siderCollapsed ? t('admin.expandSidebar') : t('admin.collapseSidebar')"
+          :aria-label="prefs.siderCollapsed ? t('admin.expandSidebar') : t('admin.collapseSidebar')"
+          :aria-expanded="!prefs.siderCollapsed"
+          @click="toggleSider"
+        >
+          <PanelLeftOpen v-if="prefs.siderCollapsed" :size="17" />
+          <PanelLeftClose v-else :size="17" />
+        </button>
+      </div>
+    </aside>
+
     <aside
       ref="mobileNavRef"
       class="workbench-sidebar"
@@ -202,49 +355,79 @@ async function logout() {
       :aria-label="mobileNavOpen ? t('admin.nav') : undefined"
       :tabindex="mobileNavOpen ? -1 : undefined"
     >
-      <RouterLink class="sidebar-brand" to="/">
-        <div class="brand-logo">N</div>
-        <span class="brand-name">NoNo</span>
-      </RouterLink>
-      <button ref="mobileNavCloseRef" class="sidebar-mobile-close" type="button" :aria-label="t('admin.closeNav')" @click="mobileNavOpen = false">
-        <X :size="18" />
-      </button>
-
-      <SpaceSwitcher />
-
-      <nav class="admin-nav workbench-nav" :aria-label="t('admin.nav')">
-        <section v-for="section in navSections" :key="section.labelKey" class="nav-section">
-          <p>{{ t(section.labelKey) }}</p>
-          <RouterLink
-            v-for="item in section.items"
-            :key="item.to"
-            class="nav-button nav-button-plain"
-            :class="{ 'router-link-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
-            :to="item.to"
-            active-class="nav-route-match"
-            exact-active-class="nav-route-exact"
-          >
-            <span class="nav-icon"><component :is="item.icon" :size="17" /></span>
-            <span class="nav-label">{{ t(item.labelKey) }}</span>
+      <div class="sidebar-inner">
+        <div class="sidebar-header">
+          <RouterLink class="sidebar-brand" to="/">
+            <div class="brand-logo">N</div>
+            <span class="brand-name">NoNo</span>
+            <span class="brand-badge">{{ t('admin.switchToPersonal') }}</span>
           </RouterLink>
+          <button
+            class="sidebar-collapse-btn"
+            type="button"
+            :title="t('admin.collapseSidebar')"
+            :aria-label="t('admin.collapseSidebar')"
+            @click="update({ siderCollapsed: true })"
+          >
+            <PanelLeftClose :size="16" />
+          </button>
+          <button ref="mobileNavCloseRef" class="sidebar-mobile-close" type="button" :aria-label="t('admin.closeNav')" @click="mobileNavOpen = false">
+            <X :size="18" />
+          </button>
+        </div>
+
+        <SpaceSwitcher />
+
+        <nav class="admin-nav workbench-nav" :aria-label="t('admin.nav')">
+          <section v-for="section in navSections" :key="section.labelKey" class="nav-section">
+            <p>{{ t(section.labelKey) }}</p>
+            <RouterLink
+              v-for="item in section.items"
+              :key="item.to"
+              class="nav-button nav-button-plain"
+              :class="{ 'router-link-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
+              :to="item.to"
+              active-class="nav-route-match"
+              exact-active-class="nav-route-exact"
+            >
+              <span class="nav-icon"><component :is="item.icon" :size="17" /></span>
+              <span class="nav-label">{{ t(item.labelKey) }}</span>
+            </RouterLink>
+          </section>
+        </nav>
+
+        <RouterLink
+          v-if="auth.canAccessPlatform"
+          class="console-switch-link"
+          data-testid="switch-to-platform"
+          to="/admin"
+        >
+          <Shield :size="15" />
+          <span>{{ t('admin.switchToPlatform') }}</span>
+        </RouterLink>
+
+        <section class="operator-card operator-row">
+          <span class="operator-avatar" aria-hidden="true">{{ operatorInitial }}</span>
+          <strong>{{ operatorName }}</strong>
+          <small class="operator-role-badge">{{ operatorRole }}</small>
         </section>
-      </nav>
+      </div>
 
-      <RouterLink
-        v-if="auth.canAccessPlatform"
-        class="console-switch-link"
-        data-testid="switch-to-platform"
-        to="/admin"
-      >
-        <Shield :size="15" />
-        <span>{{ t('admin.switchToPlatform') }}</span>
-      </RouterLink>
-
-      <section class="operator-card operator-row">
-        <span class="operator-avatar" aria-hidden="true">{{ operatorInitial }}</span>
-        <strong>{{ operatorName }}</strong>
-        <small class="operator-role-badge">{{ operatorRole }}</small>
-      </section>
+      <div
+        v-if="!prefs.siderCollapsed && !mobileNavOpen"
+        class="sider-resize-handle"
+        role="separator"
+        aria-orientation="vertical"
+        :aria-label="t('admin.resizeSidebar')"
+        :aria-valuemin="ADMIN_SIDER_MIN_WIDTH"
+        :aria-valuemax="ADMIN_SIDER_MAX_WIDTH"
+        :aria-valuenow="prefs.siderWidth"
+        tabindex="0"
+        data-testid="sider-resize-handle"
+        @pointerdown="startResizeSider"
+        @dblclick="resetSiderWidth"
+        @keydown="onResizeHandleKeydown"
+      />
     </aside>
 
     <div class="workbench-main" :inert="mobileNavOpen ? true : undefined" :aria-hidden="mobileNavOpen ? 'true' : undefined">
@@ -261,6 +444,16 @@ async function logout() {
             <X v-if="mobileNavOpen" :size="18" />
             <Menu v-else :size="18" />
           </button>
+          <button
+            v-if="prefs.siderCollapsed"
+            class="desktop-sider-expand"
+            type="button"
+            :title="t('admin.expandSidebar')"
+            :aria-label="t('admin.expandSidebar')"
+            @click="update({ siderCollapsed: false })"
+          >
+            <PanelLeftOpen :size="17" />
+          </button>
           <div class="page-title">
             <SpaceSwitcher v-if="route?.meta?.spaceScoped && spaces.activeSpaces.length > 1 && spaces.activeSpace" compact />
             <p v-else><strong>{{ t(activeNavItem?.sectionLabelKey || 'admin.sectionOperations') }}</strong></p>
@@ -268,6 +461,7 @@ async function logout() {
           </div>
         </div>
         <div class="topbar-actions">
+          <AdminAppearanceControl />
           <LanguageControl class="admin-language" />
           <ColorModeControl class="admin-color-mode" />
           <NotificationBell />

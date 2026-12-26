@@ -221,12 +221,10 @@ onMounted(() => { void load(); });
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
-
-
 .theme-row {
   align-items: end;
   display: grid;
-  gap: 10px;
+  gap: 12px;
   grid-template-columns: minmax(200px, 320px) auto;
   justify-content: start;
 }
@@ -234,7 +232,7 @@ onMounted(() => { void load(); });
 .revoke-row {
   align-items: center;
   display: grid;
-  gap: 10px;
+  gap: 12px;
   grid-template-columns: minmax(200px, 320px) auto;
   justify-content: start;
 }

@@ -825,7 +825,7 @@ onMounted(() => { void loadUsers(); });
   align-items: center;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -836,6 +836,7 @@ onMounted(() => { void loadUsers(); });
   align-items: center;
   display: inline-flex;
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   gap: 6px;
 }
 
@@ -849,6 +850,7 @@ onMounted(() => { void loadUsers(); });
 .batch-preview-note {
   color: var(--ui-text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .users-table .admin-table-head,
@@ -862,7 +864,7 @@ onMounted(() => { void loadUsers(); });
 }
 
 .is-selected-row {
-  background: var(--ui-accent-soft);
+  background: color-mix(in srgb, var(--ui-accent-soft) 72%, transparent);
 }
 
 .check-cell {
@@ -906,22 +908,24 @@ onMounted(() => { void loadUsers(); });
 .state-chip,
 .group-chip {
   align-items: center;
+  border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
   display: inline-flex;
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   padding: 2px 7px;
 }
 
 .role-chip.is-owner {
   background: var(--ui-accent-soft);
+  border-color: color-mix(in srgb, var(--ui-accent) 28%, transparent);
   color: var(--ui-accent);
 }
 
 .role-chip.is-admin {
   background: var(--ui-surface-sunken);
-  border: 1px solid var(--ui-border);
+  border-color: var(--ui-border-strong);
   color: var(--ui-text);
 }
 
@@ -931,17 +935,20 @@ onMounted(() => { void loadUsers(); });
 }
 
 .state-chip.is-active {
-  background: color-mix(in srgb, var(--ui-success) 16%, transparent);
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 28%, transparent);
   color: var(--ui-success);
 }
 
 .state-chip.is-disabled {
-  background: color-mix(in srgb, var(--ui-danger) 16%, transparent);
+  background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 28%, transparent);
   color: var(--ui-danger);
 }
 
 .state-chip.is-vip {
-  background: color-mix(in srgb, var(--ui-warning) 18%, transparent);
+  background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 28%, transparent);
   color: var(--ui-warning);
 }
 
@@ -954,7 +961,7 @@ onMounted(() => { void loadUsers(); });
 
 .group-chip {
   background: var(--ui-surface-sunken);
-  border: 1px solid var(--ui-border);
+  border-color: var(--ui-border);
   color: var(--ui-text-muted);
 }
 
@@ -982,12 +989,17 @@ onMounted(() => { void loadUsers(); });
   align-items: center;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(180px, 1fr) minmax(180px, 240px);
   min-height: 52px;
   padding: 8px 12px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.group-assign-row:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .group-assign-check {
@@ -1024,10 +1036,15 @@ onMounted(() => { void loadUsers(); });
   align-content: start;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: grid;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 5px;
+  padding: 11px 13px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.effective-card:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .effective-card strong {

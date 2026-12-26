@@ -264,15 +264,21 @@ onMounted(() => { void load(); });
 
 .policy-subgrid {
   align-items: start;
+  border-top: 1px solid var(--ui-border);
   display: grid;
   gap: 10px;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  padding-top: 12px;
 }
 
 .quota-field {
   align-content: start;
   display: grid;
   gap: 6px;
+}
+
+.quota-field input {
+  font-variant-numeric: tabular-nums;
 }
 
 .quota-field small {
@@ -288,10 +294,15 @@ onMounted(() => { void load(); });
 .group-card {
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   display: grid;
   gap: 10px;
   padding: 12px 14px;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.group-card:hover {
+  border-color: var(--ui-border-strong);
 }
 
 .group-card-head {
@@ -310,15 +321,22 @@ onMounted(() => { void load(); });
 }
 
 .group-card-head code {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   color: var(--ui-text-muted);
-  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  padding: 2px 6px;
 }
 
 .group-members-badge {
   background: var(--ui-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 28%, transparent);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-accent);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   padding: 2px 7px;
 }
@@ -335,16 +353,19 @@ onMounted(() => { void load(); });
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text-muted);
   font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
   padding: 3px 8px;
 }
 
 .policy-tag.is-allow {
-  border-color: color-mix(in srgb, var(--ui-success) 35%, transparent);
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 28%, transparent);
   color: var(--ui-success);
 }
 
 .policy-tag.is-deny {
-  border-color: color-mix(in srgb, var(--ui-danger) 35%, transparent);
+  background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 28%, transparent);
   color: var(--ui-danger);
 }
 

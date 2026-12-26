@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
   backdrop-filter: var(--color-mode-blur, blur(18px));
   background: var(--color-mode-surface, rgba(255, 255, 255, 0.34));
   border: 1px solid var(--color-mode-border, rgba(255, 255, 255, 0.3));
-  border-radius: 8px;
+  border-radius: var(--ui-radius-sm, 8px);
   box-shadow: var(--color-mode-shadow, 0 12px 34px rgba(0, 0, 0, 0.16));
   color: inherit;
   display: inline-flex;
@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
   height: var(--color-mode-height, 42px);
   justify-content: center;
   padding: 0 10px;
-  transition: background-color 0.24s ease, border-color 0.24s ease, transform 0.24s ease;
+  transition: background-color 0.2s var(--ui-ease, ease), border-color 0.2s var(--ui-ease, ease), transform 0.2s var(--ui-ease, ease);
 }
 
 .language-trigger:hover,
@@ -152,8 +152,8 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(22px);
   background: var(--color-mode-popover, rgba(20, 22, 28, 0.92));
   border: 1px solid var(--color-mode-border, rgba(255, 255, 255, 0.16));
-  border-radius: 8px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.24);
+  border-radius: var(--ui-radius-md, 10px);
+  box-shadow: var(--ui-shadow-md, 0 18px 44px rgba(0, 0, 0, 0.24));
   display: grid;
   gap: 3px;
   min-width: 158px;
@@ -166,8 +166,8 @@ onBeforeUnmount(() => {
 
 .language-popover button {
   align-items: center;
-  border-radius: 6px;
-  color: var(--color-mode-popover-text, #f4f4f5);
+  border-radius: var(--ui-radius-sm, 6px);
+  color: var(--color-mode-popover-text, rgba(244, 244, 245, 0.96));
   display: grid;
   font-size: 13px;
   gap: 8px;
@@ -175,6 +175,7 @@ onBeforeUnmount(() => {
   min-height: 36px;
   padding: 0 9px;
   text-align: left;
+  transition: background-color var(--ui-dur-fast, 120ms) var(--ui-ease, ease);
 }
 
 .language-popover button:hover,
@@ -183,13 +184,13 @@ onBeforeUnmount(() => {
 }
 
 .language-check {
-  color: var(--accent, #0d9488);
+  color: var(--ui-accent, var(--accent));
 }
 
 .language-segments {
   background: var(--color-mode-segment-bg, rgba(127, 127, 127, 0.1));
   border: 1px solid var(--color-mode-segment-border, rgba(127, 127, 127, 0.18));
-  border-radius: 8px;
+  border-radius: var(--ui-radius-sm, 8px);
   display: grid;
   gap: 3px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -198,7 +199,7 @@ onBeforeUnmount(() => {
 
 .language-segments button {
   align-items: center;
-  border-radius: 6px;
+  border-radius: calc(var(--ui-radius-sm, 8px) * 0.75);
   color: inherit;
   display: inline-flex;
   font-size: 12px;

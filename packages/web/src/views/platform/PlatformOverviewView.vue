@@ -209,6 +209,10 @@ onMounted(() => { void load(); });
   margin-right: auto;
 }
 
+.platform-overview :deep(.ops-metric-card strong) {
+  font-variant-numeric: tabular-nums;
+}
+
 .platform-overview-grid {
   display: grid;
   gap: var(--ui-space-4);
@@ -225,14 +229,14 @@ onMounted(() => { void load(); });
   align-items: center;
   background: var(--ui-surface-sunken);
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
+  border-radius: var(--ui-radius-md);
   color: var(--ui-text);
   display: grid;
   font-size: 13px;
   font-weight: 500;
   gap: 8px;
   grid-template-columns: 18px minmax(0, 1fr) 14px;
-  min-height: 40px;
+  min-height: 42px;
   padding: 0 12px;
   text-decoration: none;
   transition:
@@ -241,15 +245,27 @@ onMounted(() => { void load(); });
     color var(--ui-dur-fast) var(--ui-ease);
 }
 
+.platform-quick-link > svg:last-child {
+  color: var(--ui-text-subtle);
+  transition:
+    color var(--ui-dur-fast) var(--ui-ease),
+    transform var(--ui-dur-fast) var(--ui-ease);
+}
+
 .platform-quick-link:hover {
-  background: var(--ui-surface);
-  border-color: var(--ui-border-strong);
+  background: color-mix(in srgb, var(--ui-accent-soft) 55%, var(--ui-surface));
+  border-color: color-mix(in srgb, var(--ui-accent) 32%, transparent);
   color: var(--ui-accent);
+}
+
+.platform-quick-link:hover > svg:last-child {
+  color: var(--ui-accent);
+  transform: translateX(2px);
 }
 
 .platform-audit-list {
   display: grid;
-  gap: 6px;
+  gap: 2px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -258,11 +274,17 @@ onMounted(() => { void load(); });
 .platform-audit-list li {
   align-items: center;
   border-bottom: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   display: grid;
   font-size: 12.5px;
   gap: 10px;
   grid-template-columns: minmax(76px, auto) minmax(0, 1fr) auto;
-  padding: 8px 0;
+  padding: 9px 8px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.platform-audit-list li:hover {
+  background: var(--ui-surface-sunken);
 }
 
 .platform-audit-list li:last-child {

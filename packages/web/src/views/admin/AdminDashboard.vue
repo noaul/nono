@@ -707,6 +707,87 @@ onMounted(() => {
   letter-spacing: 0;
 }
 
+.ops-metric-card strong,
+.dashboard-sync-meta,
+.dashboard-filter-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-metric-card {
+  border-radius: var(--ui-radius-lg);
+}
+
+.ops-metric-card:hover {
+  background: color-mix(in srgb, var(--ui-accent-soft) 32%, var(--ui-surface));
+  border-color: color-mix(in srgb, var(--ui-accent) 32%, transparent);
+}
+
+.ops-metric-card > svg:last-child,
+.dashboard-primary-action > svg:last-child,
+.dashboard-tool-link > svg:last-child,
+.dashboard-attention-cta > svg {
+  transition: transform var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease);
+}
+
+.ops-metric-card:hover > svg:last-child,
+.dashboard-primary-action:hover > svg:last-child,
+.dashboard-tool-link:hover > svg:last-child,
+.dashboard-attention-card:hover .dashboard-attention-cta > svg {
+  color: var(--ui-accent);
+  transform: translateX(2px);
+}
+
+.dashboard-attention-card,
+.dashboard-primary-action {
+  border-radius: var(--ui-radius-lg);
+}
+
+.dashboard-attention-card:hover,
+.dashboard-primary-action:hover {
+  background: color-mix(in srgb, var(--ui-accent-soft) 28%, var(--ui-surface));
+  border-color: color-mix(in srgb, var(--ui-accent) 30%, transparent);
+}
+
+.dashboard-status-pill,
+.dashboard-attention-badge {
+  border: 1px solid transparent;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-status-pill.is-ok,
+.dashboard-attention-badge.is-ok {
+  background: var(--ui-success-soft);
+  border-color: color-mix(in srgb, var(--ui-success) 28%, transparent);
+  color: var(--ui-success);
+}
+
+.dashboard-status-pill.is-warning,
+.dashboard-attention-badge.is-warning {
+  background: var(--ui-warning-soft);
+  border-color: color-mix(in srgb, var(--ui-warning) 28%, transparent);
+  color: var(--ui-warning);
+}
+
+.dashboard-status-pill.is-critical,
+.dashboard-attention-badge.is-critical {
+  background: var(--ui-danger-soft);
+  border-color: color-mix(in srgb, var(--ui-danger) 28%, transparent);
+  color: var(--ui-danger);
+}
+
+.dashboard-attention-badge.is-info {
+  background: var(--ui-info-soft);
+  border-color: color-mix(in srgb, var(--ui-info) 28%, transparent);
+  color: var(--ui-info);
+}
+
+.dashboard-status-pill.is-muted,
+.dashboard-attention-badge.is-muted {
+  background: var(--ui-surface-sunken);
+  border-color: var(--ui-border);
+  color: var(--ui-text-muted);
+}
+
 .dashboard-primary-action,
 .dashboard-tool-link,
 .dashboard-attention-card,

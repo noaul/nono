@@ -354,20 +354,21 @@ onMounted(load);
 
 <style scoped>
 .notification-center {
-  background: var(--admin-surface-elevated);
-  border: 1px solid var(--admin-border);
-  border-radius: 8px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  box-shadow: var(--ui-shadow-sm);
   min-width: 0;
   overflow: hidden;
 }
 
 .notification-toolbar {
   align-items: center;
-  background: var(--admin-surface-elevated);
-  border-bottom: 1px solid var(--admin-border);
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-border);
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 12px;
+  gap: 8px 12px;
   justify-content: space-between;
   min-height: 52px;
   padding: 8px 12px;
@@ -388,50 +389,64 @@ onMounted(load);
 .notification-filters button,
 .notification-sources button {
   background: transparent;
-  border: 0;
-  border-radius: 6px;
-  color: var(--admin-text-muted);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
   cursor: pointer;
   flex: 0 0 auto;
+  font: inherit;
   font-size: 12px;
-  min-height: 32px;
-  padding: 6px 9px;
+  font-variant-numeric: tabular-nums;
+  min-height: var(--ui-control-h-sm);
+  padding: 5px 10px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease);
 }
 
 .notification-filters button:hover,
-.notification-sources button:hover { background: var(--admin-surface-sunken); color: var(--admin-text); }
+.notification-sources button:hover { background: var(--ui-surface-sunken); color: var(--ui-text); }
 .notification-filters button.active,
-.notification-sources button.active { background: var(--admin-surface-sunken); color: var(--admin-text); font-weight: 600; }
-.notification-sources .source-filter { --source-color: var(--admin-text-muted); }
-.notification-sources .source-filter.active { background: var(--source-soft); color: var(--source-color); }
-.notification-filters button span { margin-left: 3px; }
-.notification-list { background: var(--admin-surface-elevated); }
+.notification-sources button.active {
+  background: var(--ui-surface-sunken);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+  font-weight: 600;
+}
+.notification-sources .source-filter { --source-color: var(--ui-text-muted); }
+.notification-sources .source-filter.active {
+  background: var(--source-soft);
+  border-color: color-mix(in srgb, var(--source-color) 28%, transparent);
+  color: var(--source-color);
+}
+.notification-filters button span { font-variant-numeric: tabular-nums; margin-left: 3px; }
+.notification-list { background: var(--ui-surface); }
 
 .notification-row {
-  --source-color: var(--admin-text-muted);
-  --source-soft: var(--admin-surface-sunken);
+  --source-color: var(--ui-text-muted);
+  --source-soft: var(--ui-surface-sunken);
   align-items: center;
   border-left: 3px solid var(--source-color);
   display: grid;
   gap: 12px;
   grid-template-columns: 38px minmax(0, 1fr) 8px auto;
-  min-height: 82px;
+  min-height: 78px;
   padding: 12px 14px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease);
 }
 
-.notification-row + .notification-row { border-top: 1px solid var(--admin-border); }
-.notification-row:hover { background: color-mix(in srgb, var(--source-soft) 50%, var(--admin-surface-elevated)); }
-.notification-row.is-unread { background: color-mix(in srgb, var(--source-soft) 68%, var(--admin-surface-elevated)); }
-.notification-row.is-unread:hover { background: color-mix(in srgb, var(--source-soft) 82%, var(--admin-surface-elevated)); }
+.notification-row + .notification-row { border-top: 1px solid var(--ui-border); }
+.notification-row:hover { background: color-mix(in srgb, var(--source-soft) 45%, var(--ui-surface)); }
+.notification-row.is-unread { background: color-mix(in srgb, var(--source-soft) 62%, var(--ui-surface)); }
+.notification-row.is-unread:hover { background: color-mix(in srgb, var(--source-soft) 78%, var(--ui-surface)); }
 
-.source-links { --source-color: var(--admin-status-danger); --source-soft: color-mix(in srgb, var(--admin-status-danger) 16%, transparent); }
-.source-nodesk { --source-color: var(--admin-link); --source-soft: color-mix(in srgb, var(--admin-link) 16%, transparent); }
-.source-backup { --source-color: var(--admin-status-warn); --source-soft: color-mix(in srgb, var(--admin-status-warn) 16%, transparent); }
+.source-links { --source-color: var(--ui-danger); --source-soft: var(--ui-danger-soft); }
+.source-nodesk { --source-color: var(--ui-accent); --source-soft: var(--ui-accent-soft); }
+.source-backup { --source-color: var(--ui-warning); --source-soft: var(--ui-warning-soft); }
 
 .notification-source-icon {
   align-items: center;
   background: var(--source-soft);
-  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--source-color) 24%, transparent);
+  border-radius: var(--ui-radius-sm);
   color: var(--source-color);
   display: inline-flex;
   height: 36px;
@@ -440,25 +455,24 @@ onMounted(load);
 }
 
 .notification-copy { display: grid; gap: 4px; min-width: 0; }
-.notification-copy a { color: var(--admin-text); font-size: 14px; font-weight: 500; line-height: 1.35; text-decoration: none; }
+.notification-copy a { color: var(--ui-text); font-size: 13.5px; font-weight: 500; line-height: 1.35; text-decoration: none; }
 .notification-row.is-unread .notification-copy a { font-weight: 600; }
-.notification-copy a:hover { text-decoration: underline; }
-.notification-copy p { color: var(--admin-text-muted); font-size: 12px; line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
-.notification-copy small { color: var(--admin-text-muted); font-size: 11px; }
+.notification-copy a:hover { color: var(--ui-accent); text-decoration: underline; }
+.notification-copy p { color: var(--ui-text-muted); font-size: 12px; line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
+.notification-copy small { color: var(--ui-text-subtle); font-size: 11px; font-variant-numeric: tabular-nums; }
 
 .notification-severity { border-radius: 50%; height: 7px; width: 7px; }
-.severity-critical .notification-severity { background: var(--admin-status-danger-dot); }
-.severity-warning .notification-severity { background: var(--admin-status-warn-dot); }
-.severity-info .notification-severity { background: var(--admin-status-ok-dot); }
+.severity-critical .notification-severity { background: var(--ui-danger); }
+.severity-warning .notification-severity { background: var(--ui-warning); }
+.severity-info .notification-severity { background: var(--ui-success); }
 .notification-actions { display: flex; gap: 5px; }
-.notification-actions .icon-button { height: 30px; min-height: 30px; width: 30px; }
+.notification-actions .icon-button { height: var(--ui-control-h-sm); min-height: var(--ui-control-h-sm); width: var(--ui-control-h-sm); }
 .notification-actions a.icon-button { align-items: center; display: inline-flex; justify-content: center; }
-.notification-actions .danger-action:hover { border-color: var(--admin-danger); color: var(--admin-danger); }
-
+.notification-actions .danger-action:hover { border-color: color-mix(in srgb, var(--ui-danger) 35%, transparent); color: var(--ui-danger); }
 
 .notification-empty {
   align-items: center;
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   display: flex;
   flex-direction: column;
   font-size: 13px;
@@ -467,8 +481,7 @@ onMounted(load);
   min-height: 220px;
 }
 
-.notification-empty strong { color: var(--admin-text); font-size: 13px; font-weight: 500; }
-
+.notification-empty strong { color: var(--ui-text); font-size: 13px; font-weight: 500; }
 
 @media (max-width: 720px) {
   .notification-toolbar { align-items: stretch; flex-direction: column; }

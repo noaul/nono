@@ -1443,28 +1443,30 @@ onBeforeUnmount(() => {
 }
 
 .link-tag {
-  background: var(--admin-control-bg);
-  border: 1px solid var(--admin-border);
+  background: var(--ui-surface-sunken);
+  border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   cursor: pointer;
   font-size: 12px;
   line-height: 1;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 4px 9px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease);
 }
 
 .link-tag small {
+  font-variant-numeric: tabular-nums;
   margin-left: 3px;
-  opacity: 0.75;
+  opacity: 0.78;
 }
 
 .link-tag:hover,
 .link-tag.active {
-  background: color-mix(in srgb, var(--admin-accent) 12%, transparent);
-  border-color: color-mix(in srgb, var(--admin-accent) 40%, transparent);
-  color: var(--admin-accent);
+  background: var(--ui-accent-soft);
+  border-color: color-mix(in srgb, var(--ui-accent) 28%, transparent);
+  color: var(--ui-accent);
 }
 
 .tag-filter-actions {
@@ -1541,8 +1543,8 @@ onBeforeUnmount(() => {
 }
 
 .folder-summary-table {
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-surface-radius, 8px);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
   min-width: 0;
   overflow-x: auto;
 }
@@ -1556,9 +1558,9 @@ onBeforeUnmount(() => {
 }
 
 .folder-summary-head {
-  background: var(--admin-surface-sunken);
-  border-bottom: 1px solid var(--admin-border);
-  color: var(--admin-text-muted);
+  background: var(--ui-surface-sunken);
+  border-bottom: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -1587,8 +1589,12 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
+.folder-summary-row > :nth-child(4) {
+  font-variant-numeric: tabular-nums;
+}
+
 .folder-summary-description {
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1614,7 +1620,7 @@ onBeforeUnmount(() => {
 }
 
 .folder-editor-field > span {
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   font-size: 11px;
   font-weight: 600;
 }
@@ -1622,12 +1628,12 @@ onBeforeUnmount(() => {
 .folder-editor-field input,
 .folder-editor-field select,
 .folder-editor-field textarea {
-  background: var(--admin-surface-elevated);
-  border: 1px solid var(--admin-border-strong);
-  border-radius: 8px;
-  color: var(--text);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text);
   font: inherit;
-  min-height: 38px;
+  min-height: var(--ui-control-h);
   min-width: 0;
   padding: 8px 12px;
   width: 100%;
@@ -2075,28 +2081,29 @@ onBeforeUnmount(() => {
 
 .add-list-row {
   align-items: center;
-  background: var(--admin-surface-sunken);
+  background: var(--ui-surface-sunken);
   border: 0;
-  border-top: 1px dashed var(--admin-border-strong);
+  border-top: 1px dashed var(--ui-border-strong);
   border-radius: 0 0 var(--ui-radius-md) var(--ui-radius-md);
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   cursor: pointer;
   display: flex;
   justify-content: center;
   min-height: 42px;
   transition:
     background-color var(--ui-dur-fast) var(--ui-ease),
+    border-color var(--ui-dur-fast) var(--ui-ease),
     color var(--ui-dur-fast) var(--ui-ease);
   width: 100%;
 }
 
 .add-list-row:hover {
-  background: var(--admin-surface);
-  color: var(--admin-accent);
+  background: color-mix(in srgb, var(--ui-accent-soft) 45%, var(--ui-surface));
+  color: var(--ui-accent);
 }
 
 .inline-create-link-row {
-  border-top: 1px solid var(--admin-border);
+  border-top: 1px solid var(--ui-border);
 }
 
 @media (max-width: 1280px) {
@@ -2119,7 +2126,7 @@ onBeforeUnmount(() => {
   }
 
   .add-list-row {
-    border: 1px dashed var(--admin-border-strong);
+    border: 1px dashed var(--ui-border-strong);
     border-radius: var(--ui-radius-sm);
     margin-top: 8px;
   }
@@ -2207,9 +2214,9 @@ onBeforeUnmount(() => {
   }
 
   .folder-summary-row {
-    background: var(--admin-surface);
-    border: 1px solid var(--admin-border);
-    border-radius: var(--admin-surface-radius, 8px);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
     display: grid;
     align-items: center;
     grid-template-columns: 32px minmax(0, 1fr) auto;
@@ -2234,7 +2241,7 @@ onBeforeUnmount(() => {
   }
 
   .folder-summary-row > :nth-child(4) {
-    color: var(--admin-muted, var(--ui-text-muted));
+    color: var(--ui-text-muted);
     font-size: 12px;
     grid-column: 2;
     grid-row: 2;
@@ -2265,7 +2272,7 @@ onBeforeUnmount(() => {
 
 .management-filter-group {
   align-items: flex-start;
-  border-bottom: 1px solid var(--admin-border);
+  border-bottom: 1px solid var(--ui-border);
   display: grid;
   gap: 12px;
   grid-template-columns: 54px minmax(0, 1fr);
@@ -2277,7 +2284,7 @@ onBeforeUnmount(() => {
 }
 
 .management-filter-label {
-  color: var(--admin-text-muted);
+  color: var(--ui-text-muted);
   font-size: 12px;
   font-weight: 600;
   line-height: 34px;
@@ -2306,12 +2313,12 @@ onBeforeUnmount(() => {
 
 .inline-link-input,
 .inline-link-select {
-  background: var(--admin-surface-elevated);
-  border: 1px solid var(--admin-border-strong);
-  border-radius: 7px;
-  color: var(--text);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text);
   font: inherit;
-  min-height: 34px;
+  min-height: var(--ui-icon-btn);
   min-width: 0;
   padding: 6px 9px;
   width: 100%;
