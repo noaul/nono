@@ -1631,11 +1631,32 @@ describe('NoNo Fastify app', () => {
     expect((await repo.listLinks(1)).map((link) => link.name)).toEqual(['Keep']);
   });
 
+  it('disables bookmark health checks by default until explicitly enabled in site settings', async () => {
+    await app.close();
+    const safeRequester = vi.fn(async (url: string) => ({ statusCode: 200, headers: {}, body: Buffer.alloc(0), finalUrl: url }));
+    app = await buildApp({ repo, sessionSecret, encryptionKey, safeRequester: safeRequester as any });
+    const cookie = await setupAdmin();
+    const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie }, payload: { name: 'Quality' } });
+    await repo.createLink({ folderId: folder.json().data.id, name: 'Docs', url: 'https://docs.example/', sortOrder: 10 });
+
+    const spacesRes = await app.inject({ method: 'GET', url: '/api/admin/spaces', headers: { cookie } });
+    expect(spacesRes.json().data.items[0].linkHealthCheckEnabled).toBe(false);
+
+    const blocked = await app.inject({ method: 'POST', url: '/api/admin/links/health-check', headers: { cookie }, payload: {} });
+    expect(blocked.statusCode).toBe(400);
+    expect(safeRequester).not.toHaveBeenCalled();
+
+    const scheduled = await runScheduledLinkHealthCheck({ repo, safeRequester, privateOutboundHosts: [] } as unknown as AppServices, 24 * 60 * 60 * 1000, new Date());
+    expect(scheduled).toEqual({ checked: 0, failed: 0 });
+    expect(safeRequester).not.toHaveBeenCalled();
+  });
+
   it('checks no links for an empty selection and checks all only when ids are omitted', async () => {
     await app.close();
     const safeRequester = vi.fn(async (url: string) => ({ statusCode: 200, headers: {}, body: Buffer.alloc(0), finalUrl: url }));
     app = await buildApp({ repo, sessionSecret, encryptionKey, safeRequester: safeRequester as any });
     const cookie = await setupAdmin();
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie }, payload: { name: 'Quality' } });
     await repo.createLink({ folderId: folder.json().data.id, name: 'Docs', url: 'https://docs.example/', sortOrder: 10 });
     const check = (payload: object) => app.inject({ method: 'POST', url: '/api/admin/links/health-check', headers: { cookie }, payload });
@@ -1660,6 +1681,7 @@ describe('NoNo Fastify app', () => {
     }));
     app = await buildApp({ repo, sessionSecret, encryptionKey, safeRequester: safeRequester as any });
     const cookie = await setupAdmin();
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie }, payload: { name: 'Quality' } });
     const folderId = folder.json().data.id;
     const ok = await app.inject({ method: 'POST', url: '/api/admin/links', headers: { cookie }, payload: { folderId, name: 'OK', url: 'https://ok.example/' } });
@@ -1696,6 +1718,7 @@ describe('NoNo Fastify app', () => {
     });
     app = await buildApp({ repo, sessionSecret, encryptionKey, safeRequester: safeRequester as any });
     const cookie = await setupAdmin();
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie }, payload: { name: 'Quality' } });
     const kept = await repo.createLink({ folderId: folder.json().data.id, name: 'Kept', url: 'https://kept.example/', icon: '', description: '', sortOrder: 20 });
     const gone = await repo.createLink({ folderId: folder.json().data.id, name: 'Gone', url: 'https://gone.example/', icon: '', description: '', sortOrder: 10 });
@@ -1711,6 +1734,7 @@ describe('NoNo Fastify app', () => {
     const first = await repo.createUser({ username: 'first', email: 'first@nono.test', displayName: 'First', passwordHash: 'unused', role: 'user' });
     const second = await repo.createUser({ username: 'second', email: 'second@nono.test', displayName: 'Second', passwordHash: 'unused', role: 'user' });
     for (const user of [first, second]) {
+      await repo.updateSite(user.id, { settings: { linkHealthCheck: { enabled: true } } });
       const folder = await repo.createFolder({ userId: user.id, parentId: null, name: 'Links', icon: '', description: '', sortOrder: 100 });
       await repo.createLink({ folderId: folder.id, name: user.username, url: `https://${user.username}.example/`, icon: '', description: '', sortOrder: 100 });
     }
@@ -1750,6 +1774,9 @@ describe('NoNo Fastify app', () => {
     const initialSpace = (await repo.getInitialSpace(owner.id))!;
     const secondSpace = await repo.createSpace(owner.id, { name: 'Work', slug: 'work' });
     const thirdSpace = await repo.createSpace(owner.id, { name: 'Research', slug: 'research' });
+    await repo.updateSite(owner.id, { settings: { linkHealthCheck: { enabled: true } } });
+    await repo.updateSpaceAppearance({ userId: owner.id, spaceId: secondSpace.id }, { settings: { linkHealthCheck: { enabled: true } } });
+    await repo.updateSpaceAppearance({ userId: owner.id, spaceId: thirdSpace.id }, { settings: { linkHealthCheck: { enabled: true } } });
 
     const folderA = await repo.createFolder({ userId: owner.id, spaceId: initialSpace.id, parentId: null, name: 'A', sortOrder: 10 });
     const linkA = await repo.createLink({ folderId: folderA.id, name: 'A-link', url: 'https://space-a.example/', sortOrder: 10 });
@@ -1802,6 +1829,7 @@ describe('NoNo Fastify app', () => {
     });
     const adminCookie = await setupAdmin();
     const reader = await setupUser(adminCookie);
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie: reader.cookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie: reader.cookie }, payload: { name: 'Reader' } });
     const link = await app.inject({
       method: 'POST',
@@ -1831,6 +1859,7 @@ describe('NoNo Fastify app', () => {
       privateOutboundHosts: ['bookmarks.lan'],
     });
     const adminCookie = await setupAdmin();
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie: adminCookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const token = (await repo.createToken(1, 'extension', null, ['bookmarks:read', 'bookmarks:write'])).token;
     const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie: adminCookie }, payload: { name: 'Private network' } });
     const link = await app.inject({
@@ -1861,6 +1890,8 @@ describe('NoNo Fastify app', () => {
     app = await buildApp({ repo, sessionSecret, encryptionKey, safeRequester: safeRequester as any });
     const adminCookie = await setupAdmin();
     const reader = await setupUser(adminCookie);
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie: adminCookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie: reader.cookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const adminFolder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie: adminCookie }, payload: { name: 'Admin' } });
     const readerFolder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie: reader.cookie }, payload: { name: 'Reader' } });
     const adminLink = await app.inject({
@@ -1969,6 +2000,7 @@ describe('NoNo Fastify app', () => {
       passwordHash: 'unused',
       role: 'admin',
     });
+    await repo.updateSite(user.id, { settings: { linkHealthCheck: { enabled: true } } });
     const folder = await repo.createFolder({ userId: user.id, parentId: null, name: 'Scheduled', icon: '', description: '', sortOrder: 100 });
     const due = await repo.createLink({ folderId: folder.id, name: 'Due', url: 'https://due.example/', icon: '', description: '', sortOrder: 100 });
     const fresh = await repo.createLink({ folderId: folder.id, name: 'Fresh', url: 'https://fresh.example/', icon: '', description: '', sortOrder: 90 });
@@ -1996,6 +2028,7 @@ describe('NoNo Fastify app', () => {
     const safeRequester = vi.fn(async (url: string) => ({ statusCode: 200, headers: {}, body: Buffer.alloc(0), finalUrl: url }));
     app = await buildApp({ repo, sessionSecret, encryptionKey, safeRequester: safeRequester as any });
     const cookie = await setupAdmin();
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const folder = await app.inject({ method: 'POST', url: '/api/admin/folders', headers: { cookie }, payload: { name: 'Local' } });
     const publicLink = await app.inject({ method: 'POST', url: '/api/admin/links', headers: { cookie }, payload: { folderId: folder.json().data.id, name: 'Public', url: 'https://public.example/' } });
     const privateLink = await app.inject({ method: 'POST', url: '/api/admin/links', headers: { cookie }, payload: { folderId: folder.json().data.id, name: 'Printer', url: 'http://192.168.223.1/' } });

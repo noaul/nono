@@ -5,6 +5,7 @@ import type { AuthUser } from '../types.js';
 import type { BackupService } from './backup.service.js';
 import type { BackupAutomationService, BackupAutomationSnapshot } from './backup-automation.service.js';
 import { shouldSkipLinkHealthCheck } from './link-health.service.js';
+import { isLinkHealthCheckEnabled } from '../utils/site-settings.js';
 
 export type NotificationSource = 'nodesk' | 'links' | 'backup';
 export type NotificationSeverity = 'info' | 'warning' | 'critical';
@@ -159,12 +160,29 @@ async function collectLinkNotifications(prisma: PrismaClient, userId: number, fa
       healthReason: true,
       healthFinalUrl: true,
       healthCheckedAt: true,
-      folder: { select: { name: true, spaceId: true } },
+      folder: { select: { name: true, spaceId: true, space: { select: { ordinal: true, appearance: true } } } },
     },
     orderBy: [{ healthCheckedAt: 'desc' }, { id: 'desc' }],
     take: 100,
   });
-  return links.filter((link) => link.healthStatus !== 'redirected' && !shouldSkipLinkHealthCheck(link.url)).map((link) => {
+  let primarySiteSettings: Record<string, unknown> | null | undefined;
+  const needsPrimarySite = links.some((link) => {
+    const space = (link.folder as { space?: { ordinal?: number; appearance?: unknown } }).space;
+    const appearanceSettings = asRecord(asRecord(space?.appearance)?.settings);
+    return space?.ordinal === 1 && !isLinkHealthCheckEnabled(appearanceSettings);
+  });
+  if (needsPrimarySite && typeof (prisma as { site?: { findUnique?: unknown } }).site?.findUnique === 'function') {
+    const site = await prisma.site.findUnique({ where: { userId }, select: { settings: true } });
+    primarySiteSettings = asRecord(site?.settings);
+  }
+  return links.filter((link) => {
+    if (link.healthStatus === 'redirected' || shouldSkipLinkHealthCheck(link.url)) return false;
+    const space = (link.folder as { space?: { ordinal?: number; appearance?: unknown } }).space;
+    if (!space) return true;
+    const appearanceSettings = asRecord(asRecord(space.appearance)?.settings);
+    const settings = space.ordinal === 1 ? (primarySiteSettings ?? appearanceSettings) : appearanceSettings;
+    return isLinkHealthCheckEnabled(settings);
+  }).map((link) => {
     const status = link.healthStatus || 'broken';
     const statusLabel = t(locale, status === 'timeout' ? 'linkTimeout' : status === 'invalid' ? 'linkInvalid' : 'linkBroken');
     const spaceId = typeof link.folder.spaceId === 'number' && link.folder.spaceId > 0 ? link.folder.spaceId : null;

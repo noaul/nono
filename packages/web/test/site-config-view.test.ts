@@ -117,6 +117,7 @@ describe('SiteConfigView site controls', () => {
     await flushPromises();
 
     expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(['基础信息', '外观设置', '搜索引擎', 'NoDesk联动']);
+    expect(wrapper.get<HTMLInputElement>('[data-testid="site-link-health-check"]').element.checked).toBe(false);
     expect(wrapper.get<HTMLElement>('#basics').element.style.display).toBe('');
     expect(wrapper.get<HTMLElement>('#appearance').element.style.display).toBe('none');
     expect(wrapper.get<HTMLElement>('#portal').element.style.display).toBe('none');

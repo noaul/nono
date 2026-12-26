@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppServices } from '../types.js';
 import { checkLinksHealth, shouldSkipLinkHealthCheck } from './link-health.service.js';
+import { spaceSite } from './space-site.service.js';
+import { isLinkHealthCheckEnabled } from '../utils/site-settings.js';
 import type { SpaceContext } from './space.service.js';
 
 interface SchedulerConfig {
@@ -57,6 +59,8 @@ export async function runScheduledLinkHealthCheck(
       let userFailed = false;
       for (const space of spaces) {
         try {
+          const site = await spaceSite(services.repo, space, user.username);
+          if (!isLinkHealthCheckEnabled(site.settings)) continue;
           checked += await checkSpaceLinks(services, user, { userId: user.id, spaceId: space.id }, staleBefore);
         } catch (error) {
           userFailed = true;

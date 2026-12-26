@@ -6,6 +6,8 @@ import { sendOk } from '../../plugins/responses.js';
 import { duplicateUrlKey, normalizeUrl } from '../../services/bookmark.service.js';
 import { shortenBookmarkName } from '../../services/bookmark-name.service.js';
 import { checkLinksHealth, shouldSkipLinkHealthCheck } from '../../services/link-health.service.js';
+import { spaceSite } from '../../services/space-site.service.js';
+import { isLinkHealthCheckEnabled } from '../../utils/site-settings.js';
 import { LINK_HEALTH_STATUSES, normalizeTags, type FolderRecord, type LinkRecord } from '../../services/repository.js';
 import { createSortOrder } from '../../utils/sort-order.js';
 import { setAuditContext } from '../../plugins/audit.js';
@@ -252,8 +254,12 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.post('/api/admin/links/health-check', async (request, reply) => {
     const user = await requireAuth(request, reply, services);
     if (!user) return;
-    const { id: spaceId } = await selectedSpace(request, services, user);
-    const context = { userId: user.id, spaceId };
+    const space = await selectedSpace(request, services, user);
+    const site = await spaceSite(services.repo, space, user.username);
+    if (!isLinkHealthCheckEnabled(site.settings)) {
+      throw Object.assign(new Error('Bookmark health check is disabled'), { statusCode: 400 });
+    }
+    const context = { userId: user.id, spaceId: space.id };
     // Only omission requests a full scan. An empty filtered selection must stay empty.
     const rawIds = (request.body as { ids?: unknown } | undefined)?.ids;
     const ids = rawIds === undefined ? undefined : uniqueNumericIds(rawIds);

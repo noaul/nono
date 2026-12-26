@@ -1,6 +1,8 @@
 import type { FolderRecord, LinkHealthStatus, LinkRecord, Repository } from './repository.js';
 import { isIP } from 'node:net';
 import { isPublicAddress, requestSafeResource } from '../utils/safe-fetch.js';
+import { isLinkHealthCheckEnabled } from '../utils/site-settings.js';
+import { spaceSite } from './space-site.service.js';
 
 export interface LinkHealthResult {
   id: number;
@@ -179,6 +181,8 @@ export async function listBrokenLinks(repo: Repository, userId: number) {
     let folders: FolderRecord[];
     let links: LinkRecord[];
     try {
+      const site = await spaceSite(repo, space, user.username);
+      if (!isLinkHealthCheckEnabled(site.settings)) continue;
       [folders, links] = await Promise.all([repo.listFolders(scope), repo.listLinks(scope)]);
     } catch (error) {
       if ((error as { statusCode?: number })?.statusCode === 404) continue;

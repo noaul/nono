@@ -13,6 +13,7 @@ import { getSearchEngineSettings, type SearchEngineSettings } from '@/utils/sear
 import { getSceneIntensity, getTheme, type PublicTheme } from '@/utils/themes';
 import { useHashTabs } from '@/composables/useHashTabs';
 import { useI18n } from '@/composables/useI18n';
+import { useSpacesStore } from '@/stores/spaces';
 
 const { t } = useI18n();
 
@@ -38,6 +39,7 @@ const form = reactive({
 const appearance = reactive<AppearanceSettings>({ ...appearanceDefaults });
 const theme = reactive({ id: '', accent: '', sceneIntensity: 100 });
 const appearancePresets = ref<SiteAppearancePreset[]>([]);
+const linkHealthCheckEnabled = ref(false);
 const portal = reactive({ ...portalDefaults });
 const searchEngines = reactive<SearchEngineSettings>({ defaultId: 'default', items: [] });
 const message = ref('');
@@ -124,6 +126,8 @@ onMounted(async () => {
     const site = await apiRequest<Site>('/api/admin/site');
     Object.assign(form, site, { settings: { ...(site.settings || {}) } });
     hydrateAppearance(site);
+    const savedHealthCheck = (site.settings as { linkHealthCheck?: { enabled?: unknown } } | null)?.linkHealthCheck;
+    linkHealthCheckEnabled.value = savedHealthCheck?.enabled === true;
     Object.assign(portal, getPortalSettings(site.settings, import.meta.env.VITE_NODESK_URL));
     const savedSearchEngines = getSearchEngineSettings(site.settings, site.searchUrlTemplate);
     searchEngines.defaultId = savedSearchEngines.defaultId;
@@ -156,6 +160,7 @@ async function save(successMessage = t('site.saved')) {
         appearance: { ...appearance },
         theme: { ...theme },
         appearancePresets: appearancePresets.value,
+        linkHealthCheck: { enabled: linkHealthCheckEnabled.value },
         portal: { ...portal },
         searchEngines: {
           defaultId: searchEngines.defaultId,
@@ -170,6 +175,13 @@ async function save(successMessage = t('site.saved')) {
     };
     const site = await apiRequest<Site>('/api/admin/site', { method: 'PUT', body: jsonBody(payload) });
     Object.assign(form, site, { settings: { ...payload.settings, ...(site.settings || {}) } });
+    try {
+      const spacesStore = useSpacesStore();
+      if (spacesStore.activeSpace) spacesStore.activeSpace.linkHealthCheckEnabled = linkHealthCheckEnabled.value;
+    } catch {
+      // Pinia may not be installed in isolated unit tests.
+    }
+    window.dispatchEvent(new CustomEvent('nono:notifications-changed'));
     message.value = successMessage;
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('common.saveFailed');
@@ -244,6 +256,13 @@ function setDefaultSearchEngine(id: string) {
           <label class="switch-row wide">
             <input v-model="form.localSearchFirst" type="checkbox" />
             <span><strong>{{ t('site.localFirst') }}</strong></span>
+          </label>
+          <label class="switch-row wide">
+            <input v-model="linkHealthCheckEnabled" data-testid="site-link-health-check" type="checkbox" />
+            <span>
+              <strong>{{ t('site.linkHealthCheck') }}</strong>
+              <small>{{ t('site.linkHealthCheckHint') }}</small>
+            </span>
           </label>
         </div>
       </section>

@@ -170,16 +170,28 @@ function buildBookmarkAttentionCard(): AttentionCard {
     id: 'bookmarks', title: t('dashboard.cardBookmarksTitle'), to: '/dashboard/links#bookmark-tools',
     external: false, icon: Link2, cta: t('dashboard.cardBookmarksCtaManage'),
   };
+  const overviewLinksBlock = auth.isPlatformOwner && overviewState.value === 'ready'
+    ? readOverviewBlock(overview.value?.links)
+    : null;
+  const healthDisabled = spaces.activeSpace?.linkHealthCheckEnabled === false
+    || (overviewLinksBlock?.state === 'ok' && overviewLinksBlock.data.healthCheckEnabled === false);
+  if (healthDisabled) {
+    return {
+      ...target,
+      badge: t('dashboard.cardBookmarksDisabledBadge'),
+      detail: t('dashboard.cardBookmarksDisabledDetail'),
+      tone: 'muted',
+      status: 'ready',
+      actionable: false,
+    };
+  }
   let stats = linksState.value === 'ready' ? bookmarkHealthStats.value : null;
-  if (!stats && auth.isPlatformOwner && overviewState.value === 'ready') {
-    const block = readOverviewBlock(overview.value?.links);
-    if (block.state === 'ok') {
-      stats = {
-        total: positiveInt(block.data.total),
-        unchecked: positiveInt(block.data.unchecked),
-        issues: positiveInt(block.data.broken),
-      };
-    }
+  if (!stats && overviewLinksBlock?.state === 'ok') {
+    stats = {
+      total: positiveInt(overviewLinksBlock.data.total),
+      unchecked: positiveInt(overviewLinksBlock.data.unchecked),
+      issues: positiveInt(overviewLinksBlock.data.broken),
+    };
   }
   if (!stats) return pendingCard(target, linksState.value === 'loading' || overviewState.value === 'loading');
   const { total, issues, unchecked } = stats;

@@ -15,6 +15,7 @@ import type { BulkLinkResult, DuplicateLinkGroup, Folder, FolderVisibility, Link
 import { useConfirm } from '@/composables/useConfirm';
 import { notifyError, notifyInfo, notifySuccess } from '@/composables/useToasts';
 import { useI18n } from '@/composables/useI18n';
+import { useSpacesStore } from '@/stores/spaces';
 import { formatShanghaiDateTime } from '@/utils/dateTime';
 import { sharedBookmarkDraft } from '@/utils/sharedBookmark';
 import { useRoute, useRouter } from 'vue-router';
@@ -24,6 +25,16 @@ const { t } = useI18n();
 const confirmApi = useConfirm();
 const route = useRoute();
 const router = useRouter();
+const spacesStore = computed(() => {
+  try { return useSpacesStore(); } catch { return null; }
+});
+const spaceHealthSettingKnown = computed(() => (
+  Boolean(spacesStore.value?.activeSpace && typeof spacesStore.value.activeSpace.linkHealthCheckEnabled === 'boolean')
+));
+const spaceHealthCheckEnabled = computed(() => (
+  !spaceHealthSettingKnown.value || spacesStore.value?.activeSpace?.linkHealthCheckEnabled === true
+));
+const isTogglingSpaceHealth = ref(false);
 const folders = ref<Folder[]>([]);
 const links = ref<Link[]>([]);
 const selectedCategoryId = ref<number>(0);
@@ -787,9 +798,29 @@ const checkableIds = computed(() => filteredLinks.value
   .filter(link => link.healthCheckEnabled !== false && (!selectedCount.value || selectedLinkIds.value.has(link.id)))
   .map(link => link.id));
 
+async function toggleSpaceHealthCheck() {
+  if (!spacesStore.value?.activeSpace || isTogglingSpaceHealth.value) return;
+  const next = !spaceHealthCheckEnabled.value;
+  isTogglingSpaceHealth.value = true;
+  try {
+    await apiRequest('/api/admin/site', {
+      method: 'PUT',
+      body: jsonBody({ settings: { linkHealthCheck: { enabled: next } } }),
+    });
+    spacesStore.value.activeSpace.linkHealthCheckEnabled = next;
+    if (!next) selectedHealth.value = '';
+    window.dispatchEvent(new CustomEvent('nono:notifications-changed'));
+    notifySuccess(t(next ? 'links.healthCheckEnabledToast' : 'links.healthCheckDisabledToast'));
+  } catch (event) {
+    notifyError(event instanceof Error ? event.message : t('common.saveFailed'));
+  } finally {
+    isTogglingSpaceHealth.value = false;
+  }
+}
+
 async function checkLinkHealth() {
   const ids = checkableIds.value;
-  if (!ids.length || isCheckingHealth.value) return;
+  if (!spaceHealthCheckEnabled.value || !ids.length || isCheckingHealth.value) return;
 
   isCheckingHealth.value = true;
   try {
@@ -1166,7 +1197,23 @@ onBeforeUnmount(() => {
               />
             </div>
             <div class="health-filter-controls">
+              <label
+                v-if="spaceHealthSettingKnown && !sortMode"
+                class="health-switch-pill"
+                :class="{ 'is-enabled': spaceHealthCheckEnabled }"
+                :title="t('site.linkHealthCheckHint')"
+              >
+                <input
+                  type="checkbox"
+                  data-testid="toggle-space-health-check"
+                  :checked="spaceHealthCheckEnabled"
+                  :disabled="isTogglingSpaceHealth"
+                  @change="toggleSpaceHealthCheck"
+                />
+                <span>{{ t('links.healthCheckToggle') }}</span>
+              </label>
               <select
+                v-if="spaceHealthCheckEnabled"
                 v-model="selectedHealth"
                 class="health-filter-select"
                 :class="{ 'is-active': Boolean(selectedHealth) && !sortMode }"
@@ -1213,7 +1260,7 @@ onBeforeUnmount(() => {
               <button class="button secondary compact" data-testid="select-all-links" type="button" :disabled="!filteredLinks.length || isBulkWorking" @click="toggleAllFilteredLinks">
                 {{ allFilteredSelected ? t('links.deselectAll') : t('links.selectAllCurrent') }}
               </button>
-              <button class="button secondary compact" data-testid="check-link-health" type="button" :disabled="isCheckingHealth || !checkableIds.length" @click="checkLinkHealth">
+              <button v-if="spaceHealthCheckEnabled" class="button secondary compact" data-testid="check-link-health" type="button" :disabled="isCheckingHealth || !checkableIds.length" @click="checkLinkHealth">
                 <Activity :size="15" aria-hidden="true" /> {{ isCheckingHealth ? t('links.checking') : t('links.healthCheck') }}
                 <span v-if="selectedCount && !isCheckingHealth" class="button-count">{{ checkableIds.length }}</span>
               </button>
@@ -1225,7 +1272,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <LinkDuplicatePanel :groups="duplicateGroups" :folder-name="folderName" />
-        <div class="admin-table bookmark-table mobile-card-table" :class="{ 'is-sorting': sortMode }">
+        <div class="admin-table bookmark-table mobile-card-table" :class="{ 'is-sorting': sortMode, 'health-disabled': !spaceHealthCheckEnabled }">
           <div class="admin-table-head">
             <span>{{ t('links.select') }}</span>
             <span></span>
@@ -1233,7 +1280,7 @@ onBeforeUnmount(() => {
             <span>{{ t('links.url') }}</span>
             <span>{{ t('links.folder') }}</span>
             <span>NoTab</span>
-            <span>{{ t('links.status') }}</span>
+            <span v-if="spaceHealthCheckEnabled">{{ t('links.status') }}</span>
             <span class="col-right">{{ t('links.actions') }}</span>
           </div>
           <SortableList :disabled="!sortMode" :aria-label="t('links.sortAria')" @reorder="reorderDraft">
@@ -1311,6 +1358,7 @@ onBeforeUnmount(() => {
                 <template v-else>{{ categoryName(link.folderId) }}</template>
               </span>
               <span
+                v-if="spaceHealthCheckEnabled"
                 class="link-health-cell"
                 :class="`status-${healthStatus(link)}`"
                 :data-label="t('links.status')"
@@ -1337,7 +1385,7 @@ onBeforeUnmount(() => {
                     <button class="icon-button secondary" :data-testid="`edit-link-${link.id}`" :title="t('links.editInline')" @click="startInlineEdit(link)"><Pencil :size="16" /></button>
                     <a class="icon-button success" :href="link.url" :title="t('links.open')" target="_blank" rel="noreferrer"><Eye :size="16" /></a>
                     <button
-                      v-if="!link.healthCheckUnavailable && (link.healthCheckEnabled === false || matchesHealthFilter(link, 'issues'))"
+                      v-if="spaceHealthCheckEnabled && !link.healthCheckUnavailable && (link.healthCheckEnabled === false || matchesHealthFilter(link, 'issues'))"
                       class="text-button health-toggle"
                       type="button"
                       :data-testid="`toggle-health-${link.id}`"
@@ -1385,7 +1433,7 @@ onBeforeUnmount(() => {
                 <option v-for="category in categoryFolders" :key="category.id" :value="category.id">{{ category.name }}</option>
               </select>
             </span>
-            <span class="link-health-cell status-unchecked" :data-label="t('links.status')"><span class="link-health-value"><i aria-hidden="true"></i>{{ t('links.unchecked') }}</span></span>
+            <span v-if="spaceHealthCheckEnabled" class="link-health-cell status-unchecked" :data-label="t('links.status')"><span class="link-health-value"><i aria-hidden="true"></i>{{ t('links.unchecked') }}</span></span>
             <span class="row-actions" :data-label="t('links.actions')">
               <button class="icon-button success" data-testid="save-new-link" type="button" :title="t('links.saveLink')" :disabled="isSaving || !form.name.trim() || !form.url.trim() || !form.folderId" @click="save"><Save :size="16" /></button>
               <button class="icon-button secondary" type="button" :title="t('common.cancel')" @click="reset"><X :size="16" /></button>
@@ -1896,6 +1944,51 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+}
+
+.health-switch-pill {
+  align-items: center;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12.5px;
+  font-weight: 500;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.health-switch-pill:hover {
+  background: var(--ui-nav-hover);
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text);
+}
+
+.health-switch-pill.is-enabled {
+  background: var(--ui-accent-soft);
+  border-color: color-mix(in srgb, var(--ui-accent) 32%, transparent);
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+.health-switch-pill input {
+  accent-color: var(--ui-accent);
+  cursor: pointer;
+  height: 15px;
+  margin: 0;
+  width: 15px;
+}
+
+.bookmark-table.health-disabled .admin-table-head,
+.bookmark-table.health-disabled .admin-table-row {
+  grid-template-columns: 44px 40px minmax(140px, 0.9fr) minmax(220px, 1.5fr) 136px 120px 180px;
+  min-width: 880px;
 }
 
 .health-filter-select {

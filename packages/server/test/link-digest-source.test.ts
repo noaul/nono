@@ -13,6 +13,10 @@ describe('broken links for the weekly digest', () => {
     await make('newer', { healthStatus: 'timeout', healthCheckedAt: new Date('2026-10-03') });
     await make('muted', { healthStatus: 'broken', healthCheckEnabled: false, healthCheckedAt: new Date('2026-10-03') });
 
+    // Off by default until explicitly enabled in site settings.
+    expect(await listBrokenLinks(repo, user.id)).toEqual([]);
+
+    await repo.updateSite(user.id, { settings: { linkHealthCheck: { enabled: true } } });
     expect(await listBrokenLinks(repo, user.id)).toEqual([
       { name: 'newer', url: 'https://newer.example/', status: '检测超时', statusCode: null, folderName: 'Reading', spaceName: 'U' },
       { name: 'older', url: 'https://older.example/', status: '访问异常', statusCode: 404, folderName: 'Reading', spaceName: 'U' },
@@ -31,6 +35,8 @@ describe('broken links for the weekly digest', () => {
     });
     const initial = (await repo.getInitialSpace(user.id))!;
     const work = await repo.createSpace(user.id, { name: 'Work', slug: 'work' });
+    await repo.updateSite(user.id, { settings: { linkHealthCheck: { enabled: true } } });
+    await repo.updateSpaceAppearance({ userId: user.id, spaceId: work.id }, { settings: { linkHealthCheck: { enabled: true } } });
     const folderA = await repo.createFolder({ userId: user.id, spaceId: initial.id, name: 'Home', sortOrder: 0 });
     const folderB = await repo.createFolder({ userId: user.id, spaceId: work.id, name: 'Docs', sortOrder: 0 });
     await repo.createLink({ folderId: folderA.id, name: 'Broken A', url: 'https://a.example/', sortOrder: 0, healthStatus: 'broken', healthStatusCode: 404, healthCheckedAt: new Date('2026-10-01') });

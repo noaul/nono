@@ -192,6 +192,15 @@ const i18nSettingsSchema = z.object({
   defaultLocale: z.enum(['zh', 'en']).default('zh'),
 }).passthrough();
 
+const linkHealthCheckSchema = z.object({
+  enabled: z.boolean().default(false),
+}).passthrough();
+
+export function isLinkHealthCheckEnabled(settings?: Record<string, unknown> | null): boolean {
+  const value = settings?.linkHealthCheck;
+  return Boolean(isRecord(value) && value.enabled === true);
+}
+
 const nodeskWorkbenchSchema = z.object({
   quickEntriesVisible: z.boolean().default(true),
 });
@@ -226,6 +235,7 @@ export function normalizeSiteSettings(input: unknown): Record<string, unknown> {
   if ('navigationEntries' in settings) settings.navigationEntries = navigationEntriesSchema.parse(settings.navigationEntries);
   if ('searchEngines' in settings) settings.searchEngines = searchEngineSettingsSchema.parse(settings.searchEngines);
   if ('i18n' in settings) settings.i18n = i18nSettingsSchema.parse(settings.i18n);
+  if ('linkHealthCheck' in settings) settings.linkHealthCheck = linkHealthCheckSchema.parse(settings.linkHealthCheck);
   if ('nodeskWorkbench' in settings) settings.nodeskWorkbench = nodeskWorkbenchSchema.parse(settings.nodeskWorkbench);
   if ('nodeskPlanner' in settings) settings.nodeskPlanner = nodeskPlannerSchema.parse(settings.nodeskPlanner);
   return settings;

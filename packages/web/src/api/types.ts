@@ -87,6 +87,7 @@ export interface Space {
   isHome: boolean;
   archived: boolean;
   archivedAt?: string | null;
+  linkHealthCheckEnabled?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

@@ -33,11 +33,22 @@ describe('GET /api/admin/overview', () => {
     await repo.createLink({ folderId: folder.id, name: 'Fine', url: 'https://ok.test/', sortOrder: 3, healthStatus: 'ok' } as any);
 
     await repo.createLink({ folderId: folder.id, name: 'New', url: 'https://new.test/', sortOrder: 4, healthStatus: null } as any);
+    const defaultOff = await app.inject({ method: 'GET', url: '/api/admin/overview', headers: { cookie } });
+    expect(defaultOff.statusCode).toBe(200);
+    expect(defaultOff.json().data.links).toEqual({
+      state: 'ok',
+      data: { total: 4, healthCheckEnabled: false, unchecked: 0, broken: 0, examples: [] },
+    });
+
+    await app.inject({ method: 'PUT', url: '/api/admin/site', headers: { cookie }, payload: { settings: { linkHealthCheck: { enabled: true } } } });
     const response = await app.inject({ method: 'GET', url: '/api/admin/overview', headers: { cookie } });
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
     expect(data.notifications).toEqual({ state: 'ok', data: { unread: 7, urgent: 2 } });
-    expect(data.links).toEqual({ state: 'ok', data: { total: 4, unchecked: 1, broken: 1, examples: [{ id: expect.any(Number), name: 'Dead', url: 'https://dead.test/' }] } });
+    expect(data.links).toEqual({
+      state: 'ok',
+      data: { total: 4, healthCheckEnabled: true, unchecked: 1, broken: 1, examples: [{ id: expect.any(Number), name: 'Dead', url: 'https://dead.test/' }] },
+    });
     expect(data.backup).toMatchObject({ state: 'ok', data: { enabled: true, lastSuccessAt: '2026-10-01T03:00:00.000Z' } });
     expect(data).not.toHaveProperty('nomoney');
     expect(data).not.toHaveProperty('nostar');

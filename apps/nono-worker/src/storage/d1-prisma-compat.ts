@@ -223,10 +223,12 @@ export function createD1PrismaCompat(getDb: () => D1Database): PrismaClient {
         const rows = await db()
           .prepare(
             `SELECT l.id, l.name, l.url, l.health_status, l.health_status_code, l.health_reason,
-                    l.health_final_url, l.health_checked_at, f.name AS folder_name, f.space_id AS folder_space_id
+                    l.health_final_url, l.health_checked_at, f.name AS folder_name, f.space_id AS folder_space_id,
+                    s.ordinal AS space_ordinal, s.appearance_json AS space_appearance, st.settings_json AS site_settings
                FROM links l
                JOIN folders f ON f.id = l.folder_id
                JOIN spaces s ON s.id = f.space_id
+               LEFT JOIN sites st ON st.user_id = s.user_id AND s.ordinal = 1
               WHERE f.user_id = ? AND s.archived_at IS NULL
                 AND l.health_check_enabled = 1
                 AND l.health_status IN (${placeholders})
@@ -235,17 +237,30 @@ export function createD1PrismaCompat(getDb: () => D1Database): PrismaClient {
           )
           .bind(userId, ...statuses, args.take ?? 100)
           .all<Record<string, unknown>>();
-        return (rows.results ?? []).map((row) => ({
-          id: Number(row.id),
-          name: String(row.name),
-          url: String(row.url),
-          healthStatus: row.health_status ? String(row.health_status) : null,
-          healthStatusCode: row.health_status_code != null ? Number(row.health_status_code) : null,
-          healthReason: row.health_reason ? String(row.health_reason) : null,
-          healthFinalUrl: row.health_final_url ? String(row.health_final_url) : null,
-          healthCheckedAt: toDate(row.health_checked_at as string | null),
-          folder: { name: String(row.folder_name), spaceId: Number(row.folder_space_id) },
-        }));
+        return (rows.results ?? []).map((row) => {
+          const ordinal = Number(row.space_ordinal ?? 0);
+          let parsedAppearance: Record<string, unknown> = {};
+          if (ordinal === 1 && typeof row.site_settings === 'string' && row.site_settings) {
+            try { parsedAppearance = { settings: JSON.parse(row.site_settings) }; } catch { parsedAppearance = {}; }
+          } else if (typeof row.space_appearance === 'string' && row.space_appearance) {
+            try { parsedAppearance = JSON.parse(row.space_appearance) as Record<string, unknown>; } catch { parsedAppearance = {}; }
+          }
+          return {
+            id: Number(row.id),
+            name: String(row.name),
+            url: String(row.url),
+            healthStatus: row.health_status ? String(row.health_status) : null,
+            healthStatusCode: row.health_status_code != null ? Number(row.health_status_code) : null,
+            healthReason: row.health_reason ? String(row.health_reason) : null,
+            healthFinalUrl: row.health_final_url ? String(row.health_final_url) : null,
+            healthCheckedAt: toDate(row.health_checked_at as string | null),
+            folder: {
+              name: String(row.folder_name),
+              spaceId: Number(row.folder_space_id),
+              space: { ordinal, appearance: parsedAppearance },
+            },
+          };
+        });
       },
     },
 

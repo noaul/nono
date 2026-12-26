@@ -41,6 +41,7 @@ import { createNotificationDispatcher } from '../../../packages/server/src/servi
 import { createMobileDeviceService } from '../../../packages/server/src/services/mobile-devices.service.js';
 import { createMobilePushOutbox } from '../../../packages/server/src/services/mobile-push-outbox.service.js';
 import { checkLinksHealth, listBrokenLinks } from '../../../packages/server/src/services/link-health.service.js';
+import { isLinkHealthCheckEnabled } from '../../../packages/server/src/utils/site-settings.js';
 import { BookmarkToolError } from '../../../packages/server/src/services/mcp/bookmark-access.js';
 import type { AppServices, ReadinessChecks } from '../../../packages/server/src/types.js';
 import { WebRouter } from './runtime/web-router.js';
@@ -593,22 +594,38 @@ async function runScheduledMaintenance(env: Env) {
     await services.repo.deleteAuditLogsBefore(new Date(now.getTime() - auditConfig.retentionDays * 24 * 60 * 60 * 1000));
 
     // 3. Batched link health checks (up to 15 stalest links per Cron tick to respect Worker subrequest limits).
+    // Only spaces that explicitly enabled linkHealthCheck participate (off by default).
     const staleCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
     const staleRows = await env.DB
       .prepare(
-        `SELECT l.id, l.user_id, l.space_id, l.folder_id, l.name, l.url, l.sort_order, l.health_check_enabled, l.created_at, l.updated_at
+        `SELECT l.id, l.user_id, l.space_id, l.folder_id, l.name, l.url, l.sort_order, l.health_check_enabled, l.created_at, l.updated_at,
+                s.ordinal AS space_ordinal, s.appearance_json AS space_appearance, st.settings_json AS site_settings
            FROM links l
            JOIN spaces s ON s.id = l.space_id AND s.user_id = l.user_id
+           LEFT JOIN sites st ON st.user_id = s.user_id AND s.ordinal = 1
           WHERE l.health_check_enabled = 1 AND s.archived_at IS NULL
             AND (l.health_checked_at IS NULL OR l.health_checked_at < ?)
           ORDER BY COALESCE(l.health_checked_at, '') ASC, l.id ASC
-          LIMIT 15`,
+          LIMIT 40`,
       )
       .bind(staleCutoff)
       .all<Record<string, unknown>>();
 
     const bySpace = new Map<string, { userId: number; spaceId: number; links: Array<Parameters<typeof checkLinksHealth>[0][number]> }>();
+    let scheduledLinksCount = 0;
     for (const row of staleRows.results ?? []) {
+      if (scheduledLinksCount >= 15) break;
+      const ordinal = Number(row.space_ordinal ?? 0);
+      let parsedSettings: Record<string, unknown> = {};
+      if (ordinal === 1 && typeof row.site_settings === 'string' && row.site_settings) {
+        try { parsedSettings = JSON.parse(row.site_settings) as Record<string, unknown>; } catch { parsedSettings = {}; }
+      } else if (typeof row.space_appearance === 'string' && row.space_appearance) {
+        try {
+          const parsedAppearance = JSON.parse(row.space_appearance) as { settings?: Record<string, unknown> };
+          parsedSettings = parsedAppearance?.settings && typeof parsedAppearance.settings === 'object' ? parsedAppearance.settings : {};
+        } catch { parsedSettings = {}; }
+      }
+      if (!isLinkHealthCheckEnabled(parsedSettings)) continue;
       const key = `${row.user_id}:${row.space_id}`;
       const bucket = bySpace.get(key) ?? { userId: Number(row.user_id), spaceId: Number(row.space_id), links: [] };
       bucket.links.push({
@@ -622,6 +639,7 @@ async function runScheduledMaintenance(env: Env) {
         updatedAt: new Date(String(row.updated_at)),
       });
       bySpace.set(key, bucket);
+      scheduledLinksCount += 1;
     }
     for (const batch of bySpace.values()) {
       const checked = await checkLinksHealth(batch.links, workerRequestSafeResource, { concurrency: 3 });

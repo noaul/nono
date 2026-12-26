@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { hasLinkIssue } from '../../services/repository.js';
+import { spaceSite } from '../../services/space-site.service.js';
+import { isLinkHealthCheckEnabled } from '../../utils/site-settings.js';
 import type { AppServices } from '../../types.js';
 import { requireAdminSession, selectedSpace } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
@@ -25,10 +27,17 @@ export async function overviewRoutes(app: FastifyInstance, services: AppServices
         return { unread: feed.unreadCount, urgent: feed.urgentUnreadCount };
       }),
       block(async () => {
-        const all = await services.repo.listLinks({ userId: user.id, spaceId: space.id });
+        const [all, site] = await Promise.all([
+          services.repo.listLinks({ userId: user.id, spaceId: space.id }),
+          spaceSite(services.repo, space, user.username),
+        ]);
+        const healthCheckEnabled = isLinkHealthCheckEnabled(site.settings);
+        if (!healthCheckEnabled) {
+          return { total: all.length, healthCheckEnabled: false, unchecked: 0, broken: 0, examples: [] };
+        }
         const broken = all.filter(hasLinkIssue);
         const unchecked = all.filter((link) => link.healthCheckEnabled !== false && link.healthStatus == null).length;
-        return { total: all.length, unchecked, broken: broken.length, examples: broken.slice(0, 3).map((link) => ({ id: link.id, name: link.name, url: link.url })) };
+        return { total: all.length, healthCheckEnabled: true, unchecked, broken: broken.length, examples: broken.slice(0, 3).map((link) => ({ id: link.id, name: link.name, url: link.url })) };
       }),
       block(async () => {
         const automation = await services.backupAutomationService.get();
