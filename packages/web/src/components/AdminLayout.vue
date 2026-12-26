@@ -65,14 +65,22 @@ type NavItem = {
   icon: Component;
   permission?: PlatformPermission;
   ownerOnly?: boolean;
+  matches?: string[];
+  children?: NavItem[];
+  sectionLabelKey?: MessageKey;
 };
 type NavSection = { labelKey: MessageKey; items: NavItem[] };
 
-const navSections: NavSection[] = [
+const railPrimaryItems: NavItem[] = [
+  { to: '/admin', labelKey: 'platform.navOverview', titleKey: 'platform.titleOverview', icon: LayoutDashboard },
   {
-    labelKey: 'platform.sectionDirectory',
-    items: [
-      { to: '/admin', labelKey: 'platform.navOverview', titleKey: 'platform.titleOverview', icon: LayoutDashboard },
+    to: '/admin/users',
+    labelKey: 'platform.navUsers',
+    titleKey: 'platform.titleUsers',
+    icon: Users,
+    permission: 'users:read',
+    matches: ['/admin/users', '/admin/groups', '/admin/plans', '/admin/attributes'],
+    children: [
       { to: '/admin/users', labelKey: 'platform.navUsers', titleKey: 'platform.titleUsers', icon: Users, permission: 'users:read' },
       { to: '/admin/groups', labelKey: 'platform.navGroups', titleKey: 'platform.titleGroups', icon: UsersRound, permission: 'users:read' },
       { to: '/admin/plans', labelKey: 'platform.navPlans', titleKey: 'platform.titlePlans', icon: Crown, permission: 'users:read' },
@@ -80,22 +88,33 @@ const navSections: NavSection[] = [
     ],
   },
   {
+    to: '/admin/permissions',
+    labelKey: 'platform.navPermissions',
+    titleKey: 'platform.titlePermissions',
+    icon: ShieldCheck,
+    permission: 'users:read',
+    children: [{ to: '/admin/permissions', labelKey: 'platform.navPermissions', titleKey: 'platform.titlePermissions', icon: ShieldCheck, permission: 'users:read' }],
+  },
+  {
+    to: '/admin/registration',
     labelKey: 'platform.sectionGovernance',
-    items: [
-      { to: '/admin/permissions', labelKey: 'platform.navPermissions', titleKey: 'platform.titlePermissions', icon: ShieldCheck, permission: 'users:read' },
+    titleKey: 'platform.titleRegistration',
+    icon: SlidersHorizontal,
+    ownerOnly: true,
+    matches: ['/admin/registration', '/admin/login'],
+    children: [
       { to: '/admin/registration', labelKey: 'platform.navRegistration', titleKey: 'platform.titleRegistration', icon: UserPlus, ownerOnly: true },
       { to: '/admin/login', labelKey: 'platform.navLoginPolicy', titleKey: 'platform.titleLoginPolicy', icon: KeyRound, ownerOnly: true },
-      { to: '/admin/audit', labelKey: 'admin.navAudit', titleKey: 'admin.titleAudit', icon: ScrollText, permission: 'audit:read' },
     ],
   },
-];
-
-const railPrimaryItems: NavItem[] = [
-  { to: '/admin', labelKey: 'platform.navOverview', titleKey: 'platform.titleOverview', icon: LayoutDashboard },
-  { to: '/admin/users', labelKey: 'platform.navUsers', titleKey: 'platform.titleUsers', icon: Users, permission: 'users:read' },
-  { to: '/admin/groups', labelKey: 'platform.navGroups', titleKey: 'platform.titleGroups', icon: UsersRound, permission: 'users:read' },
-  { to: '/admin/permissions', labelKey: 'platform.navPermissions', titleKey: 'platform.titlePermissions', icon: ShieldCheck, permission: 'users:read' },
-  { to: '/admin/audit', labelKey: 'admin.navAudit', titleKey: 'admin.titleAudit', icon: ScrollText, permission: 'audit:read' },
+  {
+    to: '/admin/audit',
+    labelKey: 'admin.navAudit',
+    titleKey: 'admin.titleAudit',
+    icon: ScrollText,
+    permission: 'audit:read',
+    children: [{ to: '/admin/audit', labelKey: 'admin.navAudit', titleKey: 'admin.titleAudit', icon: ScrollText, permission: 'audit:read' }],
+  },
 ];
 
 function isVisibleItem(entry: NavItem) {
@@ -104,16 +123,21 @@ function isVisibleItem(entry: NavItem) {
   return true;
 }
 
-const visibleNavSections = computed(() =>
-  navSections
-    .map((section) => ({ ...section, items: section.items.filter(isVisibleItem) }))
-    .filter((section) => section.items.length),
-);
 const visibleRailItems = computed(() => railPrimaryItems.filter(isVisibleItem));
+const activeRailItem = computed(() => {
+  const path = route?.path;
+  return (path && visibleRailItems.value.find((item) => item.to === path || item.matches?.includes(path)))
+    || visibleRailItems.value.find((item) => item.children?.length)
+    || visibleRailItems.value[0];
+});
+const visibleNavSections = computed<NavSection[]>(() => {
+  const children = activeRailItem.value?.children?.filter(isVisibleItem) || [];
+  return children.length ? [{ labelKey: activeRailItem.value.labelKey, items: children }] : [];
+});
 const flatNavItems = computed(() => visibleNavSections.value.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
 const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'platform.titleOverview');
 const pageTitle = computed(() => props.title || t(routeTitleKey.value));
-const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.titleKey === routeTitleKey.value) || flatNavItems.value[0]);
+const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.titleKey === routeTitleKey.value) || activeRailItem.value || flatNavItems.value[0]);
 const operatorName = computed(() => auth.user?.displayName || auth.user?.username || 'NoNo Admin');
 const operatorRole = computed(() => t(auth.isOwner ? 'admin.roleOwner' : 'admin.roleAdmin'));
 const operatorInitial = computed(() => operatorName.value.trim().charAt(0).toUpperCase() || 'N');
@@ -265,7 +289,7 @@ async function logout() {
           v-for="item in visibleRailItems"
           :key="item.to"
           class="rail-item"
-          :class="{ 'is-active': route?.path === item.to }"
+          :class="{ 'is-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
           :to="item.to"
           :title="t(item.labelKey)"
         >
@@ -348,7 +372,7 @@ async function logout() {
               v-for="item in section.items"
               :key="item.to"
               class="nav-button nav-button-plain"
-              :class="{ 'router-link-active': route?.path === item.to }"
+              :class="{ 'router-link-active': route?.path === item.to || item.matches?.includes(route?.path || '') }"
               :to="item.to"
               active-class="nav-route-match"
               exact-active-class="nav-route-exact"

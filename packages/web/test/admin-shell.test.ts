@@ -68,7 +68,8 @@ describe('admin shell', () => {
       expect(wrapper.find('.workbench-sidebar').exists()).toBe(true);
       expect(wrapper.find('.workbench-topbar').exists()).toBe(true);
       expect(wrapper.find('.workbench-stage').exists()).toBe(true);
-      expect(wrapper.findAll('.nav-section')).toHaveLength(2);
+      expect(wrapper.find('.rail-scroll').findAll('.rail-item').length).toBeGreaterThan(0);
+      expect(wrapper.findAll('.nav-section').length).toBeLessThanOrEqual(1);
       expect(wrapper.find('.operator-card').exists()).toBe(true);
     }
   });

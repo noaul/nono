@@ -78,7 +78,7 @@ describe('shared admin page structure', () => {
     expect(source).toContain("labelKey: 'admin.navContentManagement'");
     expect(source).toContain("matches: ['/dashboard/notabs', '/dashboard/folders', '/dashboard/links', '/dashboard/import', '/dashboard/trash']");
     expect(source).not.toContain("labelKey: 'admin.navFolders'");
-    expect(source).not.toContain("labelKey: 'admin.navLinks'");
+    expect(source).toContain("labelKey: 'admin.navLinks'");
   });
 
   it('styles the simulated table DOM as compact desktop grids', () => {

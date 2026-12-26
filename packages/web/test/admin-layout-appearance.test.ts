@@ -28,7 +28,7 @@ describe('AdminLayout and DashboardLayout appearance settings', () => {
         stubs: { RouterLink: RouterLinkStub },
         plugins: [pinia],
         mocks: {
-          $route: { path: '/dashboard/site' },
+          $route: { path: '/dashboard/links' },
         },
       },
     });
@@ -40,12 +40,12 @@ describe('AdminLayout and DashboardLayout appearance settings', () => {
     expect(wrapper.get('.admin-shell').attributes('style')).toBeUndefined();
     expect(wrapper.findAllComponents(RouterLinkStub)[0].props('to')).toBe('/');
     expect(wrapper.get('.admin-nav').text()).toContain('内容管理');
-    expect(wrapper.get('.admin-nav').text()).not.toContain('NoTab 管理');
-    expect(wrapper.get('.admin-nav').findAll('.nav-button').filter((item) => item.text() === '内容管理')).toHaveLength(1);
+    expect(wrapper.get('.admin-nav').text()).toContain('NoTab 管理');
+    expect(wrapper.get('.admin-nav').findAll('.nav-button').filter((item) => item.text() === '内容管理')).toHaveLength(0);
     expect(wrapper.get('.admin-nav').text()).not.toContain('新增书签');
     expect(wrapper.get('.admin-nav').text()).not.toContain('NoDesk');
-    for (const merged of ['导入导出', '回收站', 'LLM']) expect(wrapper.get('.admin-nav').text()).not.toContain(merged);
-    expect(wrapper.get('.admin-nav').text()).toContain('通知中心');
+    for (const child of ['导入导出', '回收站']) expect(wrapper.get('.admin-nav').text()).toContain(child);
+    expect(wrapper.get('.admin-nav').text()).not.toContain('通知中心');
     expect(wrapper.get('.admin-shell').classes()).toEqual(['admin-shell']);
   });
 
@@ -59,7 +59,7 @@ describe('AdminLayout and DashboardLayout appearance settings', () => {
         stubs: { RouterLink: RouterLinkStub },
         plugins: [pinia],
         mocks: {
-          $route: { path: '/admin' },
+          $route: { path: '/admin/users' },
         },
       },
     });
@@ -70,9 +70,9 @@ describe('AdminLayout and DashboardLayout appearance settings', () => {
     expect(wrapper.get('.admin-nav').text()).toContain('用户管理');
     expect(wrapper.get('.admin-nav').text()).toContain('用户组');
     expect(wrapper.get('.admin-nav').text()).toContain('VIP 与方案');
-    expect(wrapper.get('.admin-nav').text()).toContain('注册管理');
-    expect(wrapper.get('.admin-nav').text()).toContain('登录策略');
-    expect(wrapper.get('.admin-nav').text()).toContain('审计日志');
+    expect(wrapper.get('.admin-nav').text()).not.toContain('注册管理');
+    expect(wrapper.get('.admin-nav').text()).not.toContain('登录策略');
+    expect(wrapper.get('.admin-nav').text()).not.toContain('审计日志');
     expect(wrapper.find('[data-testid="switch-to-personal"]').exists()).toBe(true);
   });
 });

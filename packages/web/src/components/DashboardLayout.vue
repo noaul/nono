@@ -60,53 +60,44 @@ const userMenuRef = ref<HTMLElement | null>(null);
 const mobileNavRef = ref<HTMLElement | null>(null);
 const mobileNavCloseRef = ref<HTMLButtonElement | null>(null);
 
-type NavItem = { to: string; labelKey: MessageKey; titleKey: MessageKey; icon: Component; matches?: string[] };
+type NavItem = { to: string; labelKey: MessageKey; titleKey: MessageKey; icon: Component; matches?: string[]; children?: NavItem[]; sectionLabelKey?: MessageKey };
 type NavSection = { labelKey: MessageKey; items: NavItem[] };
-
-const navSections: NavSection[] = [
-  {
-    labelKey: 'admin.sectionOperations',
-    items: [
-      { to: '/dashboard', labelKey: 'admin.navDashboard', titleKey: 'admin.titleDashboard', icon: Home },
-      { to: '/dashboard/spaces', labelKey: 'admin.navSpaces', titleKey: 'admin.titleSpaces', icon: Boxes },
-      { to: '/dashboard/site', labelKey: 'admin.navSite', titleKey: 'admin.titleSite', icon: Settings },
-      {
-        to: '/dashboard/notabs',
-        labelKey: 'admin.navContentManagement',
-        titleKey: 'admin.titleNotabs',
-        icon: Layers,
-        matches: ['/dashboard/notabs', '/dashboard/folders', '/dashboard/links', '/dashboard/import', '/dashboard/trash'],
-      },
-    ],
-  },
-  {
-    labelKey: 'admin.sectionSystem',
-    items: [
-      { to: '/dashboard/notifications', labelKey: 'admin.navNotifications', titleKey: 'admin.titleNotifications', icon: Bell },
-      { to: '/dashboard/account', labelKey: 'admin.navAccount', titleKey: 'admin.titleAccount', icon: User },
-    ],
-  },
-];
 
 const railPrimaryItems: NavItem[] = [
   { to: '/dashboard', labelKey: 'admin.navDashboard', titleKey: 'admin.titleDashboard', icon: Home },
   { to: '/dashboard/spaces', labelKey: 'admin.navSpaces', titleKey: 'admin.titleSpaces', icon: Boxes },
+  { to: '/dashboard/site', labelKey: 'admin.navSite', titleKey: 'admin.titleSite', icon: Settings },
   {
     to: '/dashboard/notabs',
     labelKey: 'admin.navContentManagement',
     titleKey: 'admin.titleNotabs',
     icon: Layers,
     matches: ['/dashboard/notabs', '/dashboard/folders', '/dashboard/links', '/dashboard/import', '/dashboard/trash'],
+    children: [
+      { to: '/dashboard/notabs', labelKey: 'admin.navNotabs', titleKey: 'admin.titleNotabs', icon: Layers },
+      { to: '/dashboard/links', labelKey: 'admin.navLinks', titleKey: 'admin.titleLinks', icon: Layers, matches: ['/dashboard/links', '/dashboard/folders'] },
+      { to: '/dashboard/import', labelKey: 'admin.navImport', titleKey: 'admin.titleImport', icon: Layers },
+      { to: '/dashboard/trash', labelKey: 'admin.navTrash', titleKey: 'admin.titleTrash', icon: Layers },
+    ],
   },
-  { to: '/dashboard/site', labelKey: 'admin.navSite', titleKey: 'admin.titleSite', icon: Settings },
   { to: '/dashboard/notifications', labelKey: 'admin.navNotifications', titleKey: 'admin.titleNotifications', icon: Bell },
   { to: '/dashboard/account', labelKey: 'admin.navAccount', titleKey: 'admin.titleAccount', icon: User },
 ];
 
-const flatNavItems = computed(() => navSections.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
+const activeRailItem = computed(() => {
+  const path = route?.path;
+  return (path && railPrimaryItems.find((item) => item.to === path || item.matches?.includes(path)))
+    || railPrimaryItems.find((item) => item.children?.length)
+    || railPrimaryItems[0];
+});
+const visibleNavSections = computed<NavSection[]>(() => {
+  const children = activeRailItem.value?.children;
+  return children?.length ? [{ labelKey: activeRailItem.value.labelKey, items: children }] : [];
+});
+const flatNavItems = computed(() => visibleNavSections.value.flatMap((section) => section.items.map((item) => ({ ...item, sectionLabelKey: section.labelKey }))));
 const routeTitleKey = computed(() => (route?.meta?.titleKey as MessageKey | undefined) || 'admin.titleDashboard');
 const pageTitle = computed(() => props.title || t(routeTitleKey.value));
-const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.matches?.includes(route?.path || '') || item.titleKey === routeTitleKey.value) || flatNavItems.value[0]);
+const activeNavItem = computed(() => flatNavItems.value.find((item) => item.to === route?.path || item.matches?.includes(route?.path || '') || item.titleKey === routeTitleKey.value) || activeRailItem.value);
 const operatorName = computed(() => auth.user?.displayName || auth.user?.username || 'NoNo');
 const operatorRole = computed(() => {
   if (auth.isOwner) return t('admin.roleOwner');
@@ -379,7 +370,7 @@ async function logout() {
         <SpaceSwitcher />
 
         <nav class="admin-nav workbench-nav" :aria-label="t('admin.nav')">
-          <section v-for="section in navSections" :key="section.labelKey" class="nav-section">
+          <section v-for="section in visibleNavSections" :key="section.labelKey" class="nav-section">
             <p>{{ t(section.labelKey) }}</p>
             <RouterLink
               v-for="item in section.items"
