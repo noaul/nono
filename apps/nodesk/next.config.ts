@@ -21,7 +21,6 @@ const contentSecurityPolicy = [
 ].join('; ')
 
 const securityHeaders = [
-	{ key: 'Content-Security-Policy', value: contentSecurityPolicy },
 	{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
 	{ key: 'X-Content-Type-Options', value: 'nosniff' },
 	{ key: 'X-Frame-Options', value: 'SAMEORIGIN' },
@@ -69,6 +68,11 @@ const nextConfig: NextConfig = {
 	async headers() {
 		return [
 			{ source: '/', headers: securityHeaders },
+			// HTML gets a nonce policy from src/proxy.ts. A second CSP would block hydration.
+			...['/api/:path*', '/_next/static/:path*', '/_next/image', '/favicon.png', '/manifest.json'].map(source => ({
+				source,
+				headers: [{ key: 'Content-Security-Policy', value: contentSecurityPolicy }]
+			})),
 			{
 				source: '/(.*)',
 				headers: securityHeaders
@@ -77,7 +81,11 @@ const nextConfig: NextConfig = {
 	},
 
 	async redirects() {
+		const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
 		return [
+			...(basePath && siteUrl?.startsWith('https://') && new URL(siteUrl).pathname === basePath
+				? [{ source: '/', basePath: false as const, destination: siteUrl, permanent: false }]
+				: []),
 			{
 				source: '/zh',
 				destination: '/',

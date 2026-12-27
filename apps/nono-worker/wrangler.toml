@@ -28,10 +28,10 @@ binding = "BACKUP_BUCKET"
 bucket_name = "nono-backups"
 
 # Companion NoDesk OpenNext Worker (`/nodesk/*` on the same origin).
-# Deploy `apps/nodesk` first, then uncomment this service binding:
-# [[services]]
-# binding = "NODESK"
-# service = "nodesk"
+# Deploy `apps/nodesk` before deploying this Worker.
+[[services]]
+binding = "NODESK"
+service = "nodesk"
 
 # Periodic maintenance: expired sessions/grants, trash/audit retention, batched link health checks,
 # scheduled backups, scheduled bookmark exports, and notification channel dispatches.

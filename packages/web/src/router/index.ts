@@ -140,7 +140,7 @@ router.beforeEach(async (to) => {
   if (to.meta.requiredPermission && !auth.hasPlatformPermission(to.meta.requiredPermission as PlatformPermission)) {
     return '/admin';
   }
-  if (to.path === '/register' && !auth.authenticated && auth.setupRequired) return '/setup';
+  if ((to.path === '/' || to.path === '/register') && !auth.authenticated && auth.setupRequired) return '/setup';
   if ((to.path === '/login' || to.path === '/setup' || to.path === '/register') && auth.authenticated) {
     const next = resolveInternalRedirect(to.query.next, '/dashboard');
     if (requiresDocumentNavigation(next)) {
