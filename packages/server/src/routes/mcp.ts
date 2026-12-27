@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { FastifyInstance } from 'fastify';
 import type { AppServices } from '../types.js';
-import { grantStore, entitled } from '../services/mcp/grants.js';
+import { grantStore, entitled, bookmarkScopes } from '../services/mcp/grants.js';
 import { registerBookmarkTools } from '../services/mcp/tools.js';
 import { oauthRoutes, digest } from './oauth.js';
 import { mcpTokenRoutes } from './mcp-tokens.js';
@@ -22,7 +22,12 @@ export async function mcpRoutes(app: FastifyInstance, services: AppServices) {
   const resource = origin + '/mcp';
   const tokens = mcpTokenRoutes(app, services, resource);
   app.route({ method: ['POST', 'GET', 'DELETE'], url: '/mcp', bodyLimit: 128 * 1024, handler: async (request, reply) => {
-    if (request.headers.origin && request.headers.origin !== origin) return reply.code(403).send({ error: 'invalid_origin' });
+    const allowedOrigins = new Set(
+      (process.env.CORS_ORIGIN || '').split(',').map(value => value.trim()).filter(Boolean),
+    );
+    if (request.headers.origin && request.headers.origin !== origin && !allowedOrigins.has(request.headers.origin)) {
+      return reply.code(403).send({ error: 'invalid_origin' });
+    }
     const value = request.headers.authorization?.match(/^Bearer ([\w-]{43}|nono_mcp_[\w-]{43})$/i)?.[1];
     const personal = value && value.length > 43 ? await tokens.find(value) : null;
     const oauth = value?.length === 43 ? await store.lookup('accessHash', digest(value)) : null;
@@ -31,7 +36,7 @@ export async function mcpRoutes(app: FastifyInstance, services: AppServices) {
         ? oauth : null;
     const access = credential && await entitled(services, credential);
     if (!access || !credential) {
-      reply.header('WWW-Authenticate', `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`);
+      reply.header('WWW-Authenticate', `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="${bookmarkScopes.join(' ')}"`);
       return reply.code(401).send({ error: 'invalid_token' });
     }
     if (request.method !== 'POST') return reply.header('Allow', 'POST').code(405).send({ error: 'method_not_allowed' });

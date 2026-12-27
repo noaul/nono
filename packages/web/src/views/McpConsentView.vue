@@ -11,7 +11,7 @@ const router = useRouter();
 const { locale } = useI18n();
 const tr = (zh: string, en: string) => (locale.value === 'zh' ? zh : en);
 const params = Object.fromEntries(new URLSearchParams(location.search));
-const info = ref<{ client: string; scopes: string[]; username: string }>();
+const info = ref<{ client: string; redirectTarget?: string; verifiedBrand?: boolean; scopes: string[]; username: string }>();
 const allowed = ref<string[]>([]);
 const busy = ref(false);
 const error = ref('');
@@ -62,6 +62,9 @@ async function respond(approve: boolean) {
         </div>
         <h1>{{ info ? `${tr('连接到', 'Connect to')} ${info.client}` : 'NoNo MCP' }}</h1>
         <p v-if="info" class="auth-subtitle">{{ tr('当前账户', 'Account') }} · {{ info.username }}</p>
+        <p v-if="info?.redirectTarget" class="consent-target">
+          {{ tr('回调地址', 'Callback') }} · <code>{{ info.redirectTarget }}</code>
+        </p>
       </header>
 
       <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -99,6 +102,19 @@ async function respond(approve: boolean) {
 <style scoped>
 .consent-card {
   max-width: 448px;
+}
+
+.consent-target {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.consent-target code {
+  color: var(--ui-text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
 }
 
 .consent-permissions {

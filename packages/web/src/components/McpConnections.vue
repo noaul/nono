@@ -5,7 +5,15 @@ import { formatShanghaiDateTime } from '@/utils/dateTime';
 import { apiRequest, jsonBody } from '@/api/client';
 import { useI18n } from '@/composables/useI18n';
 
-type Connection = { allSpaces?: boolean; id: string; client: string; spaceId: number; scopes: string[]; expiresAt: string };
+type Connection = {
+  allSpaces?: boolean;
+  id: string;
+  client: string;
+  redirectTarget?: string;
+  spaceId: number;
+  scopes: string[];
+  expiresAt: string;
+};
 type DeviceToken = {
   id: string; name: string; suffix: string; scopes: string[]; expiresAt: string | null; lastUsedAt: string | null;
 };
@@ -145,13 +153,19 @@ function scopeLabel(scope: string) {
         {{ copied ? tr('已复制', 'Copied') : tr('复制地址', 'Copy URL') }}
       </button>
     </div>
+    <p class="mcp-hint">
+      {{ tr('支持 OAuth 2.1（PKCE / 动态注册 / CIMD），可直接接入 ChatGPT、Gemini、Meta Muse、Claude、Cursor、VS Code 等常见 MCP 客户端。', 'Supports OAuth 2.1 (PKCE, DCR, and CIMD) for ChatGPT, Gemini, Meta Muse, Claude, Cursor, VS Code, and other MCP clients.') }}
+    </p>
     <h4 v-if="items.length">OAuth</h4>
     <div v-if="items.length" class="mcp-list">
       <article v-for="item in items" :key="item.id" class="mcp-item-row">
         <span class="mcp-item-icon"><Link2 :size="16" /></span>
         <div class="mcp-item-main">
           <strong>{{ item.client }} · {{ item.allSpaces ? tr('所有空间', 'All spaces') : spaces[item.spaceId] || '#' + item.spaceId }}</strong>
-          <small>{{ item.scopes.map(scopeLabel).join(' · ') }}</small>
+          <small>
+            {{ item.scopes.map(scopeLabel).join(' · ') }}
+            <template v-if="item.redirectTarget"> · {{ item.redirectTarget }}</template>
+          </small>
         </div>
         <button
           class="button compact"
@@ -321,6 +335,13 @@ function scopeLabel(scope: string) {
 .mcp-status {
   color: var(--ui-accent);
   font-size: 12px;
+  margin: 0;
+}
+
+.mcp-hint {
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
   margin: 0;
 }
 </style>

@@ -148,6 +148,7 @@ function syncProcessEnv(env: Env) {
     'MCP_GOOGLE_CLIENT_ID',
     'MCP_GOOGLE_CLIENT_SECRET',
     'MCP_GOOGLE_REDIRECT_URI',
+    'CORS_ORIGIN',
     'ANDROID_RELEASE_SHA256_FINGERPRINTS',
     'REGISTRATION_RELAY_URL',
     'REGISTRATION_RELAY_TOKEN',
@@ -360,14 +361,17 @@ async function getWorkerApp(env: Env, requestOrigin: string): Promise<WorkerAppI
       );
       const isExtension = /^chrome-extension:\/\/[a-p]{32}$/.test(reqOrigin);
       const isSameOrigin = reqOrigin === resolveOrigin(currentEnv(), currentCtx().requestOrigin);
+      const isPublicOAuthDiscovery = request.url.startsWith('/.well-known/oauth-');
       if (isSameOrigin || isExtension || allowedOrigins.has(reqOrigin)) {
         reply.header('Access-Control-Allow-Origin', reqOrigin);
         reply.header('Access-Control-Allow-Credentials', 'true');
         reply.header('Vary', 'Origin');
+      } else if (isPublicOAuthDiscovery) {
+        reply.header('Access-Control-Allow-Origin', '*');
       }
       if (request.method === 'OPTIONS') {
         reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-        reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Space-Id, X-NoNo-Locale, Idempotency-Key');
+        reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Space-Id, X-NoNo-Locale, Idempotency-Key, MCP-Protocol-Version');
         return reply.status(204).send();
       }
     }

@@ -323,6 +323,7 @@ export function createD1PrismaCompat(getDb: () => D1Database): PrismaClient {
         if ('codeHash' in args.data) { setParts.push('code_hash = ?'); binds.push(args.data.codeHash ?? null); }
         if ('accessHash' in args.data) { setParts.push('access_hash = ?'); binds.push(args.data.accessHash ?? null); }
         if ('refreshHash' in args.data) { setParts.push('refresh_hash = ?'); binds.push(args.data.refreshHash ?? null); }
+        if ('scopes' in args.data && args.data.scopes) { setParts.push('scopes_json = ?'); binds.push(JSON.stringify(args.data.scopes)); }
         if ('accessUntil' in args.data) { setParts.push('access_until = ?'); binds.push(toIso(args.data.accessUntil)); }
         if ('expiresAt' in args.data && args.data.expiresAt) { setParts.push('expires_at = ?'); binds.push(args.data.expiresAt.toISOString()); }
         if (!setParts.length) return { count: 0 };
