@@ -1,5 +1,5 @@
 import type { PrismaClient } from '../generated/prisma/client.js';
-import type { AuthUser } from '../types.js';
+import type { AuthUser, DeploymentOptions } from '../types.js';
 import {
   acceptsSeverity,
   deliverToChannel,
@@ -43,7 +43,7 @@ export interface ChannelResult {
   error?: string;
 }
 
-export interface NotificationDispatcherOptions {
+export interface NotificationDispatcherOptions extends DeploymentOptions {
   prisma: PrismaClient;
   notificationService: Pick<NotificationService, 'list'>;
   delivery: ChannelDeliveryDeps;
@@ -65,10 +65,14 @@ export interface NotificationDispatcher {
 
 export function createNotificationDispatcher(options: NotificationDispatcherOptions): NotificationDispatcher {
   const { prisma } = options;
+  const cloudflare = options.deploymentTarget === 'cloudflare';
   const now = options.now || (() => new Date());
   const publicUrl = (options.publicUrl || '').replace(/\/+$/, '');
 
   async function send(channel: StoredChannel, user: Pick<AuthUser, 'role' | 'isOwner'>, message: ChannelMessage): Promise<ChannelResult> {
+    if (cloudflare && channel.type === 'email') {
+      return { channelId: channel.id, name: channel.name, ok: false, skipped: true, error: 'Email is unavailable on Cloudflare' };
+    }
     try {
       await deliverToChannel(options.delivery, channel, message, { allowPrivateHosts: user.isOwner === true });
       await prisma.notificationChannel.update({ where: { id: channel.id }, data: { lastSuccessAt: now(), lastError: null } });
@@ -122,16 +126,18 @@ export function createNotificationDispatcher(options: NotificationDispatcherOpti
   }
 
   async function sendLinkDigest(channel: StoredChannel, user: Pick<AuthUser, 'id' | 'role' | 'isOwner'>): Promise<ChannelResult> {
+    if (cloudflare) return { channelId: channel.id, name: channel.name, ok: false, skipped: true, error: 'Link digests are unavailable on Cloudflare' };
     const links = options.listBrokenLinks ? await options.listBrokenLinks(user.id) : [];
     if (!links.length) return { channelId: channel.id, name: channel.name, ok: true, skipped: true };
     return send(channel, user, linkDigest(links));
   }
 
   async function dispatchUser(user: AuthUser) {
-    const channels = await prisma.notificationChannel.findMany({ where: { userId: user.id, enabled: true }, orderBy: { id: 'asc' } });
+    const enabled = await prisma.notificationChannel.findMany({ where: { userId: user.id, enabled: true }, orderBy: { id: 'asc' } });
+    const channels = cloudflare ? enabled.filter(channel => channel.type !== 'email') : enabled;
     if (!channels.length) return { sent: 0, failed: 0 };
     const feed = await options.notificationService.list(user, { limit: 100 });
-    const candidates = feed.items.filter((item) => !item.read);
+    const candidates = feed.items.filter((item) => !item.read && !(cloudflare && item.source === 'links'));
     if (!candidates.length) return { sent: 0, failed: 0 };
 
     const previous = await prisma.notificationDelivery.findMany({
@@ -165,6 +171,7 @@ export function createNotificationDispatcher(options: NotificationDispatcherOpti
     sendLinkDigest,
 
     async runLinkDigests() {
+      if (cloudflare) return;
       const slot = linkDigestSlot(now());
       const key = `links-digest:${slot.toISOString()}`;
       // Channels created after the slot wait for the next one instead of getting last week's digest.

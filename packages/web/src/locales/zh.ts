@@ -1017,6 +1017,8 @@ export const zh = {
     emptyFilteredHint: '尝试调整关键词、标签或状态筛选，或清空条件返回当前文件夹。',
     emptyFolderTitle: '当前文件夹还没有书签',
     emptyFolderHint: '点击下方按钮新增书签，或通过搜索与状态筛选查看其他文件夹。',
+    emptySearchHint: '尝试更换关键词或标签，或清空条件返回当前文件夹。',
+    emptyFolderSearchHint: '点击下方按钮新增书签，或搜索其他文件夹中的书签。',
     searchAria: '搜索书签',
     noHealthCheck: '尚未执行健康检查',
     checkedAt: '检测于 {date}',

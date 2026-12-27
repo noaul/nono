@@ -17,6 +17,11 @@ interface CookieOptions {
   expires?: Date;
 }
 
+interface RouteOptions {
+  bodyLimit?: number;
+  config?: { rateLimit?: { max: number; timeWindow: string } };
+}
+
 interface CompiledRoute {
   method: HttpMethod;
   pattern: string;
@@ -24,6 +29,7 @@ interface CompiledRoute {
   staticCount: number;
   handler: RouteHandler;
   scope: ScopeHooks;
+  maxPerMinute?: number;
   bodyLimit?: number;
 }
 
@@ -190,6 +196,8 @@ class ReplyContext {
  * Allows reusing all `packages/server/src/routes/*` modules directly on `workerd` without Fastify/avvio.
  */
 export class WebRouter {
+  constructor(private readonly checkRate?: (ip: string, route: string, max: number) => Promise<number>) {}
+
   private readonly routes: CompiledRoute[] = [];
   private readonly rootScope: ScopeHooks = { onRequest: [], onSend: [], onResponse: [], parsers: new Map() };
   private errorHandler: ErrorHandler = (error, _req, reply) => {
@@ -204,10 +212,10 @@ export class WebRouter {
   asFastify(scope: ScopeHooks = this.rootScope): FastifyInstance {
     const add = (method: HttpMethod, url: string, optsOrHandler: unknown, maybeHandler?: unknown) => {
       const handler = (typeof optsOrHandler === 'function' ? optsOrHandler : maybeHandler) as RouteHandler;
-      const opts = (typeof optsOrHandler === 'object' && optsOrHandler ? optsOrHandler : {}) as { bodyLimit?: number };
+      const opts = (typeof optsOrHandler === 'object' && optsOrHandler ? optsOrHandler : {}) as RouteOptions;
       const segments = splitPath(url);
       const staticCount = segments.filter((s) => !s.startsWith(':')).length;
-      this.routes.push({ method, pattern: url, segments, staticCount, handler, scope, bodyLimit: opts.bodyLimit });
+      this.routes.push({ method, pattern: url, segments, staticCount, handler, scope, maxPerMinute: opts.config?.rateLimit?.max, bodyLimit: opts.bodyLimit });
       // Keep static routes ahead of parameterized routes (e.g. /links/search before /links/:id).
       this.routes.sort((a, b) => b.staticCount - a.staticCount || a.segments.length - b.segments.length);
       return api;
@@ -220,9 +228,9 @@ export class WebRouter {
       patch: (url: string, a: unknown, b?: unknown) => add('PATCH', url, a, b),
       delete: (url: string, a: unknown, b?: unknown) => add('DELETE', url, a, b),
       head: (url: string, a: unknown, b?: unknown) => add('HEAD', url, a, b),
-      route: (opts: { method: HttpMethod | HttpMethod[]; url: string; bodyLimit?: number; handler: RouteHandler }) => {
+      route: (opts: RouteOptions & { method: HttpMethod | HttpMethod[]; url: string; bodyLimit?: number; handler: RouteHandler }) => {
         const methods = Array.isArray(opts.method) ? opts.method : [opts.method];
-        for (const m of methods) add(m.toUpperCase() as HttpMethod, opts.url, { bodyLimit: opts.bodyLimit }, opts.handler);
+        for (const m of methods) add(m.toUpperCase() as HttpMethod, opts.url, opts, opts.handler);
         return api;
       },
       register: async (plugin: (child: FastifyInstance) => Promise<void> | void) => {
@@ -323,7 +331,14 @@ export class WebRouter {
     const scope = matched?.scope ?? this.rootScope;
 
     try {
+      if (this.checkRate && matched && method !== 'OPTIONS') {
+        const retry = await this.checkRate(cfIp, matched.maxPerMinute ? matched.pattern : '*', matched.maxPerMinute ?? 300);
+        if (retry > 0) {
+          reply.header('Retry-After', String(retry)).status(429).send({ code: 429, data: null, message: 'Too many requests' });
+        }
+      }
       for (const hook of scope.onRequest) {
+        if (reply.sent) break;
         await hook(fastifyReq, fastifyReply);
         if (reply.sent) break;
       }

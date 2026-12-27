@@ -40,7 +40,12 @@ type ChannelField = { key: string; label: string; placeholder?: string; secret?:
 
 export const SEVERITY_LABELS: Record<Severity, string> = { info: '普通', warning: '重要', critical: '紧急' }
 
-export const NOTIFICATION_SOURCE_LABELS = { links: '书签', nodesk: '日程', backup: '备份' } as const
+export const cloudflare = process.env.NEXT_PUBLIC_DEPLOYMENT_TARGET === 'cloudflare'
+export const NOTIFICATION_SOURCE_LABELS = {
+	...(!cloudflare && { links: '书签' }),
+	nodesk: '日程',
+	backup: '备份'
+} as const
 export type NotificationSource = keyof typeof NOTIFICATION_SOURCE_LABELS
 
 export const NOTIFICATION_SOURCES_QUERY = `sources=${Object.keys(NOTIFICATION_SOURCE_LABELS).join(',')}`
@@ -82,6 +87,8 @@ export const CHANNEL_TYPES: Record<ChannelType, { label: string; fields: Channel
 	}
 }
 
+export const availableChannelTypes = (Object.keys(CHANNEL_TYPES) as ChannelType[]).filter(type => !cloudflare || type !== 'email')
+
 export type ChannelDraft = {
 	id?: number
 	type: ChannelType
@@ -106,7 +113,7 @@ export function channelDraftFromChannel(channel: NotificationChannel): ChannelDr
 		config[field.key] = value === undefined || value === null ? '' : String(value)
 		if (field.secret) secretsSet[field.key] = channel.config[`${field.key}Set`] === true
 	}
-	return { id: channel.id, type, name: channel.name, minSeverity: (channel.minSeverity as Severity) || 'warning', linkDigest: Boolean(channel.linkDigest), config, secretsSet }
+	return { id: channel.id, type, name: channel.name, minSeverity: (channel.minSeverity as Severity) || 'warning', linkDigest: !cloudflare && Boolean(channel.linkDigest), config, secretsSet }
 }
 
 /** The body for POST/PATCH; an empty name falls back to the channel type's label. */
@@ -120,5 +127,5 @@ export function channelPayload(draft: ChannelDraft) {
 		}
 		config[field.key] = value
 	}
-	return { name: draft.name.trim() || CHANNEL_TYPES[draft.type].label, minSeverity: draft.minSeverity, linkDigest: draft.linkDigest, config }
+	return { name: draft.name.trim() || CHANNEL_TYPES[draft.type].label, minSeverity: draft.minSeverity, linkDigest: !cloudflare && draft.linkDigest, config }
 }

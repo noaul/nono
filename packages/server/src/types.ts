@@ -38,7 +38,12 @@ export interface AuthUser {
   platformPermissions?: PlatformPermission[];
 }
 
-export interface AppServices {
+export interface DeploymentOptions {
+  /** Unspecified deployments retain the VPS defaults. */
+  deploymentTarget?: 'vps' | 'cloudflare';
+}
+
+export interface AppServices extends DeploymentOptions {
   registrationMail?: (to: string, code: string) => Promise<void>;
   turnstileFetch?: typeof fetch;
   prisma: PrismaClient;

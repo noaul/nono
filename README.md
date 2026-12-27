@@ -111,12 +111,25 @@ flock -n /var/lock/nono-deploy.lock npm run deploy:rollback -- \
 
 ## 使用 Cloudflare
 
-NoNo 同时支持 **Docker 自托管（经 Cloudflare 代理/Tunnel 接入）** 与 **Cloudflare 全栈无服务器（零 VPS）** 两种完整部署方式，互不冲突：
+NoNo 同时支持 Docker 自托管与 Cloudflare Workers。Cloudflare Workers 版适合个人或小规模使用，部署代码位于 `apps/nono-worker`。当前仓库不保留任何已部署的 Cloudflare 账号、域名或资源。
 
 | 方案 | 入口与说明 |
 | --- | --- |
 | Docker + Cloudflare 代理 / Tunnel（完整保留） | 保留 PostgreSQL 18 与本地持久卷，按[接入手册](docs/deployment/cloudflare-tunnel.md)配置代理或 Tunnel，并用 `node scripts/accept-deployment.mjs --base-url https://example.com` 验收。 |
-| Cloudflare 全栈无服务器（Workers + D1 + R2 + OpenNext） | 零 VPS 部署，含完整 Vue 前端、全部主站 API、Passkey、OAuth 2.1 + 12 个 MCP 工具、NoDesk R2 持久化、R2/WebDAV 备份中心与 Cron 定时任务，并附 PostgreSQL → D1/R2 迁移与对账工具。详见[无服务器部署与迁移手册](docs/deployment/cloudflare-serverless.md)与 [Worker 说明](apps/nono-worker/README.md)。 |
+| Cloudflare 全栈无服务器（Workers + D1 + R2 + OpenNext） | 保留主站核心功能、NoDesk R2 持久化、用户级 JSON 备份恢复、OAuth/MCP 和 Cron 清理任务。邮件与失效链接巡检明确禁用。详见[无服务器部署与迁移手册](docs/deployment/cloudflare-serverless.md)与 [Worker 说明](apps/nono-worker/README.md)。 |
+
+Cloudflare 版会在服务端和前端同时隐藏并拒绝不受支持的能力。即使数据库中迁移了 VPS 的旧配置，邮箱验证、SMTP、失效链接巡检、健康筛选、失效链接修复和失效链接周报也不会被启用。邮箱字段仍用于账户身份和登录。
+
+| 能力 | Cloudflare Workers | Docker + VPS |
+| --- | --- | --- |
+| 主站、书签、空间、分享、回收站 | 支持 | 支持 |
+| 中文搜索、OAuth、MCP 12 个工具、Passkey | 支持 | 支持 |
+| NoDesk | OpenNext Worker + R2 | Next.js + 持久卷 |
+| 数据库 | D1 SQLite | PostgreSQL 18 |
+| 备份中心 | R2 / WebDAV / JSON 快照，NoNo 恢复按用户执行 | PostgreSQL 备份、校验、演练和整库恢复 |
+| 邮件和 SMTP | 禁用 | 支持 |
+| 失效链接巡检和相关通知 | 禁用 | 支持 |
+| 定时任务 | 清理、备份、书签导出和普通通知 | 完整调度器 |
 
 ## 备份与恢复
 

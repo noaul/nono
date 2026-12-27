@@ -21,6 +21,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useConfirm } from '@/composables/useConfirm';
 import { useI18n } from '@/composables/useI18n';
 import { formatShanghaiDateTime } from '@/utils/dateTime';
+import { isCloudflare } from '@/utils/deployment';
 
 const { t, locale } = useI18n();
 const auth = useAuthStore();
@@ -86,7 +87,7 @@ function applyPolicySummary(summary: RegistrationPolicySummary | undefined) {
   if (!summary) return;
   policyLoaded.value = true;
   policy.inviteOnly = Boolean(summary.inviteOnly);
-  policy.verifyEmail = Boolean(summary.verifyEmail);
+  policy.verifyEmail = !isCloudflare && Boolean(summary.verifyEmail);
   policy.turnstile = Boolean(summary.turnstile);
   policy.smtpConfigured = Boolean(summary.smtpConfigured);
   policy.relayConfigured = Boolean(summary.relayConfigured);
@@ -185,16 +186,17 @@ async function save() {
   message.value = '';
   try {
     const payload: Record<string, unknown> = { allowRegistration: allowRegistration.value };
-    const shouldIncludePolicy = policyDirty.value || clearSmtp.value || clearTurnstile.value || smtpDraftFilled.value || turnstileDraftFilled.value;
+    const shouldIncludePolicy = isCloudflare || policyDirty.value || clearSmtp.value || clearTurnstile.value || smtpDraftFilled.value || turnstileDraftFilled.value;
     if (shouldIncludePolicy) {
       const nextPolicy: Record<string, unknown> = {
         inviteOnly: policy.inviteOnly,
         verifyEmail: policy.verifyEmail,
         turnstile: policy.turnstile,
       };
-      if (clearSmtp.value) {
+      if (isCloudflare) nextPolicy.smtp = null;
+      if (!isCloudflare && clearSmtp.value) {
         nextPolicy.smtp = null;
-      } else if (smtpDraftFilled.value) {
+      } else if (!isCloudflare && smtpDraftFilled.value) {
         nextPolicy.smtp = {
           host: smtpDraft.host.trim(),
           port: smtpDraft.port,
@@ -368,7 +370,7 @@ onMounted(() => { void load(); });
             </span>
           </label>
 
-          <label class="switch-row">
+          <label v-if="!isCloudflare" class="switch-row">
             <input
               v-model="policy.verifyEmail"
               data-testid="policy-verify-email"
@@ -395,7 +397,7 @@ onMounted(() => { void load(); });
           </label>
         </div>
 
-        <div class="policy-subpanel" data-testid="mail-delivery-panel">
+        <div v-if="!isCloudflare" class="policy-subpanel" data-testid="mail-delivery-panel">
           <header class="policy-subpanel-head">
             <div class="policy-subpanel-title">
               <strong><Mail :size="15" /> {{ t('signup.deliveryTitle') }}</strong>

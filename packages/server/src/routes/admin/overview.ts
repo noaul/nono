@@ -31,7 +31,7 @@ export async function overviewRoutes(app: FastifyInstance, services: AppServices
           services.repo.listLinks({ userId: user.id, spaceId: space.id }),
           spaceSite(services.repo, space, user.username),
         ]);
-        const healthCheckEnabled = isLinkHealthCheckEnabled(site.settings);
+        const healthCheckEnabled = services.deploymentTarget !== 'cloudflare' && isLinkHealthCheckEnabled(site.settings);
         if (!healthCheckEnabled) {
           return { total: all.length, healthCheckEnabled: false, unchecked: 0, broken: 0, examples: [] };
         }

@@ -101,6 +101,7 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
   const auditLogService = overrides.auditLogService || createAuditLogService(repo);
   const nodeskStore = new NodeskContentStore(nodeskContentDir);
   const notificationService = overrides.notificationService || createNotificationService({
+    deploymentTarget: overrides.deploymentTarget,
     prisma,
     nodeskReader: async (user) => {
       // Workbench events live in the synced planner; older installs may still keep some in site.json.
@@ -117,6 +118,7 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
   });
   const publicAddressResolver = overrides.publicAddressResolver || resolvePublicAddress;
   const notificationDispatcher = overrides.notificationDispatcher || createNotificationDispatcher({
+    deploymentTarget: overrides.deploymentTarget,
     prisma,
     notificationService,
     delivery: { encryptionKey, safeRequester, publicAddressResolver, privateOutboundHosts },
@@ -127,6 +129,7 @@ export async function buildApp(overrides: Partial<AppServices> = {}) {
   const mobileDevices = overrides.mobileDevices || createMobileDeviceService({ store: mobileStore, encryptionKey });
   const mobilePushOutbox = overrides.mobilePushOutbox || createMobilePushOutbox({ store: mobileStore, devices: mobileDevices });
   const services: AppServices = {
+    deploymentTarget: overrides.deploymentTarget,
     prisma,
     repo,
     registrationMail: overrides.registrationMail,

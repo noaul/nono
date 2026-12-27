@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -11,6 +12,14 @@ const OUTFILE = path.join(WORKER_ROOT, 'dist/index.js');
 
 const require = createRequire(import.meta.url);
 const esbuild = require(path.join(WORKER_ROOT, 'node_modules/esbuild'));
+
+if (process.argv.includes('--web')) {
+  execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'build', '-w', 'packages/web'], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+    env: { ...process.env, VITE_DEPLOYMENT_TARGET: 'cloudflare' },
+  });
+}
 
 fs.mkdirSync(path.dirname(OUTFILE), { recursive: true });
 
@@ -30,7 +39,7 @@ const stripDockerOnlyPlugin = {
         }
         export default {
           createTransport() {
-            throw new Error('Direct SMTP via nodemailer is not available in Cloudflare Workers; configure REGISTRATION_RELAY_URL or Webhook/Telegram/Bark channel');
+            throw new Error('Email delivery is disabled on Cloudflare Workers');
           }
         };
       `,

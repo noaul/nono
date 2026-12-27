@@ -3,7 +3,7 @@ main = "dist/index.js"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Vue SPA static frontend (`npm run build -w packages/web`)
+# Vue SPA static frontend (`npm run cf:build`)
 [assets]
 directory = "../../packages/web/dist"
 binding = "ASSETS"
@@ -14,7 +14,7 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "nono-db"
-database_id = "2e7e2ca5-bd87-4619-b10a-cff690889108"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
 # Cloudflare R2 bucket for NoDesk content/images (create with `wrangler r2 bucket create nono-nodesk`)
@@ -33,7 +33,20 @@ bucket_name = "nono-backups"
 binding = "NODESK"
 service = "nodesk"
 
-# Periodic maintenance: expired sessions/grants, trash/audit retention, batched link health checks,
+# Coordinate writes across isolates; per-IP limits use separate objects.
+[[durable_objects.bindings]]
+name = "WRITES"
+class_name = "WriteCoordinator"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITS"
+class_name = "RequestBudget"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WriteCoordinator", "RequestBudget"]
+
+# Periodic maintenance: expired sessions/grants, trash/audit retention,
 # scheduled backups, scheduled bookmark exports, and notification channel dispatches.
 [triggers]
 crons = ["*/15 * * * *"]
@@ -45,7 +58,7 @@ WEBAUTHN_RP_NAME = "NoNo"
 #   NONO_PUBLIC_URL (or [vars] NONO_PUBLIC_URL = "https://example.com")
 #   WEBAUTHN_RP_ID  (e.g. "example.com")
 #   SESSION_SECRET  (>= 32 random chars)
-#   ENCRYPTION_KEY  (64 hex chars; keep identical to nc48 when migrating existing data)
+#   ENCRYPTION_KEY  (64 hex chars; keep identical to your VPS when migrating existing data)
 #   BOOTSTRAP_TOKEN (>= 24 random chars, keep configured after setup)
 
 [observability]

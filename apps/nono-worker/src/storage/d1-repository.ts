@@ -699,29 +699,6 @@ export function createD1Repository(getDb: () => D1Database): Repository {
     return Boolean(u || s || sp || (ownerSp && ownerSp.userId !== excludeUserId));
   }
 
-  async function consumeRegistrationProof(email: string, proof: RegistrationProof) {
-    const now = new Date().toISOString();
-    if (proof.inviteDigest) {
-      const res = await db()
-        .prepare(
-          `UPDATE registration_invites
-              SET used_at = ?
-            WHERE digest = ? AND (email IS NULL OR email = ?)
-              AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
-        )
-        .bind(now, proof.inviteDigest, email, now)
-        .run();
-      if (Number(res.meta.changes ?? 0) !== 1) invalidInvite();
-    }
-    if (proof.digest && proof.addressHash) {
-      const res = await db()
-        .prepare('DELETE FROM registration_codes WHERE address_hash = ? AND digest = ? AND expires_at > ?')
-        .bind(proof.addressHash, proof.digest, now)
-        .run();
-      if (Number(res.meta.changes ?? 0) !== 1) invalidCode();
-    }
-  }
-
   async function insertLinkAtomic(
     space: SpaceRecord,
     user: UserRecord,
@@ -1166,21 +1143,8 @@ export function createD1Repository(getDb: () => D1Database): Repository {
     },
 
     async initializeAdmin(input) {
-      await ensureConfigRow();
-      const now = new Date().toISOString();
-      const claimed = await db()
-        .prepare('UPDATE app_config SET initialized_at = ? WHERE id = 1 AND initialized_at IS NULL')
-        .bind(now)
-        .run();
-      if (!claimed.meta.changes) {
-        throw httpError(409, 'Admin is already initialized');
-      }
-      try {
-        return await repo.createUser({ ...input, role: 'admin', isOwner: true, membership: 'vip' }, false);
-      } catch (err) {
-        await db().prepare('UPDATE app_config SET initialized_at = NULL WHERE id = 1').run();
-        throw err;
-      }
+      if ((await repo.getConfig()).initializedAt) throw httpError(409, 'Admin is already initialized');
+      return repo.createUser({ ...input, role: 'admin', isOwner: true, membership: 'vip' }, false);
     },
 
     async findUserById(id) {
@@ -1208,15 +1172,19 @@ export function createD1Repository(getDb: () => D1Database): Repository {
       }
       if (isRegistration) {
         assertProof(readPolicy(config), proof);
-        if (proof) await consumeRegistrationProof(input.email, proof);
+        if (proof?.digest || readPolicy(config).verifyEmail) throw httpError(403, 'Email registration is disabled');
+        if (proof?.inviteDigest) await registration.checkInvite(proof.inviteDigest, input.email);
       }
       const now = new Date().toISOString();
       const role = isRegistration ? 'user' : input.role;
       const isOwner = isRegistration ? false : Boolean(input.isOwner);
       const emailVerifiedAt = isRegistration && proof?.digest ? now : toIso(input.emailVerifiedAt);
-      let userId: number;
-      try {
-        const res = await db()
+      // No interactive transaction is available on D1. Keep the invite, account,
+      // site and default space in one batch, keyed by the unique username.
+      const invite = isRegistration ? proof?.inviteDigest ?? null : null;
+      const site = defaultSite(0, input.username);
+      const writes = [
+        db()
           .prepare(
             `INSERT INTO users (
                username, email, display_name, password_hash, role, is_owner, status, membership,
@@ -1224,7 +1192,11 @@ export function createD1Repository(getDb: () => D1Database): Repository {
                attributes_json, business_rules_json, quota_overrides_json,
                llm_provider, llm_api_key, llm_model, llm_base_url, llm_reasoning_effort,
                space_ordinal_high_watermark, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+             )
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?
+             WHERE (? IS NULL OR EXISTS (SELECT 1 FROM registration_invites
+               WHERE digest = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ? AND (email IS NULL OR email = ?)))
+               AND (? = 0 OR EXISTS (SELECT 1 FROM app_config WHERE id = 1 AND initialized_at IS NULL))`,
           )
           .bind(
             input.username,
@@ -1249,47 +1221,46 @@ export function createD1Repository(getDb: () => D1Database): Repository {
             input.llmReasoningEffort ?? null,
             now,
             now,
+            invite, invite, now, input.email, isOwner ? 1 : 0,
+          ),
+        db()
+          .prepare(
+            `INSERT INTO sites (user_id, name, description, slug, background_image, background_color, font_color, search_url_template, local_search_first, guest_access_enabled, settings_json, created_at, updated_at)
+             VALUES ((SELECT id FROM users WHERE username = ?), ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
           )
-          .run();
-        userId = Number(res.meta.last_row_id);
-      } catch {
-        throw httpError(409, 'Username or email already exists');
+          .bind(
+            input.username,
+            site.name,
+            site.description,
+            site.slug,
+            site.backgroundImage ?? null,
+            site.backgroundColor,
+            site.fontColor,
+            site.searchUrlTemplate,
+            site.localSearchFirst ? 1 : 0,
+            now,
+            now,
+          ),
+        db()
+          .prepare(
+            `INSERT INTO spaces (user_id, ordinal, slug, name, visibility, listed, is_default, is_home, appearance_json, created_at, updated_at)
+             VALUES ((SELECT id FROM users WHERE username = ?), 1, '1', ?, ?, 0, 1, ?, '{}', ?, ?)`,
+          )
+          .bind(input.username, input.displayName, isOwner ? 'legacy' : 'private', isOwner ? 1 : 0, now, now),
+      ];
+      if (invite) {
+        writes.push(db().prepare('UPDATE registration_invites SET used_at = ? WHERE digest = ?').bind(now, invite));
       }
-
-      const site = defaultSite(userId, input.username);
+      if (isOwner) {
+        writes.push(db().prepare('UPDATE app_config SET initialized_at = ? WHERE id = 1').bind(now));
+      }
       try {
-        await db().batch([
-          db()
-            .prepare(
-              `INSERT INTO sites (user_id, name, description, slug, background_image, background_color, font_color, search_url_template, local_search_first, guest_access_enabled, settings_json, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
-            )
-            .bind(
-              userId,
-              site.name,
-              site.description,
-              site.slug,
-              site.backgroundImage ?? null,
-              site.backgroundColor,
-              site.fontColor,
-              site.searchUrlTemplate,
-              site.localSearchFirst ? 1 : 0,
-              now,
-              now,
-            ),
-          db()
-            .prepare(
-              `INSERT INTO spaces (user_id, ordinal, slug, name, visibility, listed, is_default, is_home, appearance_json, created_at, updated_at)
-               VALUES (?, 1, '1', ?, ?, 0, 1, ?, '{}', ?, ?)`,
-            )
-            .bind(userId, input.displayName, isOwner ? 'legacy' : 'private', isOwner ? 1 : 0, now, now),
-        ]);
-      } catch (err) {
-        await db().prepare('DELETE FROM users WHERE id = ?').bind(userId).run().catch(() => undefined);
-        throw err;
+        await db().batch(writes);
+      } catch (error) {
+        if (String(error).includes('UNIQUE constraint failed')) throw httpError(409, 'Username or email already exists');
+        throw error;
       }
-
-      return (await repo.findUserById(userId))!;
+      return (await repo.findUserByUsername(input.username))!;
     },
 
     async updateUser(id, input, actorId) {

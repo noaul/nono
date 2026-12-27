@@ -5,6 +5,7 @@ import { requireAdminSession } from '../plugins/auth.js';
 import { setAuditContext } from '../plugins/audit.js';
 import { sendOk } from '../plugins/responses.js';
 import { registrationIsOpen } from '../services/login-policy.service.js';
+import { requireVps } from '../services/deployment-policy.js';
 import { digestInvite, emailAddress, emailProof, invalidCode, invalidInvite, readPolicy, rejectRegistration,
   type RegistrationPolicy, type RegistrationProof } from '../services/registration-policy.js';
 import type { AppServices } from '../types.js';
@@ -21,6 +22,7 @@ const inviteSchema = z.object({ email: emailAddress.optional(), days: z.number()
 
 export async function checkRegistration(services: AppServices, policy: RegistrationPolicy,
   input: z.infer<typeof sendSchema> & { emailCode?: string }, request: FastifyRequest, sending = false) {
+  if (sending || policy.verifyEmail || input.emailCode !== undefined) requireVps(services, 'email');
   const proof: RegistrationProof = { revision: policy.revision };
   if (policy.turnstile) {
     if (!policy.widget || !services.webAuthnOrigin || !input.turnstileToken) rejectRegistration(400, '请完成人机验证');
@@ -81,6 +83,7 @@ async function sendCode(services: AppServices, policy: RegistrationPolicy, to: s
 export async function registrationRoutes(app: FastifyInstance, services: AppServices) {
   const store = services.repo.registration;
   app.post('/api/auth/email-code', { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } }, async (request, reply) => {
+    requireVps(services, 'email');
     const config = await services.repo.getConfig();
     const policy = readPolicy(config);
     if (!registrationIsOpen(config) || !policy.verifyEmail) rejectRegistration(403, '邮箱验证未开放');

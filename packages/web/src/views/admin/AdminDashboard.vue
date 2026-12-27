@@ -25,6 +25,7 @@ import {
 import { apiRequest } from '@/api/client';
 import { useSpacesStore } from '@/stores/spaces';
 import { spacePath } from '@/utils/spaceAddress';
+import { isCloudflare } from '@/utils/deployment';
 import { useAuthStore } from '@/stores/auth';
 import type { Folder, Link } from '@/api/types';
 import { useI18n } from '@/composables/useI18n';
@@ -334,7 +335,7 @@ function buildBackupAttentionCard(): AttentionCard {
 }
 
 const attentionCards = computed<AttentionCard[]>(() => {
-  const cards: AttentionCard[] = [buildBookmarkAttentionCard()];
+  const cards: AttentionCard[] = isCloudflare ? [] : [buildBookmarkAttentionCard()];
   if (auth.isPlatformOwner) {
     cards.push(
       buildNotificationsAttentionCard(),
@@ -385,7 +386,7 @@ const primaryShortcuts: Shortcut[] = [
 
 const toolShortcuts: Shortcut[] = [
   { labelKey: 'dashboard.aDuplicates', detailKey: 'dashboard.aDuplicatesHint', to: '/dashboard/links#bookmark-tools', icon: ListChecks },
-  { labelKey: 'dashboard.aHealth', detailKey: 'dashboard.aHealthHint', to: '/dashboard/links#bookmark-tools', icon: Activity },
+  ...(isCloudflare ? [] : [{ labelKey: 'dashboard.aHealth', detailKey: 'dashboard.aHealthHint', to: '/dashboard/links#bookmark-tools', icon: Activity } satisfies Shortcut]),
   { labelKey: 'dashboard.aLlm', detailKey: 'dashboard.aLlmHint', to: '/dashboard/account#llm', icon: Bot },
   { labelKey: 'dashboard.aTokens', detailKey: 'dashboard.aTokensHint', to: '/dashboard/account#api-tokens', icon: KeyRound },
   { labelKey: 'dashboard.aNotifications', detailKey: 'dashboard.aNotificationsHint', to: '/dashboard/notifications', icon: Bell },
@@ -542,7 +543,7 @@ onMounted(() => {
       </RouterLink>
     </div>
 
-    <section class="dashboard-attention-section" :aria-label="t('dashboard.attentionTitle')">
+    <section v-if="attentionCards.length" class="dashboard-attention-section" :aria-label="t('dashboard.attentionTitle')">
       <header class="dashboard-attention-head">
         <div class="dashboard-attention-title-group">
           <h2>{{ t('dashboard.attentionTitle') }}</h2>

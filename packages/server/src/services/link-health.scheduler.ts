@@ -12,6 +12,7 @@ interface SchedulerConfig {
 }
 
 export function registerLinkHealthScheduler(app: FastifyInstance, services: AppServices) {
+  if (services.deploymentTarget === 'cloudflare') return;
   const config = schedulerConfig(process.env);
   if (!config.enabled) return;
 
@@ -46,6 +47,7 @@ export async function runScheduledLinkHealthCheck(
   now = new Date(),
   onUserError: (userId: number, error: unknown) => void = () => undefined,
 ) {
+  if (services.deploymentTarget === 'cloudflare') return { checked: 0, failed: 0 };
   const staleBefore = new Date(now.getTime() - intervalMs);
   const users = await services.repo.listUsers();
   let checked = 0;

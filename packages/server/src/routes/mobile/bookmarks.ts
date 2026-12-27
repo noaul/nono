@@ -7,6 +7,7 @@ import { sendError, sendOk } from '../../plugins/responses.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { shortenBookmarkName } from '../../services/bookmark-name.service.js';
 import { shouldSkipLinkHealthCheck } from '../../services/link-health.service.js';
+import { bookmarkForDeployment } from '../../services/deployment-policy.js';
 import type { MobileBookmarkRequestRecord, SpaceContext } from '../../services/repository.js';
 import { createSortOrder } from '../../utils/sort-order.js';
 
@@ -50,7 +51,7 @@ export async function mobileBookmarkRoutes(app: FastifyInstance, services: AppSe
         icon: '',
         description,
         sortOrder: createSortOrder(),
-        healthCheckEnabled: !shouldSkipLinkHealthCheck(url),
+        healthCheckEnabled: services.deploymentTarget !== 'cloudflare' && !shouldSkipLinkHealthCheck(url),
       },
     });
     if (result.status === 'claimed') {
@@ -60,7 +61,7 @@ export async function mobileBookmarkRoutes(app: FastifyInstance, services: AppSe
     }
     if (result.outcome === 'existing') {
       setAuditContext(request, { skip: true });
-      return sendOk(reply, { ...result.link, existing: true });
+      return sendOk(reply, { ...bookmarkForDeployment(services, result.link), existing: true });
     }
     setAuditContext(request, {
       action: 'create',
@@ -69,7 +70,7 @@ export async function mobileBookmarkRoutes(app: FastifyInstance, services: AppSe
       resourceLabel: result.link.name,
       details: { source: 'mobile-share', after: { id: result.link.id, folderId: result.link.folderId, name: result.link.name, url: result.link.url } },
     });
-    return sendOk(reply, result.link);
+    return sendOk(reply, bookmarkForDeployment(services, result.link));
   });
 }
 
@@ -87,7 +88,8 @@ async function replay(
   setAuditContext(request, { skip: true });
   const link = stored.linkId ? await services.repo.getLink(context, stored.linkId) : null;
   if (!link) return sendError(reply, 410, 'The bookmark saved by this request no longer exists');
-  return sendOk(reply, stored.outcome === 'existing' ? { ...link, existing: true } : link);
+  const bookmark = bookmarkForDeployment(services, link);
+  return sendOk(reply, stored.outcome === 'existing' ? { ...bookmark, existing: true } : bookmark);
 }
 
 function normalizeShareUrl(value: string) {

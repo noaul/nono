@@ -55,3 +55,18 @@ test('channel payloads trim values, default the name and omit an empty SMTP port
 	assert.equal(channelPayload({ ...email, config: { ...email.config, port: '465' } }).config.port, 465)
 	assert.deepEqual(emptyChannelDraft('bark').config, {})
 })
+
+test('Cloudflare has no email channel, link feed or digest settings', async () => {
+	const old = process.env.NEXT_PUBLIC_DEPLOYMENT_TARGET
+	try {
+		process.env.NEXT_PUBLIC_DEPLOYMENT_TARGET = 'cloudflare'
+		const model = await import(new URL('../src/app/(home)/notification-center-model.ts?cloudflare', import.meta.url).href)
+		assert.equal(model.NOTIFICATION_SOURCES_QUERY, 'sources=nodesk,backup')
+		assert.equal(model.isNotificationSource('links'), false)
+		assert.equal(model.availableChannelTypes.includes('email'), false)
+		assert.equal(model.channelPayload({ ...model.emptyChannelDraft('bark'), linkDigest: true }).linkDigest, false)
+	} finally {
+		if (old === undefined) delete process.env.NEXT_PUBLIC_DEPLOYMENT_TARGET
+		else process.env.NEXT_PUBLIC_DEPLOYMENT_TARGET = old
+	}
+})

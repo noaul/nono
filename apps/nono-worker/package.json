@@ -6,9 +6,9 @@
   "description": "Full Cloudflare Workers + D1 + R2 + Static Assets serverless deployment for NoNo",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "build:all": "npm --prefix ../.. run build -w packages/web && node scripts/build.mjs",
+    "build:all": "node scripts/build.mjs --web",
     "typecheck": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test test/worker-d1.test.mjs",
+    "test": "npm run build && node --test test/*.test.mjs",
     "dev": "npm run build:all && wrangler dev",
     "deploy": "npm run build:all && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",

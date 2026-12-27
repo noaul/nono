@@ -132,19 +132,28 @@ function mapAttempt(row: AttemptRow): MobilePushAttemptRecord {
   };
 }
 
-export function createD1MobileStore(getDb: () => D1Database): MobileStore {
-  const db = () => getDb();
+// D1 batches are atomic, but cannot run an interactive callback. Keep registration
+// writes local until the callback succeeds, including deletes before the quota check.
+async function deviceTransaction<T>(db: D1Database, action: (tx: MobileDeviceTx) => Promise<T>): Promise<T> {
+  const writes: D1PreparedStatement[] = [];
+  const pending = new Map<string, MobileDeviceRecord | null>();
 
-  const txImpl: MobileDeviceTx = {
+  const tx: MobileDeviceTx = {
     async sessionExpiresAt(sessionId) {
-      const row = await db()
+      const row = await db
         .prepare('SELECT expires_at FROM auth_sessions WHERE id = ?')
         .bind(sessionId)
         .first<{ expires_at: string }>();
       return row ? new Date(row.expires_at) : null;
     },
     async findDeviceByHash(provider, registrationHash) {
-      const row = await db()
+      for (const device of pending.values()) {
+        if (device?.provider === provider && device.registrationHash === registrationHash) {
+          const sessionExpiresAt = device.sessionId ? await tx.sessionExpiresAt(device.sessionId) : null;
+          return { ...device, sessionExpiresAt };
+        }
+      }
+      const row = await db
         .prepare(
           `SELECT d.*, s.expires_at AS session_expires_at
              FROM mobile_devices d
@@ -153,26 +162,34 @@ export function createD1MobileStore(getDb: () => D1Database): MobileStore {
         )
         .bind(provider, registrationHash)
         .first<DeviceRow>();
-      return row ? mapDeviceWithSession(row) : null;
+      return row && !pending.has(row.id) ? mapDeviceWithSession(row) : null;
     },
     async findDeviceByInstallation(userId, installationId) {
-      const row = await db()
+      for (const device of pending.values()) {
+        if (device?.userId === userId && device.installationId === installationId) return { ...device };
+      }
+      const row = await db
         .prepare('SELECT * FROM mobile_devices WHERE user_id = ? AND installation_id = ?')
         .bind(userId, installationId)
         .first<DeviceRow>();
-      return row ? mapDevice(row) : null;
+      return row && !pending.has(row.id) ? mapDevice(row) : null;
     },
     async countDevices(userId) {
-      const row = await db()
-        .prepare('SELECT COUNT(*) AS c FROM mobile_devices WHERE user_id = ?')
+      const { results } = await db
+        .prepare('SELECT id FROM mobile_devices WHERE user_id = ?')
         .bind(userId)
-        .first<{ c: number }>();
-      return Number(row?.c ?? 0);
+        .all<{ id: string }>();
+      let count = results.filter((row) => !pending.has(row.id)).length;
+      for (const device of pending.values()) {
+        if (device?.userId === userId) count++;
+      }
+      return count;
     },
     async createDevice(input: MobileDeviceCreate) {
       const id = randomUUID();
-      const now = new Date().toISOString();
-      await db()
+      const now = new Date();
+      const device = { ...input, id, enabled: true, revokedAt: null, disabledReason: null, createdAt: now, updatedAt: now };
+      const statement = db
         .prepare(
           `INSERT INTO mobile_devices (
              id, user_id, session_id, installation_id, provider,
@@ -192,18 +209,23 @@ export function createD1MobileStore(getDb: () => D1Database): MobileStore {
           input.revokeTokenHash,
           input.appVersion,
           input.lastRegisteredAt.toISOString(),
-          now,
-          now,
-        )
-        .run();
-      const row = await db().prepare('SELECT * FROM mobile_devices WHERE id = ?').bind(id).first<DeviceRow>();
-      return mapDevice(row!);
+          now.toISOString(),
+          now.toISOString(),
+        );
+      writes.push(statement);
+      pending.set(id, device);
+      return { ...device };
     },
     async updateDevice(id: string, patch: MobileDevicePatch) {
-      const current = await db().prepare('SELECT * FROM mobile_devices WHERE id = ?').bind(id).first<DeviceRow>();
+      let current = pending.get(id);
+      if (current === undefined) {
+        const row = await db.prepare('SELECT * FROM mobile_devices WHERE id = ?').bind(id).first<DeviceRow>();
+        current = row ? mapDevice(row) : null;
+      }
       if (!current) throw Object.assign(new Error('Device not found'), { statusCode: 404 });
-      const now = new Date().toISOString();
-      await db()
+      const changes = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+      const device = { ...current, ...changes, updatedAt: new Date() };
+      const statement = db
         .prepare(
           `UPDATE mobile_devices
               SET session_id = ?, installation_id = ?, provider = ?,
@@ -213,32 +235,41 @@ export function createD1MobileStore(getDb: () => D1Database): MobileStore {
             WHERE id = ?`,
         )
         .bind(
-          patch.sessionId !== undefined ? patch.sessionId : current.session_id,
-          patch.installationId ?? current.installation_id,
-          patch.provider ?? current.provider,
-          patch.registrationCiphertext ?? current.registration_ciphertext,
-          patch.registrationHash ?? current.registration_hash,
-          patch.revokeTokenHash ?? current.revoke_token_hash,
-          patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : current.enabled,
-          patch.revokedAt !== undefined ? (patch.revokedAt ? patch.revokedAt.toISOString() : null) : current.revoked_at,
-          patch.disabledReason !== undefined ? patch.disabledReason : current.disabled_reason,
-          patch.appVersion ?? current.app_version,
-          patch.lastRegisteredAt ? patch.lastRegisteredAt.toISOString() : current.last_registered_at,
-          now,
+          device.sessionId,
+          device.installationId,
+          device.provider,
+          device.registrationCiphertext,
+          device.registrationHash,
+          device.revokeTokenHash,
+          device.enabled ? 1 : 0,
+          device.revokedAt?.toISOString() ?? null,
+          device.disabledReason,
+          device.appVersion,
+          device.lastRegisteredAt.toISOString(),
+          device.updatedAt.toISOString(),
           id,
-        )
-        .run();
-      const updated = await db().prepare('SELECT * FROM mobile_devices WHERE id = ?').bind(id).first<DeviceRow>();
-      return mapDevice(updated!);
+        );
+      writes.push(statement);
+      pending.set(id, device);
+      return { ...device };
     },
     async deleteDevice(id: string) {
-      await db().prepare('DELETE FROM mobile_devices WHERE id = ?').bind(id).run();
+      writes.push(db.prepare('DELETE FROM mobile_devices WHERE id = ?').bind(id));
+      pending.set(id, null);
     },
   };
 
+  const result = await action(tx);
+  if (writes.length) await db.batch(writes);
+  return result;
+}
+
+export function createD1MobileStore(getDb: () => D1Database): MobileStore {
+  const db = () => getDb();
+
   return {
     async transaction<T>(action: (tx: MobileDeviceTx) => Promise<T>): Promise<T> {
-      return action(txImpl);
+      return deviceTransaction(db(), action);
     },
 
     async getDevice(id: string) {

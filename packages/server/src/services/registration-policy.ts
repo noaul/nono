@@ -1,6 +1,8 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { encryptSecret } from '../utils/crypto.js';
+import type { DeploymentOptions } from '../types.js';
+import { requireVps } from './deployment-policy.js';
 
 export const emailAddress = z.string().trim().max(254).email().toLowerCase();
 const hostname = z.string().trim().max(253).regex(/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z]{2,}$/i);
@@ -39,11 +41,12 @@ export function relayReady() {
     emailAddress.safeParse(process.env.REGISTRATION_FROM).success);
 }
 
-export function configurePolicy(old: RegistrationPolicy, input: z.infer<typeof policyInput>, key: string, origin: string | null) {
+export function configurePolicy(old: RegistrationPolicy, input: z.infer<typeof policyInput>, key: string, origin: string | null, options: DeploymentOptions = {}) {
+  if (input.verifyEmail || input.smtp) requireVps(options, 'email');
   const { smtp, widget, ...flags } = input;
   const next: RegistrationPolicy = { ...flags, revision: randomUUID() };
   if (smtp) next.smtp = encryptSecret(JSON.stringify(smtp), key);
-  else if (smtp === undefined && old.smtp) next.smtp = old.smtp;
+  else if (options.deploymentTarget !== 'cloudflare' && smtp === undefined && old.smtp) next.smtp = old.smtp;
   if (widget) next.widget = { siteKey: widget.siteKey, encryptedSecret: encryptSecret(widget.secret, key) };
   else if (widget === undefined && old.widget) next.widget = old.widget;
   if (next.verifyEmail && !next.smtp && !relayReady()) rejectRegistration(400, '请先配置 SMTP 发件邮箱');
@@ -51,14 +54,16 @@ export function configurePolicy(old: RegistrationPolicy, input: z.infer<typeof p
   return next;
 }
 
-export function policySummary(policy: RegistrationPolicy) {
+export function policySummary(policy: RegistrationPolicy, options: DeploymentOptions = {}) {
+  const mail = options.deploymentTarget !== 'cloudflare';
+  const relayConfigured = mail && relayReady();
   return {
     inviteOnly: policy.inviteOnly,
-    verifyEmail: policy.verifyEmail,
+    verifyEmail: mail && policy.verifyEmail,
     turnstile: policy.turnstile,
-    smtpConfigured: Boolean(policy.smtp),
-    relayConfigured: relayReady(),
-    relayFrom: relayReady() ? process.env.REGISTRATION_FROM : undefined,
+    smtpConfigured: mail && Boolean(policy.smtp),
+    relayConfigured,
+    relayFrom: relayConfigured ? process.env.REGISTRATION_FROM : undefined,
     widgetConfigured: Boolean(policy.widget),
     widgetSiteKey: policy.widget?.siteKey,
   };

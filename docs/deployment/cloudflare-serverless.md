@@ -1,6 +1,6 @@
 # Cloudflare 全栈无服务器（Serverless）部署与迁移手册
 
-本手册说明如何将 **NoNo + NoDesk** 完整部署到 **Cloudflare Workers + Static Assets + D1 + R2 + Cron Triggers**，实现零 VPS 免运维运行。
+本手册说明如何将 **NoNo + NoDesk** 部署到 **Cloudflare Workers + Static Assets + D1 + R2 + Cron Triggers**，实现零 VPS 免运维运行。该运行时保留核心站点功能，并主动禁用当前平台无法可靠等价实现的邮件与失效链接巡检。
 
 > [!IMPORTANT]
 > **原有的 Docker Compose + PostgreSQL 18 服务器部署方式完整保留，不受本改造影响。** 两种部署方式共享同一套前端（`packages/web`）、NoDesk（`apps/nodesk`）及服务端业务路由（`packages/server/src/routes/*`），可独立部署，也可随时从 Docker 服务器平滑迁移到 Cloudflare。
@@ -15,11 +15,11 @@
 | NoDesk 工作台前端 | 容器内 Next.js | 伴生 OpenNext Worker（`apps/nodesk`），经 Service Binding `NODESK` 同源挂载于 `/nodesk/*` |
 | NoDesk 内容与图片持久化 | Docker 持久卷 `nodesk_content` | Cloudflare R2（`NODESK_BUCKET`，内置默认 JSON 回退） |
 | 备份中心（本地 / WebDAV / 快照） | 本地磁盘卷 + `pg_dump` + WebDAV | Cloudflare R2（`BACKUP_BUCKET`）+ 便携 JSON 快照 + WebDAV（纯 `fetch`） |
-| 后台定时任务 | 进程内常驻调度器 | Cloudflare Cron Triggers（`*/15 * * * *`：`scheduled()`） |
+| 后台定时任务 | 进程内常驻调度器 | Cloudflare Cron Triggers（`*/15 * * * *`：`scheduled()`），不执行失效链接巡检 |
 
 > **运行边界说明**：
-> - Cloudflare Workers 不支持直连 SMTP 端口（25/465/587）；注册验证码邮件请配置 `REGISTRATION_RELAY_URL` / `REGISTRATION_RELAY_TOKEN` / `REGISTRATION_FROM`（HTTP 转发），通知渠道请使用 **Webhook / Telegram / Bark**。
-> - Cron 定时巡检每次触发最多批量检测 15 条最久未检书签，避免触发 Workers 子请求上限。
+> - Cloudflare 禁止 SMTP、注册邮箱验证码和邮件通知。账户邮箱仍可保存为身份字段。
+> - Cloudflare 不执行失效链接巡检、健康状态维护或失效链接通知。相关界面和接口会被禁用。
 
 ---
 
@@ -62,7 +62,7 @@ npx wrangler secret put WEBAUTHN_RP_ID --config apps/nono-worker/wrangler.toml  
 
 Worker 要求 SESSION_SECRET 至少 32 个字符、ENCRYPTION_KEY 为 64 位十六进制、BOOTSTRAP_TOKEN 至少 24 个字符。三项均须保留，否则请求返回 503，定时任务停止。
 
-如使用 Gemini OAuth、Android App Links 或邮件转发，可按需追加 `MCP_GOOGLE_CLIENT_ID`、`MCP_GOOGLE_CLIENT_SECRET`、`MCP_GOOGLE_REDIRECT_URI`、`ANDROID_RELEASE_SHA256_FINGERPRINTS`、`REGISTRATION_RELAY_URL`、`REGISTRATION_RELAY_TOKEN`、`REGISTRATION_FROM`（以及可选的退役站点跳转 `RETIRED_NOMONEY_REDIRECT_URL`、`RETIRED_NOSTAR_REDIRECT_URL`）。
+如使用 Gemini OAuth 或 Android App Links，可按需追加 `MCP_GOOGLE_CLIENT_ID`、`MCP_GOOGLE_CLIENT_SECRET`、`MCP_GOOGLE_REDIRECT_URI`、`ANDROID_RELEASE_SHA256_FINGERPRINTS`（以及可选的退役站点跳转 `RETIRED_NOMONEY_REDIRECT_URL`、`RETIRED_NOSTAR_REDIRECT_URL`）。Cloudflare 不配置邮件中继变量。
 
 ### 4. 部署伴生 NoDesk Worker（可选但推荐，支持 `/nodesk`）
 

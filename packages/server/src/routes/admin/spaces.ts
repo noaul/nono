@@ -32,6 +32,7 @@ export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
     const spaces = await services.repo.listSpaces(user.id);
     const paths = await ownerShortPaths(services.repo, Boolean(user.isOwner), spaces);
     const items = await Promise.all(spaces.map(async (space) => {
+      if (services.deploymentTarget === 'cloudflare') return publicSpace(space, paths.get(space.id));
       const site = await spaceSite(services.repo, space, user.username);
       return publicSpace(space, paths.get(space.id), isLinkHealthCheckEnabled(site.settings));
     }));
@@ -79,6 +80,7 @@ export async function spaceRoutes(app: FastifyInstance, services: AppServices) {
     setAuditContext(request, { action: 'update', resourceType: 'space', resourceId: space.id, hideResourceContent: true,
       details: { visibility: space.visibility, listed: space.listed, isDefault: space.isDefault, isHome: space.isHome, archived: Boolean(space.archivedAt) } });
     const paths = await ownerShortPaths(services.repo, Boolean(user.isOwner), [space]);
+    if (services.deploymentTarget === 'cloudflare') return sendOk(reply, publicSpace(space, paths.get(space.id)));
     const site = await spaceSite(services.repo, space, user.username);
     return sendOk(reply, publicSpace(space, paths.get(space.id), isLinkHealthCheckEnabled(site.settings)));
   });

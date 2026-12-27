@@ -81,12 +81,14 @@ export async function authRoutes(app: FastifyInstance, services: AppServices) {
     const user = await resolveUser(request, services);
     const config = await services.repo.getConfig();
     const policy = readPolicy(config);
+    // Do not silently waive a verification requirement imported from a VPS.
+    const blocked = services.deploymentTarget === 'cloudflare' && policy.verifyEmail;
     return sendOk(reply, {
-      registration: { inviteOnly: policy.inviteOnly, verifyEmail: policy.verifyEmail, turnstileSiteKey: policy.turnstile ? policy.widget?.siteKey : undefined },
+      registration: { inviteOnly: policy.inviteOnly, verifyEmail: !blocked && policy.verifyEmail, turnstileSiteKey: policy.turnstile ? policy.widget?.siteKey : undefined },
       authenticated: Boolean(user),
       setupRequired: !config.initializedAt,
       allowRegistration: config.allowRegistration,
-      registrationOpen: registrationIsOpen(config),
+      registrationOpen: !blocked && registrationIsOpen(config),
       loginMethods: effectiveLoginMethods(config),
       user,
     });

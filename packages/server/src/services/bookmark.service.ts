@@ -1,4 +1,5 @@
 import type { SpaceScope } from './space.service.js';
+import type { DeploymentOptions } from '../types.js';
 import type { BookmarkImportPlan, FolderRecord, LinkRecord, Repository } from './repository.js';
 import { createSortOrder } from '../utils/sort-order.js';
 
@@ -72,7 +73,7 @@ export function exportSpaceBookmarksHtml(sections: SpaceBookmarkSection[]) {
 
 const FALLBACK_FOLDER_KEY = '__import_fallback__';
 
-export async function importBookmarks(repo: Repository, scope: SpaceScope, html: string, selection?: BookmarkImportSelection) {
+export async function importBookmarks(repo: Repository, scope: SpaceScope, html: string, selection?: BookmarkImportSelection, options: DeploymentOptions = {}) {
   const parsed = parseBookmarksHtml(html);
   const selectedFolderTempIds = selectedIds(selection?.folderTempIds, parsed.folders.map((folder) => folder.tempId));
   const selectedLinkTempIds = selectedIds(selection?.linkTempIds, parsed.links.map((link) => link.tempId));
@@ -121,6 +122,7 @@ export async function importBookmarks(repo: Repository, scope: SpaceScope, html:
       ...(selectedFolderTempId ? { folderKey: selectedFolderTempId } : fallback),
       name: item.name,
       url: normalizedUrl,
+      ...(options.deploymentTarget === 'cloudflare' ? { healthCheckEnabled: false } : {}),
       icon: normalizeImportedIcon(item.icon),
       description: '',
       sortOrder: createSortOrder(index),

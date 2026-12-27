@@ -217,7 +217,7 @@ export function registerBookmarkTools(
         link: {
           url, name: input.name ?? url.slice(0, 240), description: input.description ?? '',
           tags: normalizeTags(input.tags ?? []), sortOrder: createSortOrder(),
-          healthCheckEnabled: !shouldSkipLinkHealthCheck(url),
+          healthCheckEnabled: services.deploymentTarget !== 'cloudflare' && !shouldSkipLinkHealthCheck(url),
         },
       };
       let result = await repo.saveBookmark(context, saveInput);

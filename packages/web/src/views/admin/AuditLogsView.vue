@@ -19,6 +19,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useI18n } from '@/composables/useI18n';
 import type { MessageKey } from '@/locales';
 import { formatShanghaiDateTime } from '@/utils/dateTime';
+import { isCloudflare } from '@/utils/deployment';
 
 const { t } = useI18n();
 const auth = getActivePinia() ? useAuthStore() : null;
@@ -82,7 +83,9 @@ const actionKeys = [
 ] as const satisfies ReadonlyArray<readonly [string, MessageKey]>;
 
 const resourceOptions = computed(() => resourceKeys.map(([value, key]) => [value, t(key)] as const));
-const actionOptions = computed(() => actionKeys.map(([value, key]) => [value, t(key)] as const));
+const actionOptions = computed(() => actionKeys
+  .filter(([value]) => !isCloudflare || !value.startsWith('health_'))
+  .map(([value, key]) => [value, t(key)] as const));
 const resourceLabels = computed(() => Object.fromEntries(resourceOptions.value) as Record<string, string>);
 const actionLabels = computed(() => Object.fromEntries(actionOptions.value) as Record<string, string>);
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));

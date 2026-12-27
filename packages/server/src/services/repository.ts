@@ -143,6 +143,7 @@ export interface BookmarkImportFolder {
 }
 
 export interface BookmarkImportLink {
+  healthCheckEnabled?: boolean;
   /** Either a folder created by this import (folderKey) or an existing owned folder (folderId). */
   folderKey?: string | null;
   folderId?: number | null;
@@ -1565,7 +1566,10 @@ export function trashPage(rows: TrashItemSummary[], limit: number, total: number
 }
 
 export function importLinkFields(item: BookmarkImportLink) {
-  return { name: item.name, url: item.url, icon: item.icon, description: item.description, sortOrder: item.sortOrder };
+  return {
+    name: item.name, url: item.url, icon: item.icon, description: item.description, sortOrder: item.sortOrder,
+    ...(item.healthCheckEnabled !== undefined ? { healthCheckEnabled: item.healthCheckEnabled } : {}),
+  };
 }
 
 export function resolveImportFolderId(item: BookmarkImportLink, idByKey: Map<string, number>) {

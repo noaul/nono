@@ -8,7 +8,7 @@ import {
   type BackupJobService,
 } from '../../../../packages/server/src/services/backup-jobs.service.js';
 import type { BackupRecord, BackupService } from '../../../../packages/server/src/services/backup.service.js';
-import { buildSearchText, tokenizeForCjkFts } from '../search.js';
+import { createD1NonoBackupAdapter } from './d1-nono-backup.js';
 import { isAllowedNodeskFile, normalizeNodeskLogicalPath, type R2NodeskContentStore } from './r2-nodesk-store.js';
 
 function httpError(statusCode: number, message: string) {
@@ -46,77 +46,34 @@ const NONO_BACKUP_TABLES = [
   'mobile_push_attempts',
 ] as const;
 
-function sortFoldersTopologically(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
-  const remaining = new Map<number, Record<string, unknown>>(rows.map((r) => [Number(r.id), r]));
-  const ordered: Array<Record<string, unknown>> = [];
-  while (remaining.size) {
-    let progressed = false;
-    for (const [id, row] of remaining) {
-      const parentId = row.parent_id != null ? Number(row.parent_id) : null;
-      if (parentId === null || !remaining.has(parentId)) {
-        ordered.push(row);
-        remaining.delete(id);
-        progressed = true;
-      }
-    }
-    if (!progressed) {
-      for (const row of remaining.values()) ordered.push(row);
-      break;
-    }
-  }
-  return ordered;
-}
-
-function buildUpsertSql(table: string, cols: string[]): string {
-  const placeholders = cols.map(() => '?').join(', ');
-  const updates = cols.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`);
-  const conflictClause = updates.length ? `ON CONFLICT(id) DO UPDATE SET ${updates.join(', ')}` : 'ON CONFLICT(id) DO NOTHING';
-  return `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${placeholders}) ${conflictClause}`;
-}
-
-function sanitizeRestoredRow(table: string, row: Record<string, unknown>, restoredAt: string): Record<string, unknown> {
-  if (table === 'mobile_devices') {
-    const wasEnabled = Boolean(row.enabled);
-    return {
-      ...row,
-      session_id: null,
-      enabled: 0,
-      disabled_reason: wasEnabled ? 'restored' : (row.disabled_reason ?? null),
-      updated_at: restoredAt,
-    };
-  }
-  if (table === 'mobile_push_attempts') {
-    const status = String(row.status || '');
-    if (status === 'pending' || status === 'sending') {
-      return {
-        ...row,
-        status: 'canceled',
-        error_code: 'restored',
-        lease_token: null,
-        lease_until: null,
-        updated_at: restoredAt,
-      };
-    }
-  }
-  if (table === 'mobile_events') {
-    const expiresAt = typeof row.expires_at === 'string' && row.expires_at < restoredAt ? row.expires_at : restoredAt;
-    return { ...row, expires_at: expiresAt };
-  }
-  return row;
-}
-
-interface NonoD1Snapshot {
-  kind: 'nono.d1-snapshot';
-  version: 1;
-  exportedAt: string;
-  tables: Record<string, Array<Record<string, unknown>>>;
-}
-
 interface NodeskR2Snapshot {
   kind: 'nono.nodesk-r2-snapshot';
   version: 1;
   exportedAt: string;
   files: Array<{ path: string; contentBase64: string }>;
+}
+
+
+function validateNodesk(body: Buffer): NodeskR2Snapshot {
+  let parsed: NodeskR2Snapshot;
+  try { parsed = JSON.parse(body.toString('utf8')); }
+  catch { throw httpError(400, 'Invalid NoDesk backup JSON'); }
+  if (parsed?.kind !== 'nono.nodesk-r2-snapshot' || parsed.version !== 1 || !Array.isArray(parsed.files)) {
+    throw httpError(400, 'Unsupported NoDesk backup format');
+  }
+  const paths = new Set<string>();
+  for (const file of parsed.files) {
+    if (!file || typeof file.path !== 'string' || typeof file.contentBase64 !== 'string' ||
+        Buffer.from(file.contentBase64, 'base64').toString('base64') !== file.contentBase64) {
+      throw httpError(400, 'Invalid NoDesk backup entry');
+    }
+    const normalized = normalizeNodeskLogicalPath(file.path);
+    if (!isAllowedNodeskFile(normalized) || paths.has(normalized)) {
+      throw httpError(400, 'Invalid or duplicate NoDesk backup path');
+    }
+    paths.add(normalized);
+  }
+  return parsed;
 }
 
 /**
@@ -127,103 +84,20 @@ export function createCloudflareBackupModuleAdapters(options: {
   getDb: () => D1Database;
   nodeskStore: R2NodeskContentStore;
 }): Record<BackupModule, BackupModuleAdapter> {
-  const nono: BackupModuleAdapter = {
-    module: 'nono',
-    extension: 'json',
-    contentType: 'application/json',
-    async export() {
-      const db = options.getDb();
-      const tables: Record<string, Array<Record<string, unknown>>> = {};
-      for (const table of NONO_BACKUP_TABLES) {
-        const res = await db.prepare(`SELECT * FROM ${table}`).all<Record<string, unknown>>();
-        tables[table] = res.results ?? [];
-      }
-      const snapshot: NonoD1Snapshot = {
-        kind: 'nono.d1-snapshot',
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        tables,
-      };
-      return Buffer.from(JSON.stringify(snapshot, null, 2), 'utf8');
-    },
-    async validate(body: Buffer) {
-      let parsed: Partial<NonoD1Snapshot>;
-      try {
-        parsed = JSON.parse(body.toString('utf8')) as Partial<NonoD1Snapshot>;
-      } catch {
-        throw httpError(400, 'Invalid NoNo backup JSON');
-      }
-      if (parsed.kind !== 'nono.d1-snapshot' || parsed.version !== 1 || !parsed.tables || typeof parsed.tables !== 'object') {
-        throw httpError(400, 'Unsupported NoNo backup format');
-      }
-      if (!Array.isArray(parsed.tables.users)) {
-        throw httpError(400, 'NoNo backup is missing users table');
-      }
-    },
-    async restore(_userId: number, body: Buffer) {
-      await nono.validate(body);
-      const snapshot = JSON.parse(body.toString('utf8')) as NonoD1Snapshot;
-      const db = options.getDb();
-      const restoredAt = new Date().toISOString();
+  const nono = createD1NonoBackupAdapter(options.getDb);
 
-      // Clear child tables in strict reverse FK order (works natively under Cloudflare D1's enforced foreign_keys = ON).
-      // Preserve surviving `users` rows via UPSERT so active `auth_sessions` are never cascade-deleted mid-restore.
-      const clearOrder = [...NONO_BACKUP_TABLES].reverse();
-      await db.prepare('DELETE FROM links_fts').run();
-      for (const table of clearOrder) {
-        if (table === 'users') continue;
-        if (table === 'folders') {
-          await db.prepare('UPDATE folders SET parent_id = NULL').run();
-        }
-        await db.prepare(`DELETE FROM ${table}`).run();
-      }
-
-      const snapshotUserIds = (snapshot.tables.users ?? [])
-        .map((u) => Number(u.id))
-        .filter((id) => Number.isFinite(id));
-      if (snapshotUserIds.length) {
-        const placeholders = snapshotUserIds.map(() => '?').join(', ');
-        await db.prepare(`DELETE FROM users WHERE id NOT IN (${placeholders})`).bind(...snapshotUserIds).run();
-      } else {
-        await db.prepare('DELETE FROM users').run();
-      }
-
-      for (const table of NONO_BACKUP_TABLES) {
-        const rawRows = snapshot.tables[table];
-        if (!Array.isArray(rawRows) || !rawRows.length) continue;
-        const rows = table === 'folders' ? sortFoldersTopologically(rawRows) : rawRows;
-        for (const rawRow of rows) {
-          const row = sanitizeRestoredRow(table, rawRow, restoredAt);
-          const cols = Object.keys(row).filter((c) => /^[a-z_][a-z0-9_]*$/.test(c));
-          if (!cols.length) continue;
-          const vals = cols.map((c) => row[c] ?? null);
-          await db.prepare(buildUpsertSql(table, cols)).bind(...vals).run();
-        }
-      }
-
-      // Rebuild CJK FTS5 index for all restored links.
-      const links = await db.prepare('SELECT id, user_id, space_id, name, url, description, tags_json, search_text FROM links').all<Record<string, unknown>>();
-      for (const l of links.results ?? []) {
-        const searchText = String(l.search_text || buildSearchText({
-          name: String(l.name || ''),
-          url: String(l.url || ''),
-          description: l.description ? String(l.description) : null,
-          tags: JSON.parse(String(l.tags_json || '[]')),
-        }));
-        const tokens = tokenizeForCjkFts(searchText);
-        await db
-          .prepare('INSERT INTO links_fts (link_id, user_id, space_id, tokens) VALUES (?, ?, ?, ?)')
-          .bind(Number(l.id), Number(l.user_id), Number(l.space_id), tokens)
-          .run();
-      }
-    },
-  };
-
+  async function requireOwner(userId: number) {
+    const owner = await options.getDb().prepare(
+      "SELECT id FROM users WHERE id = ? AND role = 'admin' AND is_owner = 1 AND status = 'active'",
+    ).bind(userId).first();
+    if (!owner) throw httpError(403, 'Only the site owner can back up or restore NoDesk');
+  }
   const nodesk: BackupModuleAdapter = {
     module: 'nodesk',
     extension: 'json',
     contentType: 'application/json',
-    async export() {
+    async export(userId) {
+      await requireOwner(userId);
       const files = await options.nodeskStore.listAllStored();
       const snapshot: NodeskR2Snapshot = {
         kind: 'nono.nodesk-r2-snapshot',
@@ -233,29 +107,10 @@ export function createCloudflareBackupModuleAdapters(options: {
       };
       return Buffer.from(JSON.stringify(snapshot, null, 2), 'utf8');
     },
-    async validate(body: Buffer) {
-      let parsed: Partial<NodeskR2Snapshot>;
-      try {
-        parsed = JSON.parse(body.toString('utf8')) as Partial<NodeskR2Snapshot>;
-      } catch {
-        throw httpError(400, 'Invalid NoDesk backup JSON');
-      }
-      if (parsed.kind !== 'nono.nodesk-r2-snapshot' || parsed.version !== 1 || !Array.isArray(parsed.files)) {
-        throw httpError(400, 'Unsupported NoDesk backup format');
-      }
-      for (const file of parsed.files) {
-        if (!file || typeof file.path !== 'string' || typeof file.contentBase64 !== 'string') {
-          throw httpError(400, 'Invalid NoDesk backup entry');
-        }
-        const normalized = normalizeNodeskLogicalPath(file.path);
-        if (!isAllowedNodeskFile(normalized)) {
-          throw httpError(400, `Disallowed NoDesk backup path: ${file.path}`);
-        }
-      }
-    },
-    async restore(_userId: number, body: Buffer) {
-      await nodesk.validate(body);
-      const snapshot = JSON.parse(body.toString('utf8')) as NodeskR2Snapshot;
+    async validate(body) { validateNodesk(body); },
+    async restore(userId: number, body: Buffer) {
+      await requireOwner(userId);
+      const snapshot = validateNodesk(body);
       if (snapshot.files.length) {
         await options.nodeskStore.batch(snapshot.files);
       }
@@ -412,6 +267,53 @@ export function createR2BackupJobService(options: {
   };
 }
 
+
+const SNAPSHOT_ID = /^\d{8}T\d{6}Z(?:-[a-f0-9]{6})?$/;
+
+function assertSnapshotId(id: string) {
+  if (!SNAPSHOT_ID.test(id)) throw httpError(400, 'Invalid backup identifier');
+}
+
+function sha256(body: Buffer) {
+  return createHash('sha256').update(body).digest('hex');
+}
+
+function parseRecord(id: string, raw: string): BackupRecord {
+  let record: BackupRecord;
+  try { record = JSON.parse(raw); }
+  catch { throw httpError(409, 'Invalid backup metadata'); }
+  if (record?.kind !== 'nono.full-backup' || record.version !== 4 || record.id !== id ||
+      !SNAPSHOT_ID.test(id) || typeof record.createdAt !== 'string' ||
+      !/^nono-local-backup-\d{8}T\d{6}Z(?:-[a-f0-9]{6})?\.json$/.test(record.filename) ||
+      !Number.isSafeInteger(record.size) || record.size <= 0 || !/^[a-f0-9]{64}$/.test(record.sha256)) {
+    throw httpError(409, 'Invalid backup metadata');
+  }
+  return record;
+}
+
+function verifyBundle(body: Buffer) {
+  try {
+    const bundle = JSON.parse(body.toString('utf8'));
+    if (bundle.kind !== 'nono.local-backup-bundle' || bundle.version !== 1) throw new Error();
+    for (const module of ['nono', 'nodesk']) {
+      const artifact = bundle.modules[module];
+      const bytes = Buffer.from(artifact.body, 'base64');
+      if (artifact.module !== module || artifact.encoding !== 'base64' || artifact.size !== bytes.length ||
+          artifact.sha256 !== sha256(bytes) || bytes.toString('base64') !== artifact.body) throw new Error();
+      if (module === 'nodesk') {
+        validateNodesk(bytes);
+      } else {
+        const snapshot = JSON.parse(bytes.toString('utf8'));
+        if (snapshot.kind !== 'nono.d1-snapshot' || snapshot.version !== 1 ||
+            !NONO_BACKUP_TABLES.every(table => Array.isArray(snapshot.tables[table])) ||
+            !snapshot.tables.users.some((u: { is_owner: number }) => u.is_owner === 1)) throw new Error();
+      }
+    }
+  } catch {
+    throw httpError(409, 'Invalid backup bundle or module checksum mismatch');
+  }
+}
+
 /**
  * Cloudflare `BackupService` for `/api/admin/backups` & scheduled Cron backups.
  * Uses WebDAV when configured; otherwise stores full snapshots directly in Cloudflare R2 (`BACKUP_BUCKET`).
@@ -426,10 +328,41 @@ export function createCloudflareBackupService(options: {
 
   async function ownerId() {
     const row = await options.getDb()
-      .prepare("SELECT id FROM users WHERE role = 'admin' AND is_owner = 1 ORDER BY id ASC LIMIT 1")
+      .prepare("SELECT id FROM users WHERE role = 'admin' AND is_owner = 1 AND status = 'active' ORDER BY id ASC LIMIT 1")
       .first<{ id: number }>();
     if (!row) throw httpError(503, 'An administrator account is required for backup');
     return row.id;
+  }
+
+  // BackupService has no caller argument. Its HTTP routes must be restricted to the owner.
+  // This archive is intentionally never accepted as a portable NoNo import.
+  async function createArchive(uid: number, id: string, createdAt: string) {
+    const local = await options.backupCenter.createLocalBackup(uid, 'nodesk');
+    const db = options.getDb();
+    const results = await db.batch(NONO_BACKUP_TABLES.map(table => db.prepare(`SELECT * FROM ${table}`)));
+    const tables = Object.fromEntries(NONO_BACKUP_TABLES.map((name, i) => [name, results[i].results]));
+    const bytes = Buffer.from(JSON.stringify({ kind: 'nono.d1-snapshot', version: 1, exportedAt: createdAt, tables }));
+    const nono = {
+      module: 'nono', encoding: 'base64', extension: 'json', contentType: 'application/json',
+      size: bytes.length, sha256: sha256(bytes), body: bytes.toString('base64'),
+    };
+    return Buffer.from(JSON.stringify({
+      kind: 'nono.local-backup-bundle', version: 1, id, createdAt, sourceCommit: options.sourceCommit || 'cloudflare-worker',
+      modules: { nono, nodesk: JSON.parse(local.body.toString('utf8')).artifact },
+    }));
+  }
+
+  async function readSnapshot(id: string) {
+    assertSnapshotId(id);
+    const bucket = options.getBucket();
+    const path = `${R2_BACKUP_PREFIX}${id}.json`;
+    const [meta, data] = await Promise.all([bucket.get(`${R2_BACKUP_PREFIX}${id}.meta.json`), bucket.get(path)]);
+    if (!meta || !data) throw httpError(404, 'Backup not found');
+    const record = parseRecord(id, await meta.text());
+    const body = Buffer.from(await data.arrayBuffer());
+    if (body.length !== record.size || sha256(body) !== record.sha256) throw httpError(409, 'Backup checksum mismatch');
+    verifyBundle(body);
+    return { record, path, filename: record.filename, size: body.length, contentType: 'application/json', body };
   }
 
   function batchToRecord(batch: BackupBatchManifest): BackupRecord {
@@ -455,18 +388,21 @@ export function createCloudflareBackupService(options: {
         return (await options.backupCenter.listWebDavBatches()).map(batchToRecord);
       }
       const bucket = options.getBucket();
-      const listed = await bucket.list({ prefix: R2_BACKUP_PREFIX });
       const records: BackupRecord[] = [];
-      for (const obj of listed.objects) {
-        if (!obj.key.endsWith('.meta.json')) continue;
-        const meta = await bucket.get(obj.key);
-        if (!meta) continue;
-        try {
-          records.push(JSON.parse(await meta.text()) as BackupRecord);
-        } catch {
-          // Skip malformed metadata
+      let cursor: string | undefined;
+      do {
+        const listed = await bucket.list({ prefix: R2_BACKUP_PREFIX, cursor });
+        for (const obj of listed.objects) {
+          if (!obj.key.endsWith('.meta.json')) continue;
+          const meta = await bucket.get(obj.key);
+          if (!meta) continue;
+          const id = obj.key.slice(R2_BACKUP_PREFIX.length, -'.meta.json'.length);
+          const raw = await meta.text();
+          try { records.push(parseRecord(id, raw)); }
+          catch { /* Skip malformed metadata without losing the rest of the history. */ }
         }
-      }
+        cursor = listed.truncated ? listed.cursor : undefined;
+      } while (cursor);
       return records.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
 
@@ -475,33 +411,38 @@ export function createCloudflareBackupService(options: {
       if (await options.backupCenter.isWebDavConfigured()) {
         return batchToRecord(await options.backupCenter.backupToWebDav(uid));
       }
-      const local = await options.backupCenter.createLocalBackup(uid, 'all');
-      const id = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-      const sha256 = createHash('sha256').update(local.body).digest('hex');
+      const createdAt = new Date().toISOString();
+      const id = createdAt.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z') + '-' + randomUUID().slice(0, 6);
+      const body = await createArchive(uid, id, createdAt);
+      verifyBundle(body);
       const record: BackupRecord = {
         kind: 'nono.full-backup',
         version: 4,
         id,
-        filename: local.filename,
-        createdAt: new Date().toISOString(),
+        filename: `nono-local-backup-${id}.json`,
+        createdAt,
         sourceCommit: options.sourceCommit || 'cloudflare-worker',
-        size: local.body.length,
-        sha256,
+        size: body.length,
+        sha256: sha256(body),
         status: 'verified',
         components: ['postgres', 'nodesk'],
         componentRecords: {},
       };
       const bucket = options.getBucket();
-      await bucket.put(`${R2_BACKUP_PREFIX}${id}.json`, local.body, {
-        httpMetadata: { contentType: 'application/json' },
-      });
-      await bucket.put(`${R2_BACKUP_PREFIX}${id}.meta.json`, JSON.stringify(record), {
-        httpMetadata: { contentType: 'application/json' },
-      });
+      const path = `${R2_BACKUP_PREFIX}${id}.json`;
+      const httpMetadata = { contentType: 'application/json' };
+      await bucket.put(path, body, { httpMetadata });
+      try {
+        await bucket.put(`${R2_BACKUP_PREFIX}${id}.meta.json`, JSON.stringify(record), { httpMetadata });
+      } catch (error) {
+        await bucket.delete(path).catch(() => undefined);
+        throw error;
+      }
       return record;
     },
 
     async remove(id: string) {
+      assertSnapshotId(id);
       if (await options.backupCenter.isWebDavConfigured()) {
         return options.backupCenter.removeWebDavBatch(id);
       }
@@ -516,40 +457,25 @@ export function createCloudflareBackupService(options: {
     },
 
     async verify(id: string) {
-      const records = await this.list();
-      const found = records.find((r) => r.id === id);
-      if (!found) throw httpError(404, 'Backup not found');
-      return found;
+      if (await options.backupCenter.isWebDavConfigured()) {
+        throw httpError(501, 'Standalone verification of WebDAV batches is unavailable');
+      }
+      return (await readSnapshot(id)).record;
     },
 
     async drill() {
-      throw httpError(400, 'Use the Backup Center restore API on Cloudflare deployments');
+      throw httpError(501, 'Snapshot restore drills are unavailable on Cloudflare');
     },
 
     async restore() {
-      throw httpError(400, 'Use the Backup Center restore API on Cloudflare deployments');
+      throw httpError(501, 'Full snapshot restore is unavailable on Cloudflare');
     },
 
     async resolveDownload(id: string) {
       if (await options.backupCenter.isWebDavConfigured()) {
-        throw httpError(400, 'Use the Backup Center download API');
+        throw httpError(501, 'WebDAV downloads are unavailable through the snapshot API');
       }
-      const bucket = options.getBucket();
-      const [metaObj, dataObj] = await Promise.all([
-        bucket.get(`${R2_BACKUP_PREFIX}${id}.meta.json`),
-        bucket.get(`${R2_BACKUP_PREFIX}${id}.json`),
-      ]);
-      if (!metaObj || !dataObj) throw httpError(404, 'Backup not found');
-      const record = JSON.parse(await metaObj.text()) as BackupRecord;
-      const body = Buffer.from(await dataObj.arrayBuffer());
-      return {
-        record,
-        path: `${R2_BACKUP_PREFIX}${id}.json`,
-        filename: record.filename,
-        size: body.length,
-        contentType: 'application/json',
-        body,
-      } as unknown as Awaited<ReturnType<BackupService['resolveDownload']>>;
+      return readSnapshot(id);
     },
   };
 }

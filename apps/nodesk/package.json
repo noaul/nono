@@ -11,7 +11,7 @@
     "svg": "node scripts/gen-svgs-index.js",
     "build": "next build",
     "start": "next start",
-    "build:cf": "opennextjs-cloudflare build",
+    "build:cf": "node scripts/build-cloudflare.mjs",
     "preview": "opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare deploy",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"

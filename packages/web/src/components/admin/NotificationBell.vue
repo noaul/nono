@@ -4,6 +4,7 @@ import { Bell, CheckCheck } from '@lucide/vue';
 import { apiRequest, jsonBody } from '@/api/client';
 import type { AdminNotification, AdminNotificationFeed } from '@/api/types';
 import { useI18n } from '@/composables/useI18n';
+import { visibleNotificationFeed } from '@/utils/deployment';
 
 const { t } = useI18n();
 
@@ -23,7 +24,7 @@ async function load() {
   }
   isLoading.value = true;
   try {
-    feed.value = await apiRequest<AdminNotificationFeed>('/api/admin/notifications?limit=5');
+    feed.value = visibleNotificationFeed(await apiRequest<AdminNotificationFeed>('/api/admin/notifications?limit=5'));
   } catch {
     feed.value = { items: [], unreadCount: 0, generatedAt: '' };
   } finally {

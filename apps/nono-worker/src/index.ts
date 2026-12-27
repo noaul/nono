@@ -40,8 +40,6 @@ import { createNotificationService } from '../../../packages/server/src/services
 import { createNotificationDispatcher } from '../../../packages/server/src/services/notification-dispatch.service.js';
 import { createMobileDeviceService } from '../../../packages/server/src/services/mobile-devices.service.js';
 import { createMobilePushOutbox } from '../../../packages/server/src/services/mobile-push-outbox.service.js';
-import { checkLinksHealth, listBrokenLinks } from '../../../packages/server/src/services/link-health.service.js';
-import { isLinkHealthCheckEnabled } from '../../../packages/server/src/utils/site-settings.js';
 import { BookmarkToolError } from '../../../packages/server/src/services/mcp/bookmark-access.js';
 import type { AppServices, ReadinessChecks } from '../../../packages/server/src/types.js';
 import { WebRouter } from './runtime/web-router.js';
@@ -68,6 +66,8 @@ import {
 
 export interface Env {
   DB: D1Database;
+  WRITES: DurableObjectNamespace;
+  RATE_LIMITS: DurableObjectNamespace;
   NODESK_BUCKET: R2Bucket;
   BACKUP_BUCKET?: R2Bucket;
   ASSETS?: Fetcher;
@@ -86,9 +86,6 @@ export interface Env {
   MCP_GOOGLE_CLIENT_SECRET?: string;
   MCP_GOOGLE_REDIRECT_URI?: string;
   ANDROID_RELEASE_SHA256_FINGERPRINTS?: string;
-  REGISTRATION_RELAY_URL?: string;
-  REGISTRATION_RELAY_TOKEN?: string;
-  REGISTRATION_FROM?: string;
   RETIRED_NOMONEY_REDIRECT_URL?: string;
   RETIRED_NOSTAR_REDIRECT_URL?: string;
   TZ?: string;
@@ -150,9 +147,6 @@ function syncProcessEnv(env: Env) {
     'MCP_GOOGLE_REDIRECT_URI',
     'CORS_ORIGIN',
     'ANDROID_RELEASE_SHA256_FINGERPRINTS',
-    'REGISTRATION_RELAY_URL',
-    'REGISTRATION_RELAY_TOKEN',
-    'REGISTRATION_FROM',
     'NONO_PUBLIC_URL',
     'TZ',
   ] as const;
@@ -244,6 +238,7 @@ async function getWorkerApp(env: Env, requestOrigin: string): Promise<WorkerAppI
 
   const auditLogService = createAuditLogService(repo);
   const notificationService = createNotificationService({
+    deploymentTarget: 'cloudflare',
     prisma,
     nodeskReader: async (user) => {
       const [content, site] = await Promise.all([
@@ -260,6 +255,7 @@ async function getWorkerApp(env: Env, requestOrigin: string): Promise<WorkerAppI
   });
 
   const notificationDispatcher = createNotificationDispatcher({
+    deploymentTarget: 'cloudflare',
     prisma,
     notificationService,
     delivery: {
@@ -269,7 +265,6 @@ async function getWorkerApp(env: Env, requestOrigin: string): Promise<WorkerAppI
       privateOutboundHosts,
     },
     publicUrl: effectiveOrigin,
-    listBrokenLinks: (userId) => listBrokenLinks(repo, userId),
   });
 
   const mobileDevices = createMobileDeviceService({ store: mobileStore, encryptionKey });
@@ -287,6 +282,7 @@ async function getWorkerApp(env: Env, requestOrigin: string): Promise<WorkerAppI
   };
 
   const services: AppServices = {
+    deploymentTarget: 'cloudflare',
     prisma,
     repo,
     get sessionSecret() {
@@ -339,7 +335,14 @@ async function getWorkerApp(env: Env, requestOrigin: string): Promise<WorkerAppI
     readinessCheck,
   };
 
-  const router = new WebRouter();
+  const router = new WebRouter(async (ip, route, max) => {
+    const limiter = currentEnv().RATE_LIMITS.getByName(ip);
+    const result = await limiter.fetch('https://internal/limit', {
+      method: 'POST', body: JSON.stringify({ route, max }),
+    });
+    if (!result.ok) throw new Error('Rate limiter unavailable');
+    return Number(await result.text());
+  });
   const app = router.asFastify();
 
   await responsePlugin(app);
@@ -597,76 +600,68 @@ async function runScheduledMaintenance(env: Env) {
     const auditConfig = await services.repo.getAuditConfig();
     await services.repo.deleteAuditLogsBefore(new Date(now.getTime() - auditConfig.retentionDays * 24 * 60 * 60 * 1000));
 
-    // 3. Batched link health checks (up to 15 stalest links per Cron tick to respect Worker subrequest limits).
-    // Only spaces that explicitly enabled linkHealthCheck participate (off by default).
-    const staleCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-    const staleRows = await env.DB
-      .prepare(
-        `SELECT l.id, l.user_id, l.space_id, l.folder_id, l.name, l.url, l.sort_order, l.health_check_enabled, l.created_at, l.updated_at,
-                s.ordinal AS space_ordinal, s.appearance_json AS space_appearance, st.settings_json AS site_settings
-           FROM links l
-           JOIN spaces s ON s.id = l.space_id AND s.user_id = l.user_id
-           LEFT JOIN sites st ON st.user_id = s.user_id AND s.ordinal = 1
-          WHERE l.health_check_enabled = 1 AND s.archived_at IS NULL
-            AND (l.health_checked_at IS NULL OR l.health_checked_at < ?)
-          ORDER BY COALESCE(l.health_checked_at, '') ASC, l.id ASC
-          LIMIT 40`,
-      )
-      .bind(staleCutoff)
-      .all<Record<string, unknown>>();
-
-    const bySpace = new Map<string, { userId: number; spaceId: number; links: Array<Parameters<typeof checkLinksHealth>[0][number]> }>();
-    let scheduledLinksCount = 0;
-    for (const row of staleRows.results ?? []) {
-      if (scheduledLinksCount >= 15) break;
-      const ordinal = Number(row.space_ordinal ?? 0);
-      let parsedSettings: Record<string, unknown> = {};
-      if (ordinal === 1 && typeof row.site_settings === 'string' && row.site_settings) {
-        try { parsedSettings = JSON.parse(row.site_settings) as Record<string, unknown>; } catch { parsedSettings = {}; }
-      } else if (typeof row.space_appearance === 'string' && row.space_appearance) {
-        try {
-          const parsedAppearance = JSON.parse(row.space_appearance) as { settings?: Record<string, unknown> };
-          parsedSettings = parsedAppearance?.settings && typeof parsedAppearance.settings === 'object' ? parsedAppearance.settings : {};
-        } catch { parsedSettings = {}; }
-      }
-      if (!isLinkHealthCheckEnabled(parsedSettings)) continue;
-      const key = `${row.user_id}:${row.space_id}`;
-      const bucket = bySpace.get(key) ?? { userId: Number(row.user_id), spaceId: Number(row.space_id), links: [] };
-      bucket.links.push({
-        id: Number(row.id),
-        folderId: Number(row.folder_id),
-        name: String(row.name),
-        url: String(row.url),
-        sortOrder: Number(row.sort_order),
-        healthCheckEnabled: true,
-        createdAt: new Date(String(row.created_at)),
-        updatedAt: new Date(String(row.updated_at)),
-      });
-      bySpace.set(key, bucket);
-      scheduledLinksCount += 1;
-    }
-    for (const batch of bySpace.values()) {
-      const checked = await checkLinksHealth(batch.links, workerRequestSafeResource, { concurrency: 3 });
-      await services.repo.updateLinkHealth(
-        { userId: batch.userId, spaceId: batch.spaceId },
-        checked.results.map((item) => ({
-          id: item.id,
-          url: item.url,
-          status: item.status,
-          statusCode: item.statusCode,
-          reason: item.reason,
-          finalUrl: item.finalUrl,
-          checkedAt: new Date(item.checkedAt),
-        })),
-      );
-    }
-
-    // 4. Scheduled backups, scheduled bookmark exports, and notification dispatch.
+    // 3. Scheduled backups, scheduled bookmark exports, and notification dispatch.
     await services.backupAutomationService.runDue().catch(() => undefined);
     await services.bookmarkExportService.runDue().catch(() => undefined);
     await services.notificationDispatcher.runDue().catch(() => undefined);
-    await services.notificationDispatcher.runLinkDigests().catch(() => undefined);
   });
+}
+
+// One SQLite-backed object per client. Only registered patterns become keys.
+export class RequestBudget {
+  private readonly sql: SqlStorage;
+
+  constructor(state: DurableObjectState) {
+    this.sql = state.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS budgets (route TEXT PRIMARY KEY, expires INTEGER, hits INTEGER)');
+  }
+
+  async fetch(request: Request) {
+    const { route, max } = await request.json<{ route: string; max: number }>();
+    const now = Date.now();
+    const row = this.sql.exec<{ hits: number; expires: number }>(
+      `INSERT INTO budgets VALUES (?, ?, 1) ON CONFLICT(route) DO UPDATE SET
+         hits = CASE WHEN expires <= ? THEN 1 ELSE hits + 1 END,
+         expires = CASE WHEN expires <= ? THEN excluded.expires ELSE expires END
+       RETURNING hits, expires`, route, now + 60000, now, now,
+    ).one();
+    return new Response(String(row.hits > max ? Math.ceil((row.expires - now) / 1000) : 0));
+  }
+}
+
+function handleApi(request: Request, env: Env) {
+  const { origin } = new URL(request.url);
+  syncProcessEnv(env);
+  return envStorage.run({ env, requestOrigin: origin }, async () => {
+    const { router } = await getWorkerApp(env, origin);
+    return router.handle(request);
+  });
+}
+
+// MCP authorization checks and edits must see a stable space even if another
+// isolate is archiving it. Queue mutations and scheduled jobs on the same object.
+// Ordinary reads bypass the queue. D1 batches provide rollback within each edit.
+export class WriteCoordinator {
+  private tail = Promise.resolve();
+
+  constructor(_state: DurableObjectState, private readonly env: Env) {}
+
+  async fetch(request: Request): Promise<Response> {
+    const previous = this.tail;
+    let release!: () => void;
+    this.tail = new Promise<void>(resolve => { release = resolve; });
+    try {
+      await previous;
+      // No public backend path maps to this internal-only maintenance URL.
+      if (new URL(request.url).pathname === '/__maintenance') {
+        await runScheduledMaintenance(this.env);
+        return new Response(null, { status: 204 });
+      }
+      return await handleApi(request, this.env);
+    } finally {
+      release();
+    }
+  }
 }
 
 export default {
@@ -700,11 +695,8 @@ export default {
     const isBackendRoute = !isOAuthConsentPage && (BACKEND_PATH_RE.test(pathname) || AVATAR_IMAGE_RE.test(pathname));
 
     if (isBackendRoute) {
-      syncProcessEnv(env);
-      return envStorage.run({ env, requestOrigin: url.origin }, async () => {
-        const { router } = await getWorkerApp(env, url.origin);
-        return router.handle(request);
-      });
+      if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return handleApi(request, env);
+      return env.WRITES.getByName('nono').fetch(request);
     }
 
     // 4. Serve R2-persisted NoDesk images/favicon first (both `/images/*` and `/nodesk/images/*`),
@@ -754,6 +746,8 @@ export default {
 
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (!validSecrets(env)) throw new Error('Worker secrets are missing or invalid');
-    ctx.waitUntil(runScheduledMaintenance(env));
+    ctx.waitUntil(env.WRITES.getByName('nono').fetch('https://internal/__maintenance', { method: 'POST' }).then(response => {
+      if (!response.ok) throw new Error('Maintenance failed');
+    }));
   },
 };

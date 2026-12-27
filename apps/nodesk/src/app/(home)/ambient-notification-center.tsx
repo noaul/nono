@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { normalizeWorkbenchHref } from './ambient-workbench-settings'
 import {
 	CHANNEL_TYPES,
+	availableChannelTypes,
+	cloudflare,
 	channelDraftFromChannel,
 	channelPayload,
 	emptyChannelDraft,
@@ -87,7 +89,7 @@ export function AmbientNotificationCenter() {
 				...item,
 				href: normalizeWorkbenchHref(item.href, window.location.origin) || ''
 			})))
-			setChannels(nextChannels.items)
+			setChannels(nextChannels.items.filter(channel => !cloudflare || channel.type !== 'email'))
 			setDeliveries(nextDeliveries.items.filter(item => isNotificationSource(item.source)))
 		} catch (event) {
 			setError(event instanceof Error ? event.message : '通知中心加载失败。')
@@ -209,10 +211,10 @@ export function AmbientNotificationCenter() {
 
 				{draft && typeInfo && <div className='ambient-backup-policy-block'>
 					<div className='ambient-webdav-grid'>
-						<label><span>类型</span><select value={draft.type} disabled={Boolean(draft.id)} onChange={event => setDraft(emptyChannelDraft(event.target.value as ChannelType))}>{(Object.keys(CHANNEL_TYPES) as ChannelType[]).map(type => <option key={type} value={type}>{CHANNEL_TYPES[type].label}</option>)}</select></label>
+						<label><span>类型</span><select value={draft.type} disabled={Boolean(draft.id)} onChange={event => setDraft(emptyChannelDraft(event.target.value as ChannelType))}>{availableChannelTypes.map(type => <option key={type} value={type}>{CHANNEL_TYPES[type].label}</option>)}</select></label>
 						<label><span>名称</span><input value={draft.name} maxLength={80} onChange={event => setDraft({ ...draft, name: event.target.value })} placeholder={typeInfo.label} /></label>
 						<label><span>推送级别</span><select value={draft.minSeverity} onChange={event => setDraft({ ...draft, minSeverity: event.target.value as Severity })}>{(Object.keys(SEVERITY_LABELS) as Severity[]).map(level => <option key={level} value={level}>{SEVERITY_LABELS[level]}及以上</option>)}</select></label>
-						<label className='ambient-policy-toggle is-wide'><input type='checkbox' checked={draft.linkDigest} onChange={event => setDraft({ ...draft, linkDigest: event.target.checked })} /><span>失效链接改为每周一 09:00 汇总推送一次（不再逐条推送）</span></label>
+						{!cloudflare && <label className='ambient-policy-toggle is-wide'><input type='checkbox' checked={draft.linkDigest} onChange={event => setDraft({ ...draft, linkDigest: event.target.checked })} /><span>失效链接改为每周一 09:00 汇总推送一次（不再逐条推送）</span></label>}
 						{typeInfo.fields.map(field => <label key={field.key} className={field.wide ? 'is-wide' : ''}>
 							<span>{field.label}</span>
 							<input type={field.secret ? 'password' : field.type || 'text'} autoComplete='off' value={draft.config[field.key] || ''} placeholder={field.secret && draft.secretsSet[field.key] ? '已保存，留空不修改' : field.placeholder} onChange={event => updateDraft(field.key, event.target.value)} />
@@ -227,10 +229,10 @@ export function AmbientNotificationCenter() {
 
 				{channels.length ? <div className='ambient-batch-history'>{channels.map(channel => <div className='ambient-batch-row ambient-channel-row' key={channel.id}>
 					<span className='ambient-batch-state' role='img' aria-label={channel.lastError ? '最近推送失败' : '工作正常'}>{channel.lastError ? <XCircle size={16} /> : <CheckCircle2 size={16} />}</span>
-					<span><strong>{channel.name}</strong><small>{CHANNEL_TYPES[channel.type as ChannelType]?.label || channel.type} · {SEVERITY_LABELS[channel.minSeverity as Severity] || channel.minSeverity}及以上{channel.linkDigest ? ' · 失效链接周报' : ''} · {channel.lastError ? `最近失败：${channel.lastError}` : `最近成功：${formatDate(channel.lastSuccessAt)}`}</small></span>
+					<span><strong>{channel.name}</strong><small>{CHANNEL_TYPES[channel.type as ChannelType]?.label || channel.type} · {SEVERITY_LABELS[channel.minSeverity as Severity] || channel.minSeverity}及以上{!cloudflare && channel.linkDigest ? ' · 失效链接周报' : ''} · {channel.lastError ? `最近失败：${channel.lastError}` : `最近成功：${formatDate(channel.lastSuccessAt)}`}</small></span>
 					<label className='ambient-policy-toggle' title={channel.enabled ? '已启用' : '已停用'}><input type='checkbox' checked={channel.enabled} disabled={Boolean(busy)} onChange={() => void toggleChannel(channel)} /><span>{channel.enabled ? '启用' : '停用'}</span></label>
 					<button type='button' title='发送测试消息' aria-label={`发送测试消息：${channel.name}`} disabled={Boolean(busy)} onClick={() => void testChannel(channel)}>{busy === `test-${channel.id}` ? <LoaderCircle className='is-spinning' size={15} /> : <Send size={15} />}</button>
-					{channel.linkDigest && <button type='button' title='立即发送失效链接周报' aria-label={`立即发送失效链接周报：${channel.name}`} disabled={Boolean(busy)} onClick={() => void sendLinkDigest(channel)}>{busy === `digest-${channel.id}` ? <LoaderCircle className='is-spinning' size={15} /> : <LinkIcon size={15} />}</button>}
+					{!cloudflare && channel.linkDigest && <button type='button' title='立即发送失效链接周报' aria-label={`立即发送失效链接周报：${channel.name}`} disabled={Boolean(busy)} onClick={() => void sendLinkDigest(channel)}>{busy === `digest-${channel.id}` ? <LoaderCircle className='is-spinning' size={15} /> : <LinkIcon size={15} />}</button>}
 					<button type='button' title='编辑' aria-label={`编辑渠道：${channel.name}`} disabled={Boolean(busy)} onClick={() => setDraft(channelDraftFromChannel(channel))}><Pencil size={15} /></button>
 					<button type='button' title='删除' aria-label={`删除渠道：${channel.name}`} disabled={Boolean(busy)} onClick={() => removeChannel(channel)}><Trash2 size={15} /></button>
 				</div>)}</div> : !draft && <div className='ambient-backup-empty'>还没有推送渠道。添加 Bark 或 Telegram 后，手机上就能收到提醒。</div>}

@@ -21,6 +21,7 @@ import { notifyError, notifySuccess } from '@/composables/useToasts';
 import { useI18n } from '@/composables/useI18n';
 import type { MessageKey } from '@/locales';
 import { formatShanghaiDateTime } from '@/utils/dateTime';
+import { isCloudflare, visibleNotificationFeed } from '@/utils/deployment';
 
 const { t } = useI18n();
 
@@ -49,6 +50,7 @@ const sourceOptions = computed(() => {
   const counts = new Map<AdminNotificationSource, number>();
   supportedItems.value.forEach((item) => counts.set(item.source, (counts.get(item.source) || 0) + 1));
   return (Object.keys(sourceMeta) as AdminNotificationSource[])
+    .filter(source => !isCloudflare || source !== 'links')
     .map((source) => ({ source, count: counts.get(source) || 0, ...sourceMeta[source] }));
 });
 
@@ -61,7 +63,7 @@ async function load() {
   isLoading.value = true;
   error.value = '';
   try {
-    feed.value = await apiRequest<AdminNotificationFeed>('/api/admin/notifications?limit=100');
+    feed.value = visibleNotificationFeed(await apiRequest<AdminNotificationFeed>('/api/admin/notifications?limit=100'));
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('notifications.loadFailed');
   } finally {
@@ -122,7 +124,7 @@ function spaceHeaders(spaceId?: number | null): Record<string, string> | undefin
 }
 
 async function disableBookmarkHealth(item: AdminNotification) {
-  if (!item.entityId || isWorking(item, 'disable')) return;
+  if (isCloudflare || !item.entityId || isWorking(item, 'disable')) return;
   setWorking(item, 'disable', true);
   error.value = '';
   try {
@@ -269,7 +271,7 @@ onMounted(load);
           >
             <CheckCheck :size="15" /> {{ isMarkingAll ? t('notifications.markingAll') : t('notifications.markAllRead') }}
           </button>
-          <a class="button secondary compact" data-testid="open-notification-center" href="/nodesk/?settings=notifications">
+          <a v-if="!isCloudflare" class="button secondary compact" data-testid="open-notification-center" href="/nodesk/?settings=notifications">
             <BellRing :size="15" /> {{ t('notifications.manageChannels') }}
           </a>
         </div>

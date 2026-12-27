@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { AppServices } from '../../types.js';
 import { requireBrowserSession, selectedSpace } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
-import { accountAddress, isReservedSlug, siteUpdateSchema } from '../../utils/site-settings.js';
+import { accountAddress, isLinkHealthCheckEnabled, isReservedSlug, siteUpdateSchema } from '../../utils/site-settings.js';
+import { requireVps } from '../../services/deployment-policy.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { backgroundLocation } from '../../utils/background.js';
 import { spaceContext } from '../../services/space.service.js';
@@ -17,13 +18,14 @@ export async function siteRoutes(app: FastifyInstance, services: AppServices) {
     if (!user) return;
     const space = await selectedSpace(request, services, user);
     const site = await spaceSite(services.repo, space, user.username);
-    return sendOk(reply, publicAdminSite(site));
+    return sendOk(reply, publicAdminSite(site, services));
   });
 
   app.put('/api/admin/site', async (request, reply) => {
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
     const input = siteUpdateSchema.parse(request.body);
+    if (isLinkHealthCheckEnabled(input.settings)) requireVps(services, 'link health checks');
     const space = await selectedSpace(request, services, user);
     const current = await spaceSite(services.repo, space, user.username);
     const before = siteAuditSnapshot(current);
@@ -62,7 +64,7 @@ export async function siteRoutes(app: FastifyInstance, services: AppServices) {
       resourceLabel: updated.name,
       details: { before, after: siteAuditSnapshot(updated) },
     });
-    return sendOk(reply, publicAdminSite(updated));
+    return sendOk(reply, publicAdminSite(updated, services));
   });
 }
 
@@ -79,8 +81,11 @@ function mergeSiteSettings(current: Record<string, unknown> | undefined, input: 
   return { ...(current || {}), ...patch };
 }
 
-function publicAdminSite(site: NonNullable<Awaited<ReturnType<AppServices['repo']['getSite']>>>) {
+function publicAdminSite(site: NonNullable<Awaited<ReturnType<AppServices['repo']['getSite']>>>, services: AppServices) {
   const { guestAccessPasswordHash, ...publicSite } = site;
+  if (services.deploymentTarget === 'cloudflare') {
+    publicSite.settings = { ...site.settings, linkHealthCheck: { enabled: false } };
+  }
   return { ...publicSite, splashEnabled: splashEnabled(site), backgroundImage: backgroundLocation(site.backgroundImage), guestAccessPasswordSet: Boolean(guestAccessPasswordHash) };
 }
 

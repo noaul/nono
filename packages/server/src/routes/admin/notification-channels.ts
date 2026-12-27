@@ -5,6 +5,7 @@ import { requireBrowserSession } from '../../plugins/auth.js';
 import { sendOk } from '../../plugins/responses.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { numericParam } from '../../utils/route-params.js';
+import { requireVps } from '../../services/deployment-policy.js';
 import {
   encodeChannelConfig,
   NOTIFICATION_CHANNEL_TYPES,
@@ -32,24 +33,33 @@ const updateSchema = z.object({
 const MAX_CHANNELS_PER_USER = 20;
 
 export async function notificationChannelRoutes(app: FastifyInstance, services: AppServices) {
+  const cloudflare = services.deploymentTarget === 'cloudflare';
+  const listChannels = async (userId: number) => {
+    const channels = await services.prisma.notificationChannel.findMany({ where: { userId }, orderBy: { id: 'asc' } });
+    return cloudflare ? channels.filter(channel => channel.type !== 'email') : channels;
+  };
   const owned = async (userId: number, id: number) => {
     const channel = await services.prisma.notificationChannel.findFirst({ where: { id, userId } });
     if (!channel) throw Object.assign(new Error('Notification channel not found'), { statusCode: 404 });
+    if (channel.type === 'email') requireVps(services, 'email');
     return channel;
   };
 
   app.get('/api/admin/notification-channels', async (request, reply) => {
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
-    const channels = await services.prisma.notificationChannel.findMany({ where: { userId: user.id }, orderBy: { id: 'asc' } });
-    return sendOk(reply, { items: channels.map(publicChannel) });
+    const channels = await listChannels(user.id);
+    return sendOk(reply, { items: channels.map(channel => publicChannel(cloudflare ? { ...channel, linkDigest: false } : channel)) });
   });
 
   app.post('/api/admin/notification-channels', async (request, reply) => {
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
     const input = createSchema.parse(request.body);
-    if (await services.prisma.notificationChannel.count({ where: { userId: user.id } }) >= MAX_CHANNELS_PER_USER) {
+    if (input.type === 'email') requireVps(services, 'email');
+    if (input.linkDigest) requireVps(services, 'link health checks');
+    const count = cloudflare ? (await listChannels(user.id)).length : await services.prisma.notificationChannel.count({ where: { userId: user.id } });
+    if (count >= MAX_CHANNELS_PER_USER) {
       throw Object.assign(new Error(`At most ${MAX_CHANNELS_PER_USER} notification channels are allowed`), { statusCode: 400 });
     }
     const channel = await services.prisma.notificationChannel.create({
@@ -72,13 +82,14 @@ export async function notificationChannelRoutes(app: FastifyInstance, services: 
     if (!user) return;
     const current = await owned(user.id, numericParam(request, 'id'));
     const input = updateSchema.parse(request.body);
+    if (input.linkDigest) requireVps(services, 'link health checks');
     const channel = await services.prisma.notificationChannel.update({
       where: { id: current.id },
       data: {
         name: input.name,
         enabled: input.enabled,
         minSeverity: input.minSeverity,
-        linkDigest: input.linkDigest,
+        linkDigest: cloudflare ? false : input.linkDigest,
         config: input.config ? encodeChannelConfig(current.type as never, input.config, current.config, services.encryptionKey) as object : undefined,
       },
     });
@@ -90,6 +101,7 @@ export async function notificationChannelRoutes(app: FastifyInstance, services: 
   app.post('/api/admin/notification-channels/:id/link-digest', async (request, reply) => {
     const user = await requireBrowserSession(request, reply, services);
     if (!user) return;
+    requireVps(services, 'link health checks');
     const channel = await owned(user.id, numericParam(request, 'id'));
     const result = await services.notificationDispatcher.sendLinkDigest(channel, user);
     if (!result.ok && !result.skipped) throw Object.assign(new Error(result.error || 'Delivery failed'), { statusCode: 502 });

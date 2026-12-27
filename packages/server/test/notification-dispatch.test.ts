@@ -173,6 +173,31 @@ describe('deliverToChannel', () => {
 });
 
 describe('notification dispatcher', () => {
+  it.each(['cloudflare', 'vps'] as const)('filters legacy channels and link alerts for %s', async (deploymentTarget) => {
+    const prisma = fakePrisma();
+    const { deps, posts } = deliveryDeps();
+    const email = await addChannel(prisma, { type: 'email', config: { host: 'smtp.example.test', to: 'me@example.test' } });
+    const hook = await addChannel(prisma, { type: 'webhook', config: { url: 'https://hooks.test/x' } });
+    const items = [item('dead'), item('backup', { source: 'backup' })];
+    const listBrokenLinks = vi.fn(async () => [{ name: 'dead', url: 'https://dead.test/', status: '404' }]);
+    const dispatcher = createNotificationDispatcher({
+      deploymentTarget, prisma: prisma as any, delivery: deps, listBrokenLinks,
+      notificationService: { list: async () => ({ items, unreadCount: 2, urgentUnreadCount: 0, generatedAt: '' }) },
+    });
+    await dispatcher.runDue();
+    const cf = deploymentTarget === 'cloudflare';
+    expect.soft(prisma.deliveries.map(row => row.key)).toEqual(cf ? ['backup'] : ['dead', 'backup', 'dead', 'backup']);
+    expect.soft(posts[0].body.text).toContain('Title backup');
+    expect.soft(posts[0].body.text.includes('Title dead')).toBe(!cf);
+    Object.assign(hook, { linkDigest: true, createdAt: new Date(0) });
+    await dispatcher.runLinkDigests();
+    expect.soft((await dispatcher.sendLinkDigest(hook, admin)).ok).toBe(!cf);
+    expect.soft((await dispatcher.test(email, admin)).ok).toBe(!cf);
+    expect.soft(listBrokenLinks).toHaveBeenCalledTimes(cf ? 0 : 2);
+    expect.soft(deps.sendMail).toHaveBeenCalledTimes(cf ? 0 : 2);
+    expect(posts).toHaveLength(cf ? 1 : 3);
+  });
+
   function setup(items: NotificationItem[], depsOverrides: Partial<ChannelDeliveryDeps> = {}) {
     const prisma = fakePrisma();
     const { deps, posts } = deliveryDeps(depsOverrides);
@@ -223,16 +248,43 @@ describe('notification channel routes', () => {
   let app: FastifyInstance;
   afterEach(async () => { await app?.close(); });
 
-  async function start() {
+  async function start(deploymentTarget?: 'cloudflare') {
     const repo = new MemoryRepository(false);
     const prisma = fakePrisma();
     const { deps, posts } = deliveryDeps();
     const notificationDispatcher = createNotificationDispatcher({ prisma: prisma as any, notificationService: { list: vi.fn() } as any, delivery: deps });
-    app = await buildApp({ repo, prisma: prisma as any, sessionSecret, encryptionKey, notificationDispatcher });
+    app = await buildApp({ deploymentTarget, repo, prisma: prisma as any, sessionSecret, encryptionKey, notificationDispatcher });
     const setup = await app.inject({ method: 'POST', url: '/api/auth/setup', payload: { username: 'admin', email: 'admin@nono.test', password: 'Password2026!' } });
     const cookie = String(setup.headers['set-cookie']).split(';', 1)[0];
     return { prisma, posts, cookie };
   }
+
+  it('blocks Cloudflare email and digest API calls even with legacy rows and a custom dispatcher', async () => {
+    const { cookie, prisma, posts } = await start('cloudflare');
+    const headers = { cookie };
+    const url = '/api/admin/notification-channels';
+    const mail = { type: 'email', name: 'mail', config: { host: 'smtp.example.test', to: 'me@example.test' } };
+    const hook = { type: 'webhook', name: 'hook', config: { url: 'https://hooks.test/x' } };
+    const email = await addChannel(prisma, mail);
+    const channel = await addChannel(prisma, hook);
+    channel.linkDigest = true;
+    const listed = await app.inject({ method: 'GET', url, headers });
+    expect.soft(listed.json().data.items).toEqual([expect.objectContaining({ type: 'webhook', linkDigest: false })]);
+    for (const payload of [mail, { ...hook, linkDigest: true }]) {
+      expect.soft((await app.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(403);
+    }
+    for (const id of [email.id, channel.id]) {
+      const payload = id === email.id ? { enabled: true } : { linkDigest: true };
+      expect.soft((await app.inject({ method: 'PATCH', url: url + '/' + id, headers, payload })).statusCode).toBe(403);
+    }
+    for (const path of [email.id + '/test', channel.id + '/link-digest']) {
+      expect.soft((await app.inject({ method: 'POST', url: url + '/' + path, headers })).statusCode).toBe(403);
+    }
+    const updated = await app.inject({ method: 'PATCH', url: url + '/' + channel.id, headers, payload: { name: 'new' } });
+    expect.soft(updated.json().data).toMatchObject({ name: 'new', linkDigest: false });
+    expect((await app.inject({ method: 'POST', url: url + '/' + channel.id + '/test', headers })).statusCode).toBe(200);
+    expect(posts).toHaveLength(1);
+  });
 
   it('creates, lists, updates, tests and deletes channels without exposing secrets', async () => {
     const { cookie, posts } = await start();

@@ -51,8 +51,8 @@ describe('NoNo MCP bookmark tools', () => {
     await Promise.all(connections.splice(0).map((client) => client.close()));
   });
 
-  async function connect(context = alice, granted = scopes, id = 'grant-alice', report?: (name: string, success: boolean) => void) {
-    const services = { repo, sessionSecret: 'local-mcp-test-signing-secret' } as AppServices;
+  async function connect(context = alice, granted = scopes, id = 'grant-alice', report?: (name: string, success: boolean) => void, deploymentTarget?: AppServices['deploymentTarget']) {
+    const services = { repo, sessionSecret: 'local-mcp-test-signing-secret', deploymentTarget } as AppServices;
     const server = new McpServer({ name: 'NoNo', version: '1.0.0' });
     registerBookmarkTools(server, services, { ...context, scopes: granted, id }, report);
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -75,6 +75,13 @@ describe('NoNo MCP bookmark tools', () => {
   async function bookmark(folderId: number, name: string, url = 'https://example.test/', tags = [name]) {
     return repo.createLink({ folderId, name, url, tags, sortOrder: 0 });
   }
+
+  it('leaves checks disabled for Cloudflare MCP saves', async () => {
+    const client = await connect(alice, scopes, 'grant-cf', undefined, 'cloudflare');
+    const result = await call(client, 'create_bookmark', { url: 'https://example.test/' });
+    expect(result.view.status).toBe('created');
+    expect((await repo.listLinks(alice))[0].healthCheckEnabled).toBe(false);
+  });
 
   it('registers exactly twelve tools and requires the independent grant scopes', async () => {
     const report = vi.fn();

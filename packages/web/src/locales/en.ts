@@ -1015,6 +1015,8 @@ export const en: Messages = {
     emptyFilteredHint: 'Try adjusting the keyword, tag, or status filter, or clear filters to return to the current folder.',
     emptyFolderTitle: 'No bookmarks in this folder yet',
     emptyFolderHint: 'Add a bookmark below, or search and filter across all folders.',
+    emptySearchHint: 'Try a different keyword or tag, or clear filters to return to the current folder.',
+    emptyFolderSearchHint: 'Add a bookmark below, or search across all folders.',
     searchAria: 'Search bookmarks',
     noHealthCheck: 'No health check run yet',
     checkedAt: 'Checked {date}',

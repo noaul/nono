@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { DEFAULT_LOCALE, t, type Locale } from '../utils/i18n.js';
-import type { AuthUser } from '../types.js';
+import type { AuthUser, DeploymentOptions } from '../types.js';
 import type { BackupService } from './backup.service.js';
 import type { BackupAutomationService, BackupAutomationSnapshot } from './backup-automation.service.js';
 import { shouldSkipLinkHealthCheck } from './link-health.service.js';
@@ -44,7 +44,7 @@ export interface NotificationService {
   dismiss(user: AuthUser, key: string): Promise<void>;
 }
 
-export interface NotificationServiceOptions {
+export interface NotificationServiceOptions extends DeploymentOptions {
   prisma: PrismaClient;
   /** NoDesk content for the user: `calendarEvents` from the planner and the legacy site file. */
   nodeskReader: (user: AuthUser) => Promise<unknown>;
@@ -65,7 +65,8 @@ export function createNotificationService(options: NotificationServiceOptions): 
   async function collect(user: AuthUser, sources?: NotificationSource[], locale: Locale = DEFAULT_LOCALE): Promise<RawNotification[]> {
     const requested = sources?.length ? new Set(sources) : null;
     const includes = (source: NotificationSource) => !requested || requested.has(source);
-    const links = includes('links') ? await collectLinkNotifications(options.prisma, user.id, now(), locale) : [];
+    const links = options.deploymentTarget !== 'cloudflare' && includes('links')
+      ? await collectLinkNotifications(options.prisma, user.id, now(), locale) : [];
     const globalCollectors: Array<Promise<RawNotification[]>> = [];
     if (user.isOwner) {
       if (includes('nodesk')) globalCollectors.push(collectNodeskNotifications(() => options.nodeskReader(user), now(), timeZone));

@@ -13,6 +13,7 @@ import { createSortOrder } from '../../utils/sort-order.js';
 import { setAuditContext } from '../../plugins/audit.js';
 import { numericParam } from '../../utils/route-params.js';
 import { currentSessionId } from '../../services/session.service.js';
+import { bookmarkForDeployment, requireVps } from '../../services/deployment-policy.js';
 
 const linkUpdateSchema = z.object({
   folderId: z.coerce.number().int().positive().optional(),
@@ -63,17 +64,19 @@ const linkSearchSchema = z.object({
   health: z.enum(['unchecked', 'issues', 'ignored', ...LINK_HEALTH_STATUSES]).optional(),
 });
 
-// Local addresses are skipped even if the user tries to resume checks.
-function adminBookmark(link: LinkRecord) {
-  if (link.healthCheckEnabled !== false) return link;
-  return { ...link, healthCheckUnavailable: shouldSkipLinkHealthCheck(link.url) };
-}
-
 export async function linkRoutes(app: FastifyInstance, services: AppServices) {
+  const cloudflare = services.deploymentTarget === 'cloudflare';
+  function adminBookmark(link: LinkRecord) {
+    if (cloudflare) return bookmarkForDeployment(services, link);
+    if (link.healthCheckEnabled !== false) return link;
+    return { ...link, healthCheckUnavailable: shouldSkipLinkHealthCheck(link.url) };
+  }
+
   app.get('/api/admin/links/search', async (request, reply) => {
     const context = await requireBookmarkSpace(request, reply, services);
     if (!context) return;
     const input = linkSearchSchema.parse(request.query);
+    if (input.health) requireVps(services, 'link health checks');
     const folders = await services.repo.listFolders(context);
     const byId = new Map(folders.map((folder) => [folder.id, folder]));
     let folderIds: number[] | undefined;
@@ -84,7 +87,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
     const hits = await services.repo.searchLinks(context, input.q, { limit: input.limit, folderIds, tag: input.tag, health: input.health });
     return sendOk(reply, {
       query: input.q,
-      items: hits.map((hit) => ({ ...hit, folderPath: folderPath(byId, hit.folderId) })),
+      items: hits.map((hit) => ({ ...bookmarkForDeployment(services, hit), folderPath: folderPath(byId, hit.folderId) })),
     });
   });
 
@@ -158,6 +161,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
     const context = await requireBookmarkSpace(request, reply, services);
     if (!context) return;
     const body = linkCreateSchema.parse(request.body);
+    if (cloudflare && Object.hasOwn(request.body as object, 'healthCheckEnabled')) requireVps(services, 'link health checks');
     const url = normalizeUrl(body.url);
     const name = body.nameMode === 'manual' ? String(body.name || '').trim() || shortenBookmarkName('', url) : shortenBookmarkName(body.name, url);
     const { link: created, existing } = await services.repo.saveBookmark(context, {
@@ -169,7 +173,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
         icon: body.icon || '',
         description: body.description || '',
         sortOrder: Number(body.sortOrder || createSortOrder()),
-        healthCheckEnabled: !shouldSkipLinkHealthCheck(url),
+        healthCheckEnabled: !cloudflare && !shouldSkipLinkHealthCheck(url),
         tags: normalizeTags(body.tags),
       },
     });
@@ -215,7 +219,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
     const groups = new Map<string, typeof links>();
     for (const link of links) {
       const key = duplicateUrlKey(link.url);
-      groups.set(key, [...(groups.get(key) || []), link]);
+      groups.set(key, [...(groups.get(key) || []), bookmarkForDeployment(services, link)]);
     }
     return sendOk(reply, {
       groups: [...groups.entries()]
@@ -254,6 +258,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.post('/api/admin/links/health-check', async (request, reply) => {
     const user = await requireAuth(request, reply, services);
     if (!user) return;
+    requireVps(services, 'link health checks');
     const space = await selectedSpace(request, services, user);
     const site = await spaceSite(services.repo, space, user.username);
     if (!isLinkHealthCheckEnabled(site.settings)) {
@@ -288,6 +293,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
   app.post('/api/admin/links/health-repair', async (request, reply) => {
     const context = await requireBookmarkSpace(request, reply, services);
     if (!context) return;
+    requireVps(services, 'link health checks');
     const ids = uniqueNumericIds((request.body as any)?.ids);
     const ownedLinks = await services.repo.getLinksByIds(context, ids);
     if (ownedLinks.length !== ids.length) throw Object.assign(new Error('Link not found'), { statusCode: 404 });
@@ -313,6 +319,7 @@ export async function linkRoutes(app: FastifyInstance, services: AppServices) {
     const context = await requireBookmarkSpace(request, reply, services);
     if (!context) return;
     const { tags, ...fields } = linkUpdateSchema.parse(request.body);
+    if (fields.healthCheckEnabled !== undefined) requireVps(services, 'link health checks');
     const body: Partial<LinkRecord> = fields;
     if (tags) body.tags = normalizeTags(tags);
     const linkId = numericParam(request);

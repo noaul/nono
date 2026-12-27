@@ -20,7 +20,7 @@ export async function bookmarkRoutes(app: FastifyInstance, services: AppServices
     const body = request.body as any;
     const html = String(body?.html || '');
     if (!html.trim()) throw Object.assign(new Error('Bookmark HTML is required'), { statusCode: 400 });
-    const result = await importBookmarks(services.repo, context, html, body?.selection);
+    const result = await importBookmarks(services.repo, context, html, body?.selection, services);
     setAuditContext(request, { action: 'import', resourceType: 'bookmark', resourceLabel: '浏览器书签导入', details: { result } });
     return sendOk(reply, result);
   });

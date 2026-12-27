@@ -7,6 +7,7 @@ import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useI18n } from '@/composables/useI18n';
 import { validateAccountAddress } from '@/utils/address';
+import { isCloudflare } from '@/utils/deployment';
 
 const { t } = useI18n();
 
@@ -25,8 +26,9 @@ const sending = ref(false);
 const countdown = ref(0);
 let timer: ReturnType<typeof setInterval> | undefined;
 
+const verifyEmail = computed(() => !isCloudflare && auth.registration.verifyEmail);
 const hasVerificationControls = computed(() => Boolean(
-  auth.registration.inviteOnly || auth.registration.turnstileSiteKey || auth.registration.verifyEmail,
+  auth.registration.inviteOnly || auth.registration.turnstileSiteKey || verifyEmail.value,
 ));
 const proofReady = computed(() => (
   (!auth.registration.turnstileSiteKey || Boolean(token.value))
@@ -41,7 +43,7 @@ watch(() => form.email, () => { emailCode.value = ''; message.value = ''; });
 onBeforeUnmount(() => clearInterval(timer));
 
 async function sendCode() {
-  if (!proofReady.value || !form.email.trim() || sending.value || countdown.value || submitting.value) return;
+  if (!verifyEmail.value || !proofReady.value || !form.email.trim() || sending.value || countdown.value || submitting.value) return;
   sending.value = true;
   error.value = '';
   message.value = '';
@@ -68,7 +70,7 @@ const addressPreview = computed(() => {
 const canSubmit = computed(() => (
   auth.registrationOpen
   && !submitting.value && !sending.value && proofReady.value
-  && (!auth.registration.verifyEmail || /^\d{6}$/.test(emailCode.value))
+  && (!verifyEmail.value || /^\d{6}$/.test(emailCode.value))
   && addressStatus.value === 'ok'
   && Boolean(form.email.trim())
   && Boolean(form.password)
@@ -94,7 +96,7 @@ async function submit() {
       displayName: form.displayName.trim() || undefined,
       password: form.password,
       ...proof(),
-      ...(auth.registration.verifyEmail && { emailCode: emailCode.value }),
+      ...(verifyEmail.value && { emailCode: emailCode.value }),
     });
     message.value = t('auth.registerOk');
     await router.push('/login');
@@ -194,7 +196,7 @@ async function submit() {
             :site-key="auth.registration.turnstileSiteKey"
             @token="token = $event"
           />
-          <div v-if="auth.registration.verifyEmail" class="field">
+          <div v-if="verifyEmail" class="field">
             <label for="register-code">{{ t('signup.code') }}</label>
             <div class="code-row">
               <input

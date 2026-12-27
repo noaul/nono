@@ -14,6 +14,7 @@ import { getSceneIntensity, getTheme, type PublicTheme } from '@/utils/themes';
 import { useHashTabs } from '@/composables/useHashTabs';
 import { useI18n } from '@/composables/useI18n';
 import { useSpacesStore } from '@/stores/spaces';
+import { isCloudflare } from '@/utils/deployment';
 
 const { t } = useI18n();
 
@@ -127,7 +128,7 @@ onMounted(async () => {
     Object.assign(form, site, { settings: { ...(site.settings || {}) } });
     hydrateAppearance(site);
     const savedHealthCheck = (site.settings as { linkHealthCheck?: { enabled?: unknown } } | null)?.linkHealthCheck;
-    linkHealthCheckEnabled.value = savedHealthCheck?.enabled === true;
+    linkHealthCheckEnabled.value = !isCloudflare && savedHealthCheck?.enabled === true;
     Object.assign(portal, getPortalSettings(site.settings, import.meta.env.VITE_NODESK_URL));
     const savedSearchEngines = getSearchEngineSettings(site.settings, site.searchUrlTemplate);
     searchEngines.defaultId = savedSearchEngines.defaultId;
@@ -160,7 +161,7 @@ async function save(successMessage = t('site.saved')) {
         appearance: { ...appearance },
         theme: { ...theme },
         appearancePresets: appearancePresets.value,
-        linkHealthCheck: { enabled: linkHealthCheckEnabled.value },
+        linkHealthCheck: isCloudflare ? undefined : { enabled: linkHealthCheckEnabled.value },
         portal: { ...portal },
         searchEngines: {
           defaultId: searchEngines.defaultId,
@@ -175,13 +176,15 @@ async function save(successMessage = t('site.saved')) {
     };
     const site = await apiRequest<Site>('/api/admin/site', { method: 'PUT', body: jsonBody(payload) });
     Object.assign(form, site, { settings: { ...payload.settings, ...(site.settings || {}) } });
-    try {
-      const spacesStore = useSpacesStore();
-      if (spacesStore.activeSpace) spacesStore.activeSpace.linkHealthCheckEnabled = linkHealthCheckEnabled.value;
-    } catch {
-      // Pinia may not be installed in isolated unit tests.
+    if (!isCloudflare) {
+      try {
+        const spacesStore = useSpacesStore();
+        if (spacesStore.activeSpace) spacesStore.activeSpace.linkHealthCheckEnabled = linkHealthCheckEnabled.value;
+      } catch {
+        // Pinia may not be installed in isolated unit tests.
+      }
+      window.dispatchEvent(new CustomEvent('nono:notifications-changed'));
     }
-    window.dispatchEvent(new CustomEvent('nono:notifications-changed'));
     message.value = successMessage;
   } catch (event) {
     error.value = event instanceof Error ? event.message : t('common.saveFailed');
@@ -257,7 +260,7 @@ function setDefaultSearchEngine(id: string) {
             <input v-model="form.localSearchFirst" type="checkbox" />
             <span><strong>{{ t('site.localFirst') }}</strong></span>
           </label>
-          <label class="switch-row wide">
+          <label v-if="!isCloudflare" class="switch-row wide">
             <input v-model="linkHealthCheckEnabled" data-testid="site-link-health-check" type="checkbox" />
             <span>
               <strong>{{ t('site.linkHealthCheck') }}</strong>

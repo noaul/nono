@@ -45,6 +45,14 @@ const configSchema = z.object({
 }).strict();
 
 export async function userRoutes(app: FastifyInstance, services: AppServices) {
+  function publicConfig(config: AppConfigRecord) {
+    return {
+      id: config.id, allowRegistration: config.allowRegistration,
+      registrationPolicy: policySummary(readPolicy(config), services),
+      settings: { theme: config.settings.theme },
+    };
+  }
+
   await permissionRoutes(app, services);
 
   app.get('/api/admin/users', async (request, reply) => {
@@ -134,7 +142,7 @@ export async function userRoutes(app: FastifyInstance, services: AppServices) {
       const { registrationPolicy, ...general } = input;
       const updated = await services.repo.updateConfig({
         ...general,
-        ...(registrationPolicy ? { registrationPolicy: configurePolicy(readPolicy(current), registrationPolicy, services.encryptionKey, services.webAuthnOrigin) } : {}),
+        ...(registrationPolicy ? { registrationPolicy: configurePolicy(readPolicy(current), registrationPolicy, services.encryptionKey, services.webAuthnOrigin, services) } : {}),
         settings: input.settings ? { ...current.settings, ...input.settings } : current.settings,
       });
       const response = publicConfig(updated);
@@ -142,10 +150,6 @@ export async function userRoutes(app: FastifyInstance, services: AppServices) {
       return sendOk(reply, response);
     });
   });
-}
-
-function publicConfig(config: AppConfigRecord) {
-  return { id: config.id, allowRegistration: config.allowRegistration, registrationPolicy: policySummary(readPolicy(config)), settings: { theme: config.settings.theme } };
 }
 
 function managedUser(user: UserRecord) {

@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_NODESK_URL?: string;
+  readonly VITE_DEPLOYMENT_TARGET?: 'vps' | 'cloudflare';
 }
 
 interface ImportMeta {

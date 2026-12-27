@@ -85,7 +85,13 @@ async function createTestWorker(omitSecret, extraEnv = {}) {
               'index.js': { type: 'esm', contents: fs.readFileSync(WORKER_SCRIPT, 'utf8') },
             },
           },
+          exports: {
+            WriteCoordinator: { type: 'durable-object', storage: 'sqlite' },
+            RequestBudget: { type: 'durable-object', storage: 'sqlite' },
+          },
           env: {
+            WRITES: { type: 'durable-object', worker: 'nono-worker', exportName: 'WriteCoordinator' },
+            RATE_LIMITS: { type: 'durable-object', worker: 'nono-worker', exportName: 'RequestBudget' },
             DB: { type: 'd1', id: 'nono-worker-test-db', name: 'nono-worker-test-db' },
             NODESK_BUCKET: { type: 'r2', name: 'nono-nodesk-test' },
             BACKUP_BUCKET: { type: 'r2', name: 'nono-backups-test' },
@@ -818,15 +824,15 @@ test('Cloudflare Worker: NoDesk R2 content/images, planner, R2 Backup Center, mo
     const searchRestored = await req('/api/admin/links/search?q=' + encodeURIComponent('备份还原'), { cookie });
     assert.equal(searchRestored.status, 200);
     assert.equal(searchRestored.data.items.length, 1);
-    assert.equal(searchRestored.data.items[0].id, backupLink.data.id);
+    assert.equal(searchRestored.data.items[0].name, backupLink.data.name);
 
-    // Restored mobile device is disabled and pending push attempt is canceled (matching Docker DISABLE_RESTORED_MOBILE_DEVICES_SQL)
+    // User-scoped NoNo v2 restore leaves mobile bindings and push history untouched.
     const devAfter = await db.prepare("SELECT enabled, disabled_reason FROM mobile_devices WHERE id = 'dev-1'").first();
-    assert.equal(devAfter.enabled, 0);
-    assert.equal(devAfter.disabled_reason, 'restored');
+    assert.equal(devAfter.enabled, 1);
+    assert.equal(devAfter.disabled_reason, null);
     const attAfter = await db.prepare("SELECT status, error_code FROM mobile_push_attempts WHERE id = 'att-1'").first();
-    assert.equal(attAfter.status, 'canceled');
-    assert.equal(attAfter.error_code, 'restored');
+    assert.equal(attAfter.status, 'pending');
+    assert.equal(attAfter.error_code, null);
 
     // R2 Snapshot backup via /api/admin/backups
     const snap = await req('/api/admin/backups', { method: 'POST', cookie, body: {} });
@@ -996,5 +1002,78 @@ test('Worker refuses setup when any required secret is empty', async () => {
     } finally {
       await mf.dispose();
     }
+  }
+});
+
+
+test('Worker enforces per-route limits across simultaneous requests', async () => {
+  const { mf, req } = await createTestWorker();
+  try {
+    const login = () => req('/api/auth/login', { method: 'POST', body: {} });
+    const results = await Promise.all(Array.from({ length: 6 }, login));
+    const limited = results.filter(r => r.status === 429);
+    assert.equal(limited.length, 1);
+    assert.ok(Number(limited[0].headers.get('retry-after')) > 0);
+    assert.equal((await req('/api/auth/session')).status, 200);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test('Worker blocks VPS-only actions and serializes mobile bindings', async () => {
+  const { mf, req } = await createTestWorker();
+  try {
+    const setup = await req('/api/auth/setup', {
+      method: 'POST',
+      body: { username: 'nono', email: 'nono@example.com', displayName: 'Owner', password: 'Password123!', bootstrapToken: BOOTSTRAP_TOKEN },
+    });
+    const cookie = setup.sessionCookie;
+    assert.ok(cookie);
+    for (const [path, body] of [
+      ['/api/auth/email-code', { email: 'test@example.org' }],
+      ['/api/admin/links/health-check', {}],
+      ['/api/admin/links/health-repair', {}],
+      ['/api/admin/notification-channels', { type: 'email', name: 'SMTP', config: {} }],
+    ]) {
+      const response = await req(path, { method: 'POST', cookie, body });
+      assert.ok([403, 404, 501].includes(response.status), path + ' ' + response.status);
+    }
+    const register = () => req('/api/mobile/devices', {
+      method: 'POST', cookie, body: { installationId: 'phone-001', provider: 'xiaomi', registrationId: 'new-device', appVersion: '1' },
+    });
+    const bindings = await Promise.all([register(), register(), register()]);
+    assert.deepEqual(bindings.map(r => r.status), [200, 200, 200]);
+    assert.equal(new Set(bindings.map(r => r.data.deviceId)).size, 1);
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test('Worker preserves invitation if the user, site or space cannot be created', async () => {
+  const { mf, req, db } = await createTestWorker();
+  try {
+    const setup = await req('/api/auth/setup', {
+      method: 'POST',
+      body: { username: 'nono', email: 'nono@example.com', displayName: 'Owner', password: 'Password123!', bootstrapToken: BOOTSTRAP_TOKEN },
+    });
+    const cookie = setup.sessionCookie;
+    const policy = await req('/api/admin/config', { method: 'PUT', cookie, body: {
+      allowRegistration: true, registrationPolicy: { inviteOnly: true, verifyEmail: false, turnstile: false },
+    } });
+    assert.equal(policy.status, 200);
+    const invite = await req('/api/admin/registration-invites', { method: 'POST', cookie, body: {} });
+    assert.equal(invite.status, 200);
+    const register = () => req('/api/auth/register', { method: 'POST', body: {
+      username: 'alice', email: 'alice@example.org', inviteCode: invite.data.code, password: randomBytes(20).toString('base64url') + 'aA7!',
+    } });
+    await db.prepare("CREATE TRIGGER unavailable BEFORE INSERT ON spaces BEGIN SELECT RAISE(ABORT, 'write failed'); END").run();
+    assert.ok((await register()).status >= 400);
+    assert.equal(await db.prepare('SELECT used_at FROM registration_invites').first('used_at'), null);
+    assert.equal(await db.prepare("SELECT id FROM users WHERE username = 'alice'").first(), null);
+    await db.prepare('DROP TRIGGER unavailable').run();
+    assert.equal((await register()).status, 200);
+    assert.ok(await db.prepare('SELECT used_at FROM registration_invites').first('used_at'));
+  } finally {
+    await mf.dispose();
   }
 });

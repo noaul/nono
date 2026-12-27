@@ -17,6 +17,7 @@ import { notifyError, notifyInfo, notifySuccess } from '@/composables/useToasts'
 import { useI18n } from '@/composables/useI18n';
 import { useSpacesStore } from '@/stores/spaces';
 import { formatShanghaiDateTime } from '@/utils/dateTime';
+import { isCloudflare } from '@/utils/deployment';
 import { sharedBookmarkDraft } from '@/utils/sharedBookmark';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -32,7 +33,7 @@ const spaceHealthSettingKnown = computed(() => (
   Boolean(spacesStore.value?.activeSpace && typeof spacesStore.value.activeSpace.linkHealthCheckEnabled === 'boolean')
 ));
 const spaceHealthCheckEnabled = computed(() => (
-  !spaceHealthSettingKnown.value || spacesStore.value?.activeSpace?.linkHealthCheckEnabled === true
+  !isCloudflare && (!spaceHealthSettingKnown.value || spacesStore.value?.activeSpace?.linkHealthCheckEnabled === true)
 ));
 const isTogglingSpaceHealth = ref(false);
 const folders = ref<Folder[]>([]);
@@ -81,6 +82,7 @@ const HEALTH_SUMMARY_ORDER: readonly LinkStatus[] = [
 
 const searchTerm = ref('');
 function healthFromQuery(value: unknown): LinkHealthFilter {
+  if (isCloudflare) return '';
   return HEALTH_FILTER_OPTIONS.find(option => option === value) ?? '';
 }
 const selectedHealth = ref<LinkHealthFilter>(healthFromQuery(route?.query.health));
@@ -776,7 +778,7 @@ async function loadDuplicates() {
 }
 
 async function toggleHealthCheck(link: Link) {
-  if (updatingHealthIds.value.has(link.id)) return;
+  if (isCloudflare || updatingHealthIds.value.has(link.id)) return;
   const enabled = link.healthCheckEnabled === false;
   updatingHealthIds.value.add(link.id);
   try {
@@ -799,7 +801,7 @@ const checkableIds = computed(() => filteredLinks.value
   .map(link => link.id));
 
 async function toggleSpaceHealthCheck() {
-  if (!spacesStore.value?.activeSpace || isTogglingSpaceHealth.value) return;
+  if (isCloudflare || !spacesStore.value?.activeSpace || isTogglingSpaceHealth.value) return;
   const next = !spaceHealthCheckEnabled.value;
   isTogglingSpaceHealth.value = true;
   try {
@@ -1132,7 +1134,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div
-          v-if="healthSummaryItems.length && !sortMode"
+          v-if="!isCloudflare && healthSummaryItems.length && !sortMode"
           class="health-summary-bar"
           data-testid="health-summary-bar"
           role="group"
@@ -1196,9 +1198,9 @@ onBeforeUnmount(() => {
                 @keydown.esc="searchTerm && (searchTerm = '')"
               />
             </div>
-            <div class="health-filter-controls">
+            <div v-if="!isCloudflare" class="health-filter-controls">
               <label
-                v-if="spaceHealthSettingKnown && !sortMode"
+                v-if="!isCloudflare && spaceHealthSettingKnown && !sortMode"
                 class="health-switch-pill"
                 :class="{ 'is-enabled': spaceHealthCheckEnabled }"
                 :title="t('site.linkHealthCheckHint')"
@@ -1406,7 +1408,8 @@ onBeforeUnmount(() => {
             </span>
             <div class="links-empty-copy">
               <strong>{{ hasActiveFilters ? t('links.emptyFilteredTitle') : t('links.emptyFolderTitle') }}</strong>
-              <p>{{ hasActiveFilters ? t('links.emptyFilteredHint') : t('links.emptyFolderHint') }}</p>
+              <p v-if="isCloudflare">{{ hasActiveFilters ? t('links.emptySearchHint') : t('links.emptyFolderSearchHint') }}</p>
+              <p v-else>{{ hasActiveFilters ? t('links.emptyFilteredHint') : t('links.emptyFolderHint') }}</p>
             </div>
             <button
               v-if="hasActiveFilters"
