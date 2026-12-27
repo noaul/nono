@@ -76,7 +76,7 @@ pnpm --dir apps/nodesk run build:cf
 pnpm --dir apps/nodesk run deploy
 ```
 
-部署完成后，取消 [apps/nono-worker/wrangler.toml](../../apps/nono-worker/wrangler.toml) 中 `[[services]]` 的注释：
+[apps/nono-worker/wrangler.toml](../../apps/nono-worker/wrangler.toml) 已默认启用以下绑定。请先发布 NoDesk，再发布主 Worker。若跳过 NoDesk，请先注释整个 `[[services]]` 配置块。
 
 ```toml
 [[services]]
