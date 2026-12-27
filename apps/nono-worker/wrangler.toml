@@ -14,7 +14,7 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "nono-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "2e7e2ca5-bd87-4619-b10a-cff690889108"
 migrations_dir = "migrations"
 
 # Cloudflare R2 bucket for NoDesk content/images (create with `wrangler r2 bucket create nono-nodesk`)
